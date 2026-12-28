@@ -1,0 +1,19 @@
+# Security
+
+This is an early version. Only the newest version gets fixes.
+
+## Report a problem
+
+Report it privately: open the repository's **Security** tab and choose **Report a vulnerability**. Don't put details in a public issue. Include the version, your operating system, and what you did, expected and saw. Leave out real keys and private code.
+
+## What counts
+
+- Claude can approve, ignore or stop watching something without a person at a terminal, by ordinary use
+- an approved update installs content that differs from what was reviewed, without a warning
+- something from a downloaded plugin runs during a check
+- a secret in a common, recognizable form appears in a report or a saved file
+- a failed lookup is reported as fine
+
+## What it doesn't cover
+
+Watch is not a sandbox. A program running as you can change its files or imitate a terminal. It lists new hooks, permissions, servers, scripts and addresses, but does not judge whether code is harmful, and a disguised address can be missed. It can't see a remote MCP server change.

@@ -1,0 +1,143 @@
+// Reads your projects: packages, locked versions and model names. No network.
+import { execFileSync } from "node:child_process";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { basename, extname, join, relative, sep } from "node:path";
+import type { Locked } from "./net.js";
+import type { Match } from "./types.js";
+import { isObject } from "./util.js";
+
+const SKIP = new Set(["node_modules", ".git", "dist", "build", "out", ".next", ".vercel", ".turbo", "coverage", "vendor", ".venv", "venv", "__pycache__", "target", ".maxme", ".axme-code"]);
+const LOCKS = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "uv.lock", "poetry.lock"]);
+
+/** Files git knows or would add; without git, a plain walk. Relative paths. */
+export function projectFiles(root: string): string[] {
+  let files: string[] | undefined;
+  try { files = execFileSync("git", ["-c", "core.fsmonitor=false", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean); } catch { /* not a git repo */ }
+  if (!files) {
+    files = [];
+    const walk = (dir: string) => { for (const e of readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(join(dir, e.name)); } else if (e.isFile()) files!.push(relative(root, join(dir, e.name)).split(sep).join("/")); } };
+    walk(root);
+  }
+  return files.filter((f) => !f.split("/").slice(0, -1).some((d) => SKIP.has(d)));
+}
+
+function text(root: string, file: string, max: number): string | undefined {
+  try { const st = lstatSync(join(root, file)); return st.isFile() && st.size <= max ? readFileSync(join(root, file), "utf8") : undefined; } catch { return undefined; }
+}
+
+export interface Dep extends Locked { file: string; dev: boolean; exact: boolean }
+export interface Repo { path: string; name: string; files: string[]; direct: Dep[]; locked: Locked[]; names: Set<string>; problems: string[] }
+
+export function parseLock(file: string, body: string): { all: Locked[]; direct: Map<string, string> } {
+  const all: Locked[] = [], direct = new Map<string, string>(), name = basename(file);
+  const npm = (n: string, v: string) => all.push({ ecosystem: "npm", name: n, version: v });
+  if (name === "package-lock.json" || name === "npm-shrinkwrap.json") {
+    const j = JSON.parse(body) as Record<string, unknown>;
+    if (isObject(j.packages)) for (const [path, p] of Object.entries(j.packages)) {
+      const i = path.lastIndexOf("node_modules/");
+      if (i < 0 || !isObject(p) || typeof p.version !== "string" || p.link) continue;
+      const n = typeof p.name === "string" ? p.name : path.slice(i + 13);
+      npm(n, p.version);
+      if (i === 0) direct.set(path.slice(13), p.version);
+    }
+    else if (isObject(j.dependencies)) { const walk = (d: Record<string, unknown>, top: boolean) => { for (const [n, p] of Object.entries(d)) if (isObject(p) && typeof p.version === "string") { npm(n, p.version); if (top) direct.set(n, p.version); if (isObject(p.dependencies)) walk(p.dependencies, false); } }; walk(j.dependencies, true); }
+  } else if (name === "pnpm-lock.yaml") {
+    let section = "", current = "";
+    for (const line of body.split(/\r?\n/)) {
+      const top = line.match(/^(\w+):/);
+      if (top) { section = top[1]; continue; }
+      if (section === "packages") { const m = line.match(/^ {2}['"]?\/?((?:@[^@/'"\s]+\/)?[^@/'"\s]+)[@/](\d[^('":\s]*)/); if (m) npm(m[1], m[2]); }
+      if (section === "importers" || section === "dependencies" || section === "devDependencies") {
+        const dep = line.match(/^ +['"]?((?:@[\w.~-]+\/)?[\w.~-]+)['"]?:\s*(\d[^\s(]*)?/);
+        const v = line.match(/^ +version:\s*['"]?(\d[^\s('"]*)/);
+        if (v) { if (!direct.has(current)) direct.set(current, v[1]); } else if (dep && !["specifier", "version"].includes(dep[1])) { current = dep[1]; if (dep[2] && !direct.has(current)) direct.set(current, dep[2]); }
+      }
+    }
+  } else if (name === "yarn.lock") {
+    let names: string[] = [];
+    for (const line of body.split(/\r?\n/)) {
+      if (/^\S.*:$/.test(line) && !line.startsWith("#")) names = [...line.slice(0, -1).replaceAll('"', "").matchAll(/(?:^|,\s*)((?:@[^@/,\s]+\/)?[^@/,\s]+)@/g)].map((m) => m[1]);
+      const v = line.match(/^ {2}version:? "?(\d[^"\s]*)"?/);
+      if (v && names.length) { npm(names[0], v[1]); if (!direct.has(names[0])) direct.set(names[0], v[1]); names = []; }
+    }
+  } else if (name === "bun.lock") {
+    for (const m of body.matchAll(/^\s*"([^"]+)":\s*\["((?:@[^@/"]+\/)?[^@/"]+)@(\d[^"]*)"/gm)) { npm(m[2], m[3]); if (m[1] === m[2]) direct.set(m[2], m[3]); }
+  } else if (name === "uv.lock" || name === "poetry.lock") {
+    for (const block of body.split("[[package]]").slice(1)) {
+      const n = block.match(/^name = "([^"]+)"/m)?.[1], v = block.match(/^version = "([^"]+)"/m)?.[1];
+      if (n && v && !/^source = \{ (?:virtual|editable|directory)/m.test(block)) { all.push({ ecosystem: "PyPI", name: n, version: v }); direct.set(n.toLowerCase().replace(/[_.]+/g, "-"), v); }
+    }
+  }
+  const seen = new Set<string>();
+  return { all: all.filter((p) => { const k = `${p.name}@${p.version}`; return !seen.has(k) && seen.add(k); }), direct };
+}
+
+export function readRepo(path: string): Repo {
+  const files = projectFiles(path), repo: Repo = { path, name: basename(path), files, direct: [], locked: [], names: new Set(), problems: [] };
+  const locks = new Map<string, ReturnType<typeof parseLock>>();
+  for (const f of files.filter((x) => LOCKS.has(basename(x)))) {
+    const body = text(path, f, 40 << 20);
+    try { if (body === undefined) throw new Error(); const l = parseLock(f, body); locks.set(f, l); repo.locked.push(...l.all); } catch { repo.problems.push(`${f} could not be read`); }
+  }
+  // The lock file next to the manifest, or in the nearest folder above it.
+  const lockedVersion = (manifest: string, name: string, py: boolean) => {
+    const dirs = manifest.split("/").slice(0, -1);
+    for (let i = dirs.length; i >= 0; i--) {
+      const at = dirs.slice(0, i).join("/");
+      for (const [f, l] of locks) if (/(uv|poetry)\.lock$/.test(f) === py && f.split("/").slice(0, -1).join("/") === at) { const v = l.direct.get(py ? name.toLowerCase().replace(/[_.]+/g, "-") : name); if (v) return v; }
+    }
+    return undefined;
+  };
+  for (const f of files.filter((x) => basename(x) === "package.json")) {
+    let j: unknown;
+    try { j = JSON.parse(text(path, f, 2 << 20) ?? ""); } catch { repo.problems.push(`${f} could not be read`); continue; }
+    if (!isObject(j)) continue;
+    for (const kind of ["dependencies", "devDependencies", "optionalDependencies"]) for (const [name, range] of Object.entries(isObject(j[kind]) ? j[kind] : {})) {
+      repo.names.add(name);
+      if (typeof range !== "string" || /^(workspace|file|link|git|github|https?|portal|patch|catalog)[:+]|^[\w-]+\/[\w.-]+(#|$)/.test(range)) continue;
+      const real = range.match(/^npm:((?:@[^@/]+\/)?[^@]+)@(.+)$/), v = lockedVersion(f, name, false), min = (real?.[2] ?? range).match(/^[~^=v\s]*(\d+\.\d+\.\d+[\w.+-]*)$/)?.[1];
+      if (v ?? min) repo.direct.push({ ecosystem: "npm", name: real?.[1] ?? name, version: (v ?? min)!, file: f, dev: kind === "devDependencies", exact: Boolean(v) });
+      if (!v && min) repo.locked.push({ ecosystem: "npm", name: real?.[1] ?? name, version: min });
+    }
+  }
+  for (const f of files.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) for (const line of (text(path, f, 2 << 20) ?? "").split(/\r?\n/)) {
+    const m = line.match(/^\s*([\w.-]+)(?:\[[^\]]*\])?\s*==\s*([\w.+!-]+)/), any = line.match(/^\s*([A-Za-z][\w.-]*)/);
+    if (any) repo.names.add(any[1]);
+    if (m) { const d = { ecosystem: "PyPI" as const, name: m[1], version: m[2] }; repo.direct.push({ ...d, file: f, dev: /dev|test/.test(basename(f)), exact: true }); repo.locked.push(d); }
+  }
+  for (const f of files.filter((x) => basename(x) === "pyproject.toml")) {
+    const body = text(path, f, 2 << 20) ?? "", names = new Set<string>();
+    for (const block of body.matchAll(/^(?:dependencies|[\w-]+)\s*=\s*\[([\s\S]*?)^\s*\]|^dependencies\s*=\s*\[(.*)\]/gm)) for (const m of (block[1] ?? block[2] ?? "").matchAll(/["']([A-Za-z][\w.-]*)\s*(?:\[[^\]]*\])?\s*(?:[<>=~!;@ ][^"']*)?["']/g)) names.add(m[1]);
+    for (const s of body.matchAll(/^\[tool\.poetry\.(?:group\.\w+\.)?(?:dev-)?dependencies\]\n([\s\S]*?)(?=^\[|(?![\s\S]))/gm)) for (const m of s[1].matchAll(/^([A-Za-z][\w.-]*)\s*=/gm)) if (m[1] !== "python") names.add(m[1]);
+    for (const name of names) { const v = lockedVersion(f, name, true); if (v) { repo.names.add(name); repo.direct.push({ ecosystem: "PyPI", name, version: v, file: f, dev: false, exact: true }); } }
+  }
+  const once = <T extends Locked>(xs: T[]) => { const seen = new Set<string>(); return xs.filter((p) => { const k = `${p.ecosystem}:${p.name}@${p.version}`; return !seen.has(k) && seen.add(k); }); };
+  repo.locked = once(repo.locked);
+  repo.direct = once(repo.direct);
+  return repo;
+}
+
+const CODE = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".py", ".go", ".rb", ".rs", ".java", ".kt", ".swift", ".php", ".cs", ".vue", ".svelte", ".astro", ".sh", ".sql"]);
+const CONFIG = new Set([".json", ".jsonc", ".yaml", ".yml", ".toml", ".env", ".ini", ".properties"]);
+
+/** Where any of these names appear as a whole word. Documents and lock files are left out. */
+export function findNames(repo: Repo, names: Set<string>): Map<string, Match[]> {
+  const out = new Map<string, Match[]>();
+  for (const f of repo.files) {
+    const base = basename(f), ext = base.startsWith(".env") ? ".env" : extname(base).toLowerCase();
+    if ((!CODE.has(ext) && !CONFIG.has(ext)) || LOCKS.has(base) || /\.min\.\w+$|\.map$/.test(base)) continue;
+    const body = text(repo.path, f, 1 << 20);
+    if (!body) continue;
+    const test = /(^|\/)(tests?|specs?|__tests__|__mocks__|fixtures?|mocks?|examples?|testdata)\/|[._-](test|spec|fixture|mock)s?\.|(^|\/)test_[^/]*$/i.test(f);
+    body.split("\n").forEach((line, i) => {
+      if (line.length > 5000 || /^\s*(\/\/|#|\*|--)/.test(line)) return;
+      const hit = new Set<string>();
+      for (const m of line.matchAll(/[A-Za-z0-9][A-Za-z0-9._:/@-]{3,}/g)) {
+        const word = m[0].replace(/[.:/@-]+$/, "");
+        for (const w of [word, word.slice(word.lastIndexOf("/") + 1)]) if (names.has(w)) hit.add(w);
+      }
+      for (const w of hit) out.set(w, [...(out.get(w) ?? []), { repo: repo.name, file: f, line: i + 1, kind: test ? "test" : CONFIG.has(ext) ? "config" : "live" }]);
+    });
+  }
+  return out;
+}

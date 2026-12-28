@@ -1,0 +1,40 @@
+import type { Scan } from "./state.js";
+import type { Finding, Outcome, Power } from "./types.js";
+import { quote } from "./util.js";
+
+const TITLES: Record<Outcome, string> = {
+  security: "Security", changed: "Changed since you last accepted it", deadline: "Has a deadline", broken: "Broken or abandoned", update: "Updates",
+  notice: "Worth knowing", wait: "Too new, waiting", unknown: "Could not check", ignore: "Ignored",
+};
+const POWER: Record<Power["type"], string> = { hook: "runs by itself", permission: "pre-approved tool", mcp: "MCP server", network: "contacts", script: "script" };
+
+export function describe(f: Finding, n: number, long = false): string {
+  const lines = [`${n}. **${quote(f.item, 140)}**: ${quote(f.change, 400)}`], add = (s: string) => lines.push(`   - ${s}`), cap = long ? 40 : 6;
+  if (f.installed && f.available) add(`${quote(f.installed, 60)} → ${quote(f.available, 60)}${f.released_at ? `, released ${f.released_at}` : ""}`);
+  else if (f.released_at) add(`Dated ${f.released_at}`);
+  if (f.new_powers?.length) {
+    // Scripts come last: a new file matters less than a new hook.
+    const ps = [...f.new_powers].sort((a, b) => ["hook", "mcp", "permission", "network", "script"].indexOf(a.type) - ["hook", "mcp", "permission", "network", "script"].indexOf(b.type));
+    add(`New powers (${ps.length}): ${ps.slice(0, cap).map((p) => `${POWER[p.type]} “${quote(p.detail, long ? 200 : 90)}”`).join("; ")}${ps.length > cap ? `; and ${ps.length - cap} more` : ""}`);
+  } else if (f.plugin) add("No new hooks, permissions, MCP servers, scripts or addresses found");
+  if (f.changed_files?.length) add(`Files changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", …" : ""}`);
+  if (f.packages?.length) add(`${f.packages.slice(0, long ? 200 : 8).map((x) => quote(x, 80)).join(", ")}${!long && f.packages.length > 8 ? `, and ${f.packages.length - 8} more (all of them: list --json)` : ""}`);
+  if (f.matches?.length) { const ms = [...f.matches].sort((a, b) => ["live", "config", "test"].indexOf(a.kind) - ["live", "config", "test"].indexOf(b.kind)); add(`Found in: ${ms.slice(0, cap).map((m) => `${quote(m.repo, 60)}/${quote(m.file, 160)}:${m.line} (${m.kind})`).join(", ")}${ms.length > cap ? `, and ${ms.length - cap} more` : ""}`); }
+  if (f.scopes?.length && !f.item.includes(f.scopes[0])) add(`Where: ${f.scopes.slice(0, 8).map((x) => quote(x, 100)).join(", ")}`);
+  if (f.next) add(quote(f.next, 400));
+  if (f.confidence === "low") add("Less certain: check it before acting");
+  if (f.source_url) add(`Source: ${f.source_url}`);
+  return lines.join("\n");
+}
+
+export function digest(s: Scan): string {
+  const out = [`# MAXME Watch, ${s.at.slice(0, 10)}`, ""];
+  if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. Watch has not judged whether it is safe.", "");
+  const real = s.findings.filter((f) => f.outcome !== "unknown").length, unknown = s.findings.length - real;
+  out.push(real ? `${real} finding${real > 1 ? "s" : ""}${unknown ? `, and ${unknown} thing${unknown > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown ? `Nothing found, but ${unknown} thing${unknown > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
+  let last: Outcome | undefined;
+  s.findings.forEach((f, i) => { if (f.outcome !== last) { out.push(`## ${TITLES[f.outcome]}`, ""); last = f.outcome; } out.push(describe(f, i + 1), ""); });
+  out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));
+  if (s.ignored) out.push(`- ${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.`);
+  return out.join("\n") + "\n";
+}

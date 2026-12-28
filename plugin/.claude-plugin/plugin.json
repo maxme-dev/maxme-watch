@@ -1,0 +1,36 @@
+{
+  "name": "maxme-watch",
+  "version": "0.1.1",
+  "description": "Tells you what changed under your Claude setup and projects: plugins, skills, MCP servers, retired AI models and packages. Plugin updates wait until you approve them.",
+  "author": {
+    "name": "MAXME",
+    "url": "https://github.com/maxme-dev"
+  },
+  "license": "MIT",
+  "keywords": [
+    "updates",
+    "plugins",
+    "mcp",
+    "security",
+    "deprecations"
+  ],
+  "displayName": "MAXME Watch",
+  "homepage": "https://github.com/maxme-dev/maxme-watch",
+  "repository": "https://github.com/maxme-dev/maxme-watch",
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/maxme-dev/maxme-watch#readme",
+  "supportUrl": "https://github.com/maxme-dev/maxme-watch/issues",
+  "privacyPolicyUrl": "https://github.com/maxme-dev/maxme-watch/blob/main/PRIVACY.md",
+  "network": {
+    "hosts": [
+      "registry.npmjs.org",
+      "pypi.org",
+      "api.osv.dev",
+      "deprecations.info",
+      "raw.githubusercontent.com",
+      "supabase.com",
+      "vercel.com",
+      "github.com"
+    ]
+  }
+}

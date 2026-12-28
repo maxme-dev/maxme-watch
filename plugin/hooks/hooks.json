@@ -1,0 +1,8 @@
+{
+  "description": "Says at session start when something changed since you last accepted your setup",
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/watch.mjs\" session-start", "timeout": 15 }] }
+    ]
+  }
+}

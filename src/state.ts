@@ -1,0 +1,38 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { BaselineEntry, Finding } from "./types.js";
+import { isObject, readJson, writeJson } from "./util.js";
+
+export const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+export const claudeJson = () => (process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_DIR, ".claude.json") : join(homedir(), ".claude.json"));
+export const stateDir = () => process.env.MAXME_WATCH_DIR || join(homedir(), ".maxme-watch");
+
+export interface Config { repos: string[]; private: string[]; exclude: string[]; waitDays: number }
+export interface Decision { action: "ignore" | "snooze"; until?: string; fingerprint: string; at: string }
+export interface Scan { at: string; findings: Finding[]; notes: string[]; firstRun: boolean; ignored: number }
+
+const file = (name: string) => join(stateDir(), name);
+const strings = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+
+export function loadConfig(): Config {
+  const c = readJson(file("config.json")) ?? {};
+  return { repos: strings(c.repos), private: strings(c.private), exclude: strings(c.exclude), waitDays: typeof c.waitDays === "number" && c.waitDays >= 0 ? c.waitDays : 7 };
+}
+export const saveConfig = (c: Config) => writeJson(file("config.json"), c);
+export const loadBaseline = () => readJson<Record<string, BaselineEntry>>(file("baseline.json"));
+export const saveBaseline = (b: Record<string, BaselineEntry>) => writeJson(file("baseline.json"), b);
+export const loadDecisions = () => readJson<Record<string, Decision>>(file("decisions.json")) ?? {};
+export const saveDecisions = (d: Record<string, Decision>) => writeJson(file("decisions.json"), d);
+export const loadScan = () => { const s = readJson<Scan>(file("latest.json")); return isObject(s) ? (s as unknown as Scan) : undefined; };
+export const saveScan = (s: Scan) => writeJson(file("latest.json"), s);
+
+/** Changes when the thing you decided about changes, so an old "ignore" never hides something new. */
+export const fingerprint = (f: Finding) => JSON.stringify([f.outcome === "wait" ? "update" : f.outcome, f.available ?? "", f.deadline ?? "", f.plugin?.hash ?? "", f.outcome === "security" || f.outcome === "changed" ? f.change : "", (f.new_powers ?? []).length]);
+export function isHidden(f: Finding, d: Record<string, Decision>, now = Date.now()): boolean {
+  const x = d[f.id];
+  if (!x || x.fingerprint !== fingerprint(f)) return false;
+  return x.action === "ignore" || Boolean(x.until && Date.parse(x.until) > now);
+}
+
+/** `@scope/*`, `name` or `prefix*`. These names are never sent to a registry. */
+export const isPrivate = (name: string, patterns: string[]) => patterns.some((p) => (p.endsWith("*") ? name.startsWith(p.slice(0, -1)) : name === p));

@@ -1,0 +1,26 @@
+{
+  "name": "maxme-watch",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Tells you what changed under your Claude setup and projects, and holds plugin updates until you approve them",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "lint": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maxme-dev/maxme-watch.git"
+  }
+}

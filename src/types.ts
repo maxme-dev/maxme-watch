@@ -1,0 +1,45 @@
+export type Outcome = "security" | "changed" | "deadline" | "broken" | "update" | "notice" | "wait" | "unknown" | "ignore";
+export type Action = "update" | "replace" | "remove" | "wait" | "review";
+export interface Power { type: "hook" | "permission" | "mcp" | "network" | "script"; detail: string }
+export interface Match { repo: string; file: string; line: number; kind: "live" | "config" | "test" }
+
+export interface Finding {
+  id: string;
+  check: "tooling" | "api" | "package";
+  item: string;
+  change: string;
+  outcome: Outcome;
+  action: Action;
+  checked_at: string;
+  source_url?: string;
+  installed?: string;
+  available?: string;
+  released_at?: string;
+  scopes?: string[];
+  new_powers?: Power[];
+  changed_files?: string[];
+  matches?: Match[];
+  packages?: string[];
+  confidence?: "high" | "low";
+  deadline?: string;
+  /** What to do about it, in one sentence. */
+  next?: string;
+  /** For plugin updates: the exact content that was reviewed. */
+  plugin?: { id: string; hash: string; installs: { scope: string; projectPath?: string }[] };
+  /** For changed items: the baseline entries that accepting would replace. */
+  baselineKeys?: string[];
+}
+
+export interface PluginInstall { scope: string; version: string; path: string; projectPath?: string }
+export interface Plugin { id: string; name: string; marketplace: string; installs: PluginInstall[] }
+export interface McpServer { name: string; source: string; def: Record<string, unknown> }
+export interface Marketplace { name: string; source: Record<string, unknown>; autoUpdate: boolean; autoUpdateFrom: string; location?: string }
+export interface Inventory {
+  plugins: Plugin[];
+  marketplaces: Marketplace[];
+  skills: { name: string; path: string; broken?: boolean }[];
+  mcp: McpServer[];
+  hookFiles: { file: string; hooks: unknown }[];
+  problems: string[];
+}
+export interface BaselineEntry { hash: string; label: string; version?: string; powers: Power[]; files?: Record<string, string>; approved_at: string; approved_by: "first run" | "you" }
