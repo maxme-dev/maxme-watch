@@ -5,17 +5,21 @@ MAXME Watch runs on your computer. It has no server, no account and no tracking,
 ## What it reads
 
 - Your Claude Code setup: installed plugins, skills, MCP server settings, hooks and marketplaces
-- In projects you add: package and lock files, and source files, to find names of retired AI models
+- In projects you add: package and lock files, and source files, to find names of retired AI models, and fields and endpoints named in vendor changelogs
+- Command-line tools: it runs the ones it knows, and those you add, with `--version`
 
 ## What it sends, only during a full check
 
 | Where | What |
 | --- | --- |
-| registry.npmjs.org, pypi.org | Names of packages |
+| registry.npmjs.org, pypi.org | Names of packages, including those of your command-line tools |
 | api.osv.dev | Names and versions of packages |
 | The git addresses of your plugins and their marketplaces, mostly github.com | A download request, with your own git login where one is needed |
 | deprecations.info, or raw.githubusercontent.com if it is down | A download request |
-| supabase.com, vercel.com | A download request, only if a project uses them |
+| developers.openai.com, platform.claude.com, supabase.com, vercel.com | A download request for the changelog, only if a project uses that vendor |
+| github.com, raw.githubusercontent.com | A download request for the releases of some command-line tools, and for Node's support dates |
+| Addresses of changelogs you add | A download request |
+| Remote MCP servers in your setup that have no key or header | A request for their list of tools. It says it comes from maxme-watch. No key is sent, and no tool is called |
 
 These services see your IP address, as with any request, and have their own privacy policies. Packages from another registry in `.npmrc`, and names added with `private`, are not sent.
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- Checks versions of command-line tools, including Claude Code, and when Node stops getting security fixes. `tool add` adds more
+- Reads OpenAI's and Anthropic's API changelogs. `vendor add` adds more, from RSS, Atom or Markdown
+- Looks for the fields and endpoints a changelog entry names in your code, and shows the file and line
+- Notices when a remote MCP server that needs no sign-in adds, removes or rewords a tool
+- Says plainly that claude.ai connectors, and servers that need a sign-in, are not checked
+- Changelog entries with no match in your code are one item per vendor, not one each
+- Accepting a change stops if it changed again after the check
+- Finds more retired models, such as names without a number
+
 ## 0.1.1
 
 First public version.

@@ -120,24 +120,52 @@ export function readRepo(path: string): Repo {
 const CODE = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".py", ".go", ".rb", ".rs", ".java", ".kt", ".swift", ".php", ".cs", ".vue", ".svelte", ".astro", ".sh", ".sql"]);
 const CONFIG = new Set([".json", ".jsonc", ".yaml", ".yml", ".toml", ".env", ".ini", ".properties"]);
 
-/** Where any of these names appear as a whole word. Documents and lock files are left out. */
-export function findNames(repo: Repo, names: Set<string>): Map<string, Match[]> {
-  const out = new Map<string, Match[]>();
+type Kind = Match["kind"];
+/** Every line of code and config worth reading. Documents, lock files and whole-line comments are left out. */
+function eachLine(repo: Repo, see: (line: string, where: { file: string; line: number; kind: Kind }) => void): void {
   for (const f of repo.files) {
     const base = basename(f), ext = base.startsWith(".env") ? ".env" : extname(base).toLowerCase();
     if ((!CODE.has(ext) && !CONFIG.has(ext)) || LOCKS.has(base) || /\.min\.\w+$|\.map$/.test(base)) continue;
     const body = text(repo.path, f, 1 << 20);
     if (!body) continue;
     const test = /(^|\/)(tests?|specs?|__tests__|__mocks__|fixtures?|mocks?|examples?|testdata)\/|[._-](test|spec|fixture|mock)s?\.|(^|\/)test_[^/]*$/i.test(f);
-    body.split("\n").forEach((line, i) => {
-      if (line.length > 5000 || /^\s*(\/\/|#|\*|--)/.test(line)) return;
-      const hit = new Set<string>();
-      for (const m of line.matchAll(/[A-Za-z0-9][A-Za-z0-9._:/@-]{3,}/g)) {
-        const word = m[0].replace(/[.:/@-]+$/, "");
-        for (const w of [word, word.slice(word.lastIndexOf("/") + 1)]) if (names.has(w)) hit.add(w);
-      }
-      for (const w of hit) out.set(w, [...(out.get(w) ?? []), { repo: repo.name, file: f, line: i + 1, kind: test ? "test" : CONFIG.has(ext) ? "config" : "live" }]);
-    });
+    const kind: Kind = test ? "test" : CONFIG.has(ext) ? "config" : "live";
+    body.split("\n").forEach((line, i) => { if (line.length <= 5000 && !/^\s*(\/\/|#|\*|--)/.test(line)) see(line, { file: f, line: i + 1, kind }); });
   }
+}
+const words = (line: string) => [...line.matchAll(/[A-Za-z0-9][A-Za-z0-9._:/@-]{3,}/g)].map((m) => m[0].replace(/[.:/@-]+$/, ""));
+
+/** Where any of these names appear as a whole word, also after a "/", as in "openai/gpt-4o". */
+export function findNames(repo: Repo, names: Set<string>): Map<string, Match[]> {
+  const out = new Map<string, Match[]>();
+  eachLine(repo, (line, at) => {
+    const hit = new Set<string>();
+    for (const word of words(line)) for (const w of [word, word.slice(word.lastIndexOf("/") + 1)]) if (names.has(w)) hit.add(w);
+    for (const w of hit) out.set(w, [...(out.get(w) ?? []), { repo: repo.name, ...at }]);
+  });
   return out;
+}
+
+/** Where API names appear: a field such as max_tokens, or an endpoint such as v1/responses, also written client.responses.create. */
+export function findApi(repo: Repo, tokens: Set<string>): Map<string, Match[]> {
+  const out = new Map<string, Match[]>(), dotted = new Map<string, string>();
+  for (const t of tokens) if (/^v\d+\w*\//.test(t)) dotted.set(`.${t.replace(/^v\d+\w*\//, "").replaceAll("/", ".")}.`, t);
+  eachLine(repo, (line, at) => {
+    const hit = new Set<string>();
+    for (const word of words(line)) {
+      for (let i = 0; i >= 0; ) { const part = word.slice(i); if (tokens.has(part)) hit.add(part); const next = part.search(/[./:]/); i = next < 0 ? -1 : i + next + 1; }
+      const path = word.match(/v\d+\w*\/[\w/-]+/)?.[0];
+      if (path) for (const t of tokens) if (path.startsWith(`${t}/`)) hit.add(t);
+      if (word.includes(".")) for (const [d, t] of dotted) if (`.${word}.`.includes(d)) hit.add(t);
+    }
+    for (const t of hit) out.set(t, [...(out.get(t) ?? []), { repo: repo.name, ...at }]);
+  });
+  return out;
+}
+
+export function mentions(repo: Repo, hosts: string[]): boolean {
+  if (!hosts.length) return false;
+  let found = false;
+  eachLine(repo, (line) => { found ||= hosts.some((h) => line.includes(h)); });
+  return found;
 }

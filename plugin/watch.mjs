@@ -1,16 +1,12 @@
 // src/cli.ts
 import { existsSync as existsSync6, realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
-import { homedir as homedir4 } from "node:os";
+import { homedir as homedir5 } from "node:os";
 import { resolve as resolve4 } from "node:path";
 
-// src/approve.ts
-import { spawnSync } from "node:child_process";
-import { existsSync as existsSync5 } from "node:fs";
-import { createInterface } from "node:readline/promises";
-
-// src/inventory.ts
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
-import { join as join2, resolve } from "node:path";
+// src/net.ts
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync as mkdirSync2, rmSync } from "node:fs";
+import { join as join2, resolve, sep } from "node:path";
 
 // src/state.ts
 import { homedir as homedir2 } from "node:os";
@@ -69,7 +65,14 @@ var file = (name) => join(stateDir(), name);
 var strings = (x) => Array.isArray(x) ? x.filter((v) => typeof v === "string") : [];
 function loadConfig() {
   const c = readJson(file("config.json")) ?? {};
-  return { repos: strings(c.repos), private: strings(c.private), exclude: strings(c.exclude), waitDays: typeof c.waitDays === "number" && c.waitDays >= 0 ? c.waitDays : 7 };
+  return {
+    repos: strings(c.repos),
+    private: strings(c.private),
+    exclude: strings(c.exclude),
+    waitDays: typeof c.waitDays === "number" && c.waitDays >= 0 ? c.waitDays : 7,
+    tools: isObject(c.tools) ? Object.fromEntries(Object.entries(c.tools).filter((e) => typeof e[1] === "string")) : {},
+    vendors: (Array.isArray(c.vendors) ? c.vendors : []).filter(isObject).filter((v) => typeof v.name === "string" && typeof v.feed === "string").map((v) => ({ name: String(v.name), feed: String(v.feed), packages: strings(v.packages), hosts: strings(v.hosts) }))
+  };
 }
 var saveConfig = (c) => writeJson(file("config.json"), c);
 var loadBaseline = () => readJson(file("baseline.json"));
@@ -89,160 +92,12 @@ function isHidden(f, d, now = Date.now()) {
 }
 var isPrivate = (name, patterns) => patterns.some((p) => p.endsWith("*") ? name.startsWith(p.slice(0, -1)) : name === p);
 
-// src/inventory.ts
-var list = (dir) => {
-  try {
-    return readdirSync(dir).filter((n) => !n.startsWith("."));
-  } catch {
-    return [];
-  }
-};
-var OFFICIAL_OFF = /* @__PURE__ */ new Set(["knowledge-work-plugins", "first-party-plugins"]);
-function inventory(repos) {
-  const inv = { plugins: [], marketplaces: [], skills: [], mcp: [], hookFiles: [], problems: [] };
-  const dir = claudeDir(), pluginDir = process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join2(dir, "plugins");
-  const read = (file2) => {
-    try {
-      const x = readJson(file2);
-      return isObject(x) ? x : void 0;
-    } catch {
-      inv.problems.push(`${tilde(file2)} could not be read, so what it holds was not checked`);
-      return void 0;
-    }
-  };
-  const settingsFiles = [.../* @__PURE__ */ new Set([join2(dir, "settings.json"), ...repos.flatMap((r) => [join2(r, ".claude/settings.json"), join2(r, ".claude/settings.local.json")])])];
-  const settings = settingsFiles.map((file2) => ({ file: file2, json: read(file2) }));
-  for (const { file: file2, json } of settings) if (json && isObject(json.hooks) && Object.keys(json.hooks).length) inv.hookFiles.push({ file: file2, hooks: json.hooks });
-  const installed = read(join2(pluginDir, "installed_plugins.json"));
-  for (const [id, entries] of Object.entries(isObject(installed?.plugins) ? installed.plugins : {})) {
-    const at = id.lastIndexOf("@");
-    const plugin = { id, name: id.slice(0, at), marketplace: id.slice(at + 1), installs: [] };
-    for (const e of [entries].flat()) if (isObject(e) && typeof e.installPath === "string") {
-      plugin.installs.push({ scope: String(e.scope ?? "user"), version: String(e.version ?? "unknown"), path: e.installPath, projectPath: typeof e.projectPath === "string" ? e.projectPath : void 0 });
-    }
-    if (at > 0 && plugin.installs.length) inv.plugins.push(plugin);
-  }
-  const synced = join2(dir, "plugins/synced");
-  const find = (d, depth) => existsSync(join2(d, ".claude-plugin/plugin.json")) ? [d] : depth ? list(d).flatMap((n) => find(join2(d, n), depth - 1)) : [];
-  if (existsSync(synced)) for (const path of find(synced, 3)) {
-    let manifest;
-    try {
-      manifest = readJson(join2(path, ".claude-plugin/plugin.json"));
-    } catch {
-    }
-    const name = String(manifest?.name ?? path.split("/").pop());
-    inv.plugins.push({ id: `${name}@synced`, name, marketplace: "synced", installs: [{ scope: "user", version: String(manifest?.version ?? "unknown"), path }] });
-  }
-  const noUpdates = ["DISABLE_UPDATES", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].find((k) => process.env[k] && process.env[k] !== "0");
-  const userEnv = isObject(settings[0]?.json?.env) ? settings[0].json.env : {};
-  const envOff = noUpdates ?? ["DISABLE_UPDATES", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].find((k) => userEnv[k] && userEnv[k] !== "0");
-  const forced = process.env.FORCE_AUTOUPDATE_PLUGINS ?? userEnv.FORCE_AUTOUPDATE_PLUGINS;
-  for (const [name, m] of Object.entries(read(join2(pluginDir, "known_marketplaces.json")) ?? {})) {
-    if (!isObject(m) || !isObject(m.source)) continue;
-    const declared = settings.map((s) => isObject(s.json?.extraKnownMarketplaces) ? s.json.extraKnownMarketplaces[name] : void 0).filter(isObject).map((x) => x.autoUpdate).find((x) => typeof x === "boolean");
-    const set = declared ?? (typeof m.autoUpdate === "boolean" ? m.autoUpdate : void 0);
-    const official = m.source.source === "github" && String(m.source.repo).toLowerCase().startsWith("anthropics/") && !OFFICIAL_OFF.has(name);
-    const on = envOff && forced !== "1" ? false : set ?? (official || name.startsWith("claudeai-"));
-    const entry = { name, source: m.source, autoUpdate: on, autoUpdateFrom: envOff && forced !== "1" ? envOff : set === void 0 ? "Claude Code's default" : "your setting", location: typeof m.installLocation === "string" ? m.installLocation : void 0 };
-    inv.marketplaces.push(entry);
-  }
-  for (const name of list(join2(dir, "skills"))) {
-    const path = join2(dir, "skills", name);
-    try {
-      if (existsSync(join2(realpathSync(path), "SKILL.md"))) inv.skills.push({ name, path });
-    } catch {
-      if (lstatSync(path).isSymbolicLink()) inv.skills.push({ name, path, broken: true });
-    }
-  }
-  const servers = (source, x) => {
-    if (isObject(x)) {
-      for (const [name, def] of Object.entries(x)) if (isObject(def)) inv.mcp.push({ name, source, def });
-    }
-  };
-  const main2 = read(claudeJson());
-  servers(tilde(claudeJson()), main2?.mcpServers);
-  if (isObject(main2?.projects)) {
-    for (const [path, p] of Object.entries(main2.projects)) if (isObject(p) && existsSync(path)) servers(`${tilde(claudeJson())} for ${tilde(path)}`, p.mcpServers);
-  }
-  for (const r of repos) servers(tilde(join2(r, ".mcp.json")), read(join2(r, ".mcp.json"))?.mcpServers);
-  for (const p of inv.plugins) for (const path of new Set(p.installs.map((i) => i.path))) {
-    const own = read(join2(path, ".mcp.json"));
-    if (own) servers(`plugin ${p.id}`, own.mcpServers ?? own);
-    const inline = read(join2(path, ".claude-plugin/plugin.json"))?.mcpServers;
-    if (isObject(inline)) servers(`plugin ${p.id}`, inline);
-  }
-  const seen = /* @__PURE__ */ new Set();
-  inv.mcp = inv.mcp.filter((m) => {
-    const k = `${m.source}\0${m.name}\0${JSON.stringify(m.def)}`;
-    return !seen.has(k) && seen.add(k);
-  });
-  return inv;
-}
-var appliesTo = (projectPath, cwd) => !projectPath || resolve(cwd) === resolve(projectPath) || resolve(cwd).startsWith(resolve(projectPath) + "/");
-
-// src/report.ts
-var TITLES = {
-  security: "Security",
-  changed: "Changed since you last accepted it",
-  deadline: "Has a deadline",
-  broken: "Broken or abandoned",
-  update: "Updates",
-  notice: "Worth knowing",
-  wait: "Too new, waiting",
-  unknown: "Could not check",
-  ignore: "Ignored"
-};
-var POWER = { hook: "runs by itself", permission: "pre-approved tool", mcp: "MCP server", network: "contacts", script: "script" };
-function describe(f, n, long = false) {
-  const lines = [`${n}. **${quote(f.item, 140)}**: ${quote(f.change, 400)}`], add = (s) => lines.push(`   - ${s}`), cap = long ? 40 : 6;
-  if (f.installed && f.available) add(`${quote(f.installed, 60)} \u2192 ${quote(f.available, 60)}${f.released_at ? `, released ${f.released_at}` : ""}`);
-  else if (f.released_at) add(`Dated ${f.released_at}`);
-  if (f.new_powers?.length) {
-    const ps = [...f.new_powers].sort((a, b) => ["hook", "mcp", "permission", "network", "script"].indexOf(a.type) - ["hook", "mcp", "permission", "network", "script"].indexOf(b.type));
-    add(`New powers (${ps.length}): ${ps.slice(0, cap).map((p) => `${POWER[p.type]} \u201C${quote(p.detail, long ? 200 : 90)}\u201D`).join("; ")}${ps.length > cap ? `; and ${ps.length - cap} more` : ""}`);
-  } else if (f.plugin) add("No new hooks, permissions, MCP servers, scripts or addresses found");
-  if (f.changed_files?.length) add(`Files changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", \u2026" : ""}`);
-  if (f.packages?.length) add(`${f.packages.slice(0, long ? 200 : 8).map((x) => quote(x, 80)).join(", ")}${!long && f.packages.length > 8 ? `, and ${f.packages.length - 8} more (all of them: list --json)` : ""}`);
-  if (f.matches?.length) {
-    const ms = [...f.matches].sort((a, b) => ["live", "config", "test"].indexOf(a.kind) - ["live", "config", "test"].indexOf(b.kind));
-    add(`Found in: ${ms.slice(0, cap).map((m) => `${quote(m.repo, 60)}/${quote(m.file, 160)}:${m.line} (${m.kind})`).join(", ")}${ms.length > cap ? `, and ${ms.length - cap} more` : ""}`);
-  }
-  if (f.scopes?.length && !f.item.includes(f.scopes[0])) add(`Where: ${f.scopes.slice(0, 8).map((x) => quote(x, 100)).join(", ")}`);
-  if (f.next) add(quote(f.next, 400));
-  if (f.confidence === "low") add("Less certain: check it before acting");
-  if (f.source_url) add(`Source: ${f.source_url}`);
-  return lines.join("\n");
-}
-function digest(s) {
-  const out = [`# MAXME Watch, ${s.at.slice(0, 10)}`, ""];
-  if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. Watch has not judged whether it is safe.", "");
-  const real = s.findings.filter((f) => f.outcome !== "unknown").length, unknown2 = s.findings.length - real;
-  out.push(real ? `${real} finding${real > 1 ? "s" : ""}${unknown2 ? `, and ${unknown2} thing${unknown2 > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown2 ? `Nothing found, but ${unknown2} thing${unknown2 > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
-  let last;
-  s.findings.forEach((f, i) => {
-    if (f.outcome !== last) {
-      out.push(`## ${TITLES[f.outcome]}`, "");
-      last = f.outcome;
-    }
-    out.push(describe(f, i + 1), "");
-  });
-  out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));
-  if (s.ignored) out.push(`- ${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.`);
-  return out.join("\n") + "\n";
-}
-
-// src/scan.ts
-import { existsSync as existsSync4 } from "node:fs";
-
 // src/net.ts
-import { execFile } from "node:child_process";
-import { existsSync as existsSync2, mkdirSync as mkdirSync2, rmSync } from "node:fs";
-import { join as join3, resolve as resolve2, sep } from "node:path";
-async function get(url, read, init, f) {
+async function get(url, read2, init, f) {
   try {
     const r = await f(url, { ...init, headers: { "user-agent": "maxme-watch", ...init.headers }, signal: AbortSignal.timeout(3e4) });
     if (!r.ok) return { ok: false, error: `HTTP ${r.status}`, missing: r.status === 404 };
-    return { ok: true, value: await read(r) };
+    return { ok: true, value: await read2(r) };
   } catch (e) {
     return { ok: false, error: e.name === "TimeoutError" ? "timed out" : "could not connect or read the answer" };
   }
@@ -263,7 +118,7 @@ var SAFE_REF = /^[\w][\w./+-]*$/;
 var repoUrl = (repo) => `https://github.com/${repo}.git`;
 async function checkout(url, ref, paths, history) {
   if (!SAFE_URL.test(url) || ref && (!SAFE_REF.test(ref) || ref.includes(".."))) return { ok: false, error: "its source address is not one Watch will download" };
-  const dir = join3(stateDir(), "cache", sha(JSON.stringify([url, ref, history, paths])).slice(0, 16));
+  const dir = join2(stateDir(), "cache", sha(JSON.stringify([url, ref, history, paths])).slice(0, 16));
   rmSync(dir, { recursive: true, force: true });
   mkdirSync2(dir, { recursive: true, mode: 448 });
   const steps = [
@@ -281,8 +136,8 @@ async function checkout(url, ref, paths, history) {
   return { ok: true, value: { dir, commit, dateOf: async (path) => (await git(["log", "-1", "--format=%cI", "HEAD", "--", path || "."], dir)).out.trim() || void 0 } };
 }
 function inside(root, path) {
-  const p = resolve2(root, path);
-  return (p === resolve2(root) || p.startsWith(resolve2(root) + sep)) && existsSync2(p) ? p : null;
+  const p = resolve(root, path);
+  return (p === resolve(root) || p.startsWith(resolve(root) + sep)) && existsSync(p) ? p : null;
 }
 async function npmInfo(name, f = fetch) {
   if (!/^(@[\w.~-]+\/)?[\w.~-]+$/.test(name)) return { ok: false, error: "not a valid package name" };
@@ -343,8 +198,8 @@ async function advisories(packages, pickFix2, f = fetch) {
 
 // src/repos.ts
 import { execFileSync } from "node:child_process";
-import { lstatSync as lstatSync2, readdirSync as readdirSync2, readFileSync as readFileSync2 } from "node:fs";
-import { basename, extname, join as join4, relative, sep as sep2 } from "node:path";
+import { lstatSync, readdirSync, readFileSync as readFileSync2 } from "node:fs";
+import { basename, extname, join as join3, relative, sep as sep2 } from "node:path";
 var SKIP = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "out", ".next", ".vercel", ".turbo", "coverage", "vendor", ".venv", "venv", "__pycache__", "target", ".maxme", ".axme-code"]);
 var LOCKS = /* @__PURE__ */ new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "uv.lock", "poetry.lock"]);
 function projectFiles(root) {
@@ -356,10 +211,10 @@ function projectFiles(root) {
   if (!files) {
     files = [];
     const walk = (dir) => {
-      for (const e of readdirSync2(dir, { withFileTypes: true })) {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
         if (e.isDirectory()) {
-          if (!SKIP.has(e.name)) walk(join4(dir, e.name));
-        } else if (e.isFile()) files.push(relative(root, join4(dir, e.name)).split(sep2).join("/"));
+          if (!SKIP.has(e.name)) walk(join3(dir, e.name));
+        } else if (e.isFile()) files.push(relative(root, join3(dir, e.name)).split(sep2).join("/"));
       }
     };
     walk(root);
@@ -368,8 +223,8 @@ function projectFiles(root) {
 }
 function text(root, file2, max) {
   try {
-    const st = lstatSync2(join4(root, file2));
-    return st.isFile() && st.size <= max ? readFileSync2(join4(root, file2), "utf8") : void 0;
+    const st = lstatSync(join3(root, file2));
+    return st.isFile() && st.size <= max ? readFileSync2(join3(root, file2), "utf8") : void 0;
   } catch {
     return void 0;
   }
@@ -526,25 +381,60 @@ function readRepo(path) {
 }
 var CODE = /* @__PURE__ */ new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".py", ".go", ".rb", ".rs", ".java", ".kt", ".swift", ".php", ".cs", ".vue", ".svelte", ".astro", ".sh", ".sql"]);
 var CONFIG = /* @__PURE__ */ new Set([".json", ".jsonc", ".yaml", ".yml", ".toml", ".env", ".ini", ".properties"]);
-function findNames(repo, names) {
-  const out = /* @__PURE__ */ new Map();
+function eachLine(repo, see) {
   for (const f of repo.files) {
     const base = basename(f), ext = base.startsWith(".env") ? ".env" : extname(base).toLowerCase();
     if (!CODE.has(ext) && !CONFIG.has(ext) || LOCKS.has(base) || /\.min\.\w+$|\.map$/.test(base)) continue;
     const body = text(repo.path, f, 1 << 20);
     if (!body) continue;
     const test = /(^|\/)(tests?|specs?|__tests__|__mocks__|fixtures?|mocks?|examples?|testdata)\/|[._-](test|spec|fixture|mock)s?\.|(^|\/)test_[^/]*$/i.test(f);
+    const kind = test ? "test" : CONFIG.has(ext) ? "config" : "live";
     body.split("\n").forEach((line, i) => {
-      if (line.length > 5e3 || /^\s*(\/\/|#|\*|--)/.test(line)) return;
-      const hit = /* @__PURE__ */ new Set();
-      for (const m of line.matchAll(/[A-Za-z0-9][A-Za-z0-9._:/@-]{3,}/g)) {
-        const word = m[0].replace(/[.:/@-]+$/, "");
-        for (const w of [word, word.slice(word.lastIndexOf("/") + 1)]) if (names.has(w)) hit.add(w);
-      }
-      for (const w of hit) out.set(w, [...out.get(w) ?? [], { repo: repo.name, file: f, line: i + 1, kind: test ? "test" : CONFIG.has(ext) ? "config" : "live" }]);
+      if (line.length <= 5e3 && !/^\s*(\/\/|#|\*|--)/.test(line)) see(line, { file: f, line: i + 1, kind });
     });
   }
+}
+var words = (line) => [...line.matchAll(/[A-Za-z0-9][A-Za-z0-9._:/@-]{3,}/g)].map((m) => m[0].replace(/[.:/@-]+$/, ""));
+function findNames(repo, names) {
+  const out = /* @__PURE__ */ new Map();
+  eachLine(repo, (line, at) => {
+    const hit = /* @__PURE__ */ new Set();
+    for (const word of words(line)) for (const w of [word, word.slice(word.lastIndexOf("/") + 1)]) if (names.has(w)) hit.add(w);
+    for (const w of hit) out.set(w, [...out.get(w) ?? [], { repo: repo.name, ...at }]);
+  });
   return out;
+}
+function findApi(repo, tokens) {
+  const out = /* @__PURE__ */ new Map(), dotted = /* @__PURE__ */ new Map();
+  for (const t of tokens) if (/^v\d+\w*\//.test(t)) dotted.set(`.${t.replace(/^v\d+\w*\//, "").replaceAll("/", ".")}.`, t);
+  eachLine(repo, (line, at) => {
+    const hit = /* @__PURE__ */ new Set();
+    for (const word of words(line)) {
+      for (let i = 0; i >= 0; ) {
+        const part = word.slice(i);
+        if (tokens.has(part)) hit.add(part);
+        const next = part.search(/[./:]/);
+        i = next < 0 ? -1 : i + next + 1;
+      }
+      const path = word.match(/v\d+\w*\/[\w/-]+/)?.[0];
+      if (path) {
+        for (const t of tokens) if (path.startsWith(`${t}/`)) hit.add(t);
+      }
+      if (word.includes(".")) {
+        for (const [d, t] of dotted) if (`.${word}.`.includes(d)) hit.add(t);
+      }
+    }
+    for (const t of hit) out.set(t, [...out.get(t) ?? [], { repo: repo.name, ...at }]);
+  });
+  return out;
+}
+function mentions(repo, hosts) {
+  if (!hosts.length) return false;
+  let found = false;
+  eachLine(repo, (line) => {
+    found ||= hosts.some((h) => line.includes(h));
+  });
+  return found;
 }
 
 // src/api.ts
@@ -560,9 +450,10 @@ async function retirements(f = fetch) {
   return { ok: false, error };
 }
 var LIST_SIZE = 8;
+var MODEL = /^(?=\S+$)(?=.*[-.:])(?:(?=.*\d)|(?:gpt|chatgpt|codex|claude|gemini|grok|command|text|computer-use|lyria|playai|accounts\/)[-/])/;
 function checkModels(repos, list2) {
   const byName = /* @__PURE__ */ new Map();
-  for (const r of list2) if (/\d/.test(r.model_id) && /[-.:]/.test(r.model_id) && r.model_id.length > 4) byName.set(r.model_id, [...byName.get(r.model_id) ?? [], r]);
+  for (const r of list2) if (MODEL.test(r.model_id) && r.model_id.length > 4) byName.set(r.model_id, [...byName.get(r.model_id) ?? [], r]);
   const all = /* @__PURE__ */ new Map();
   for (const repo of repos) for (const [name, m] of findNames(repo, new Set(byName.keys()))) all.set(name, [...all.get(name) ?? [], ...m]);
   const perFile = /* @__PURE__ */ new Map();
@@ -601,13 +492,30 @@ function checkModels(repos, list2) {
   })];
 }
 var VENDORS = [
-  { name: "Supabase", feed: "https://supabase.com/changelog-rss.xml", uses: /^@supabase\/|^supabase$/, files: /(^|\/)supabase\/config\.toml$/ },
-  { name: "Vercel", feed: "https://vercel.com/atom", uses: /^@vercel\/|^vercel$|^next$|^ai$/, files: /(^|\/)vercel\.(json|ts)$/ }
+  { name: "OpenAI", feed: "https://developers.openai.com/api/docs/changelog.md", packages: /^openai$|^@openai\/|^@ai-sdk\/openai$|^langchain-openai$|^@langchain\/openai$/, hosts: ["api.openai.com"] },
+  { name: "Anthropic", feed: "https://platform.claude.com/docs/en/release-notes/overview.md", packages: /^anthropic$|^@anthropic-ai\/|^@ai-sdk\/anthropic$|^langchain-anthropic$|^@langchain\/anthropic$/, hosts: ["api.anthropic.com"] },
+  { name: "Supabase", feed: "https://supabase.com/changelog-rss.xml", packages: /^@supabase\/|^supabase$/, hosts: [".supabase.co"], files: /(^|\/)supabase\/config\.toml$/ },
+  { name: "Vercel", feed: "https://vercel.com/atom", packages: /^@vercel\/|^vercel$|^next$|^ai$/, hosts: ["api.vercel.com"], files: /(^|\/)vercel\.(json|ts)$/ }
 ];
-var BREAKS = /\b(deprecat\w*|breaking changes?|sunset\w*|end[- ]of[- ]life|end of support|retir(?:e|es|ed|ing|ement)|will be removed|no longer (?:supported|available|work)|action required|discontinu\w*|shut(?:ting)? down|removal of|migrate (?:from|before|by))\b/i;
+var escape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function vendorList(own) {
+  const mine = own.map((v) => ({ name: v.name, feed: v.feed, hosts: v.hosts, always: !v.packages.length && !v.hosts.length, packages: v.packages.length ? new RegExp(`^(?:${v.packages.map((p) => p.endsWith("*") ? `${escape(p.slice(0, -1))}.*` : escape(p)).join("|")})$`) : /^$/ }));
+  return [...mine, ...VENDORS.filter((v) => !mine.some((m) => m.name.toLowerCase() === v.name.toLowerCase()))];
+}
+var BREAKS = /\b((?:can|may|will|could) break|update your (?:integration|code)|can no longer|deprecat\w*|breaking changes?|sunset\w*|end[- ]of[- ]life|end of support|retir(?:e|es|ed|ing|ement)|will be removed|(?:has|have) been removed|no longer (?:supported?s?|accepts?|returns?|available|works?)|now (?:returns? an? (?:\d+ )?error|requires?|rejects?)|action required|discontinu\w*|shut(?:ting)? down|removal of|migrate (?:from|before|by|to))\b/i;
+var INTERNAL = /^(?:internal|ci|docs?|chores?|tests?|build|examples?|deps|refactor)(?:\([^)]*\))?:/i;
+var STRONG = /\b(breaking change|action required|will be removed|end of support|deprecated)\b/i;
+var plain = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&#x3C;/gi, "<").replace(/&amp;/g, "&");
+var strip = (s) => s.replace(/<[^>]+>/g, " ").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
+var COMMON = /* @__PURE__ */ new Set(["package.json", "next.config.js", "next.config.ts", "node.js", "next.js", "vercel.json", "config.toml", "tsconfig.json", "content-type", "read-only", "status_code", "end_user", "created_at", "updated_at", "user_id", "use-client", "anthropic-version", "anthropic-beta", "e.g", "i.e"]);
+function apiNames(raw) {
+  const marked = [...raw.matchAll(/`([^`\n]{4,80})`/g), ...raw.matchAll(/<code[^>]*>([^<]{4,80})<\/code>/g)].map((m) => m[1]);
+  const paths = [...raw.matchAll(/(?<![\w.])\/?(v\d+(?:alpha|beta)?\d*\/[a-z][\w/-]+)/g)].map((m) => m[1]);
+  const clean = marked.map((x) => plain(x).trim().replace(/^(?:GET|POST|PUT|PATCH|DELETE)\s+/, "").replace(/^\/+|\/+$|\(\)$|[:=].*$/g, "").replace(/^["']|["']$/g, ""));
+  return [.../* @__PURE__ */ new Set([...clean, ...paths])].filter((x) => x.length >= 4 && /^[A-Za-z@][\w./@-]*$/.test(x) && (/[_/-]|\w\.\w/.test(x) || /[a-z][A-Z]/.test(x)) && !COMMON.has(x.toLowerCase()));
+}
 function parseFeed(xml) {
-  if (!/<(rss|feed)[\s>]/i.test(xml)) return null;
-  const plain = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&amp;/g, "&").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  if (!/<(rss|feed)[\s>]/i.test(xml.slice(0, 2e3))) return null;
   return [...xml.matchAll(/<(item|entry)[\s>]([\s\S]*?)<\/\1>/g)].map(([, , x]) => {
     const tag = (...names) => {
       for (const n of names) {
@@ -616,31 +524,381 @@ function parseFeed(xml) {
       }
       return "";
     };
-    const when = Date.parse(tag("pubDate", "published", "updated"));
-    return { title: tag("title"), link: x.match(/<link[^>]*\shref="([^"]+)"/)?.[1] ?? tag("link"), date: Number.isNaN(when) ? void 0 : new Date(when).toISOString(), body: tag("content:encoded", "content", "description", "summary") };
+    const when = Date.parse(tag("pubDate", "published", "updated")), raw = tag("content:encoded", "content", "description", "summary"), title = strip(tag("title"));
+    return { title, link: x.match(/<link[^>]*\shref="([^"]+)"/)?.[1] ?? strip(tag("link")), date: Number.isNaN(when) ? void 0 : new Date(when).toISOString(), body: strip(raw), names: apiNames(`${tag("title")}
+${raw}`), short: false };
   });
 }
-var usesVendor = (r, v) => [...r.names].some((n) => v.uses.test(n)) || Boolean(v.files && r.files.some((f) => v.files.test(f)));
-async function checkVendors(repos, f = fetch) {
-  const out = [];
-  await Promise.all(VENDORS.map(async (v) => {
-    const users = repos.filter((r2) => usesVendor(r2, v)).map((r2) => r2.name);
-    if (!users.length) return;
-    const r = await getText(v.feed, f), entries = r.ok ? parseFeed(r.value) : null;
-    if (!entries?.length) return void out.push({ id: `unknown:vendor:${v.name}`, check: "api", item: `${v.name} changelog`, change: `Not checked: ${r.ok ? "its format has changed" : r.error}`, outcome: "unknown", action: "review", checked_at: today(), source_url: v.feed });
-    for (const e of entries) {
-      const age = e.date ? daysSince(e.date) : Infinity;
-      if (age > 90 || !(BREAKS.test(e.title) || /\b(breaking change|action required|will be removed|end of support)\b/i.test(e.body.slice(0, 1500)))) continue;
-      out.push({ id: `vendor:${v.name}:${sha(e.link || e.title).slice(0, 12)}`, check: "api", item: `${v.name} changelog`, change: `\u201C${quote(e.title, 160)}\u201D`, outcome: "notice", action: "review", checked_at: today(), released_at: e.date?.slice(0, 10), confidence: "low", source_url: /^https:\/\/[^\s<>"')]+$/.test(e.link) ? e.link : v.feed, scopes: users, next: "Picked by its wording, not matched to your code. Read it to see whether it applies." });
+var LABEL = /^(?:Feature|Update|Fix|Announcement|Deprecat\w+)(?:\s*·.*)?\s*$/;
+var MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+function parseMarkdown(md, page) {
+  if (/^\s*<(!doctype|html)/i.test(md)) return null;
+  const out = [], link = /^https:\/\/(developers\.openai|platform\.claude)\.com\//.test(page) ? page.replace(/\.md$/, "") : page;
+  let year, date, block = [], code = false;
+  const flush = () => {
+    if (date) {
+      const items = [];
+      const bullets = block.some((l) => /^[*-]\s/.test(l)) && !block.some((l) => l.trim() && !/^([*-]\s|\s|<\/?\w)/.test(l));
+      if (bullets) for (const l of block) {
+        if (/^[*-]\s/.test(l)) items.push(l.slice(2));
+        else if (items.length) items[items.length - 1] += `
+${l}`;
+      }
+      else for (const l of block) {
+        if (!items.length || LABEL.test(l)) items.push(l);
+        else items[items.length - 1] += `
+${l}`;
+      }
+      for (const raw of items) {
+        const lines = raw.trim().split("\n"), body = strip(raw), text2 = strip((LABEL.test(lines[0]) ? lines.slice(1) : lines).join("\n"));
+        if (body) out.push({ title: (text2 || body).match(/^.{20,}?[.!?](?=\s|$)/)?.[0] ?? (text2 || body), link, date, body, names: apiNames(raw), short: true });
+      }
     }
+    block = [];
+  };
+  for (const line of md.split(/\r?\n/)) {
+    if (/^\s*```/.test(line)) code = !code;
+    const h = !code && line.match(/^(#{1,5})\s+(.*)$/);
+    if (!h) {
+      block.push(line);
+      continue;
+    }
+    const t = strip(h[2]), iso = t.match(/\b(20\d\d)-(\d\d)-(\d\d)\b/), full = t.match(/\b([A-Z][a-z]{2})[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?,? (20\d\d)\b/), month = t.match(/^([A-Z][a-z]{2})[a-z]*,? (20\d\d)$/), day = t.match(/^([A-Z][a-z]{2})[a-z]*\.? (\d{1,2})$/);
+    const make = (y, m, d) => {
+      const n = MONTHS.indexOf(m.toLowerCase());
+      return n < 0 ? void 0 : new Date(Date.UTC(y, n, Number(d))).toISOString();
+    };
+    if (!iso && !full && !month && !day && h[1].length > 3 && date) {
+      block.push(t);
+      continue;
+    }
+    flush();
+    if (iso) date = (/* @__PURE__ */ new Date(`${iso[0]}T00:00:00Z`)).toISOString();
+    else if (full) date = make(Number(full[3]), full[1], full[2]);
+    else if (month) {
+      year = Number(month[2]);
+      date = void 0;
+    } else if (day && year) date = make(year, day[1], day[2]);
+    else if (h[1].length <= 2) date = void 0;
+  }
+  flush();
+  return out.length ? out : null;
+}
+var readChangelog = (body, page) => parseFeed(body) ?? parseMarkdown(body, page);
+var usesVendor = (r, v) => Boolean(v.always) || [...r.names].some((n) => v.packages.test(n)) || Boolean(v.files && r.files.some((f) => v.files.test(f))) || mentions(r, v.hosts);
+async function checkVendors(repos, own = [], f = fetch) {
+  const out = [], checked = [];
+  await Promise.all(vendorList(own).map(async (v) => {
+    const users = repos.filter((r2) => usesVendor(r2, v));
+    if (!users.length) return;
+    const item = `${v.name} changelog`, r = await getText(v.feed, f), entries = r.ok ? readChangelog(r.value, v.feed) : null;
+    if (!entries?.length) return void out.push({ id: `unknown:vendor:${v.name}`, check: "api", item, change: `Not checked: ${r.ok ? "its format can't be read" : r.error}`, outcome: "unknown", action: "review", checked_at: today(), source_url: v.feed });
+    checked.push(v.name);
+    const hits = entries.filter((e) => e.date && daysSince(e.date) <= 90 && !INTERNAL.test(e.title) && (BREAKS.test(e.title) || (e.short ? BREAKS.test(e.body) : STRONG.test(e.body.slice(0, 1500)))));
+    for (const e of hits) if (e.short && !BREAKS.test(e.title)) {
+      const part = e.body.split(/(?<=[.!?])\s+(?=[A-Z])/).find((x) => BREAKS.test(x));
+      if (part) e.title = `${quote(e.title, 110)} \u2026 ${part}`;
+    }
+    const wanted = new Set(hits.flatMap((e) => e.names)), found = /* @__PURE__ */ new Map();
+    if (wanted.size) for (const repo of users) for (const [n, m] of findApi(repo, wanted)) found.set(n, [...found.get(n) ?? [], ...m]);
+    const base = { check: "api", item, action: "review", checked_at: today(), confidence: "low", scopes: users.map((x) => x.name) }, rest = [];
+    for (const e of hits) {
+      const names = e.names.filter((n) => found.get(n)?.some((m) => m.kind !== "test")), matches = [...new Map(names.flatMap((n) => found.get(n)).map((m) => [`${m.repo}/${m.file}:${m.line}`, m])).values()];
+      if (!matches.length) {
+        rest.push(e);
+        continue;
+      }
+      out.push({
+        ...base,
+        id: `vendor:${v.name}:${sha(e.short ? e.body : e.link || e.title).slice(0, 12)}`,
+        change: `\u201C${quote(e.title, 220)}\u201D`,
+        outcome: "affects",
+        released_at: e.date?.slice(0, 10),
+        matches,
+        source_url: /^https:\/\/[^\s<>"')]+$/.test(e.link) ? e.link : v.feed,
+        next: `Your code uses ${names.slice(0, 5).map((n) => quote(n, 60)).join(", ")}, which this entry names. Read it to see whether your use is affected.`
+      });
+    }
+    if (rest.length) out.push({
+      ...base,
+      id: `vendor:${v.name}:rest:${sha(rest.map((e) => e.link + e.title).sort().join("\n")).slice(0, 12)}`,
+      outcome: "notice",
+      source_url: (rest.length === 1 || rest[0].short) && /^https:\/\/[^\s<>"')]+$/.test(rest[0].link) ? rest[0].link : v.feed,
+      change: `${rest.length} recent ${rest.length > 1 ? "entries mention" : "entry mentions"} something removed, retired or deprecated, with no match found in your code`,
+      entries: rest.sort((a, b) => b.date.localeCompare(a.date)).map((e) => `${e.date.slice(0, 10)}: ${quote(e.title, 160)}`),
+      next: "Picked by wording. A missing match is not proof that your code is unaffected."
+    });
   }));
-  return out;
+  return { findings: out, checked: checked.sort() };
 }
 
-// src/packages.ts
-import { readFileSync as readFileSync4 } from "node:fs";
+// src/approve.ts
+import { spawnSync } from "node:child_process";
+import { existsSync as existsSync5 } from "node:fs";
+import { createInterface } from "node:readline/promises";
+
+// src/inventory.ts
+import { existsSync as existsSync2, lstatSync as lstatSync2, readdirSync as readdirSync2, realpathSync } from "node:fs";
+import { join as join4, resolve as resolve2 } from "node:path";
+var list = (dir) => {
+  try {
+    return readdirSync2(dir).filter((n) => !n.startsWith("."));
+  } catch {
+    return [];
+  }
+};
+var OFFICIAL_OFF = /* @__PURE__ */ new Set(["knowledge-work-plugins", "first-party-plugins"]);
+function inventory(repos) {
+  const inv = { plugins: [], marketplaces: [], skills: [], mcp: [], hookFiles: [], problems: [] };
+  const dir = claudeDir(), pluginDir = process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join4(dir, "plugins");
+  const read2 = (file2) => {
+    try {
+      const x = readJson(file2);
+      return isObject(x) ? x : void 0;
+    } catch {
+      inv.problems.push(`${tilde(file2)} could not be read, so what it holds was not checked`);
+      return void 0;
+    }
+  };
+  const settingsFiles = [.../* @__PURE__ */ new Set([join4(dir, "settings.json"), ...repos.flatMap((r) => [join4(r, ".claude/settings.json"), join4(r, ".claude/settings.local.json")])])];
+  const settings = settingsFiles.map((file2) => ({ file: file2, json: read2(file2) }));
+  for (const { file: file2, json } of settings) if (json && isObject(json.hooks) && Object.keys(json.hooks).length) inv.hookFiles.push({ file: file2, hooks: json.hooks });
+  const installed = read2(join4(pluginDir, "installed_plugins.json"));
+  for (const [id, entries] of Object.entries(isObject(installed?.plugins) ? installed.plugins : {})) {
+    const at = id.lastIndexOf("@");
+    const plugin = { id, name: id.slice(0, at), marketplace: id.slice(at + 1), installs: [] };
+    for (const e of [entries].flat()) if (isObject(e) && typeof e.installPath === "string") {
+      plugin.installs.push({ scope: String(e.scope ?? "user"), version: String(e.version ?? "unknown"), path: e.installPath, projectPath: typeof e.projectPath === "string" ? e.projectPath : void 0 });
+    }
+    if (at > 0 && plugin.installs.length) inv.plugins.push(plugin);
+  }
+  const synced = join4(dir, "plugins/synced");
+  const find = (d, depth) => existsSync2(join4(d, ".claude-plugin/plugin.json")) ? [d] : depth ? list(d).flatMap((n) => find(join4(d, n), depth - 1)) : [];
+  if (existsSync2(synced)) for (const path of find(synced, 3)) {
+    let manifest;
+    try {
+      manifest = readJson(join4(path, ".claude-plugin/plugin.json"));
+    } catch {
+    }
+    const name = String(manifest?.name ?? path.split("/").pop());
+    inv.plugins.push({ id: `${name}@synced`, name, marketplace: "synced", installs: [{ scope: "user", version: String(manifest?.version ?? "unknown"), path }] });
+  }
+  const noUpdates = ["DISABLE_UPDATES", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].find((k) => process.env[k] && process.env[k] !== "0");
+  const userEnv = isObject(settings[0]?.json?.env) ? settings[0].json.env : {};
+  const envOff = noUpdates ?? ["DISABLE_UPDATES", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].find((k) => userEnv[k] && userEnv[k] !== "0");
+  const forced = process.env.FORCE_AUTOUPDATE_PLUGINS ?? userEnv.FORCE_AUTOUPDATE_PLUGINS;
+  for (const [name, m] of Object.entries(read2(join4(pluginDir, "known_marketplaces.json")) ?? {})) {
+    if (!isObject(m) || !isObject(m.source)) continue;
+    const declared = settings.map((s) => isObject(s.json?.extraKnownMarketplaces) ? s.json.extraKnownMarketplaces[name] : void 0).filter(isObject).map((x) => x.autoUpdate).find((x) => typeof x === "boolean");
+    const set = declared ?? (typeof m.autoUpdate === "boolean" ? m.autoUpdate : void 0);
+    const official = m.source.source === "github" && String(m.source.repo).toLowerCase().startsWith("anthropics/") && !OFFICIAL_OFF.has(name);
+    const on = envOff && forced !== "1" ? false : set ?? (official || name.startsWith("claudeai-"));
+    const entry = { name, source: m.source, autoUpdate: on, autoUpdateFrom: envOff && forced !== "1" ? envOff : set === void 0 ? "Claude Code's default" : "your setting", location: typeof m.installLocation === "string" ? m.installLocation : void 0 };
+    inv.marketplaces.push(entry);
+  }
+  for (const name of list(join4(dir, "skills"))) {
+    const path = join4(dir, "skills", name);
+    try {
+      if (existsSync2(join4(realpathSync(path), "SKILL.md"))) inv.skills.push({ name, path });
+    } catch {
+      if (lstatSync2(path).isSymbolicLink()) inv.skills.push({ name, path, broken: true });
+    }
+  }
+  const servers = (source, x) => {
+    if (isObject(x)) {
+      for (const [name, def] of Object.entries(x)) if (isObject(def)) inv.mcp.push({ name, source, def });
+    }
+  };
+  const main2 = read2(claudeJson());
+  servers(tilde(claudeJson()), main2?.mcpServers);
+  if (isObject(main2?.projects)) {
+    for (const [path, p] of Object.entries(main2.projects)) if (isObject(p) && existsSync2(path)) servers(`${tilde(claudeJson())} for ${tilde(path)}`, p.mcpServers);
+  }
+  for (const r of repos) servers(tilde(join4(r, ".mcp.json")), read2(join4(r, ".mcp.json"))?.mcpServers);
+  for (const p of inv.plugins) for (const path of new Set(p.installs.map((i) => i.path))) {
+    const own = read2(join4(path, ".mcp.json"));
+    if (own) servers(`plugin ${p.id}`, own.mcpServers ?? own);
+    const inline = read2(join4(path, ".claude-plugin/plugin.json"))?.mcpServers;
+    if (isObject(inline)) servers(`plugin ${p.id}`, inline);
+  }
+  const seen = /* @__PURE__ */ new Set();
+  inv.mcp = inv.mcp.filter((m) => {
+    const k = `${m.source}\0${m.name}\0${JSON.stringify(m.def)}`;
+    return !seen.has(k) && seen.add(k);
+  });
+  return inv;
+}
+var appliesTo = (projectPath, cwd) => !projectPath || resolve2(cwd) === resolve2(projectPath) || resolve2(cwd).startsWith(resolve2(projectPath) + "/");
+
+// src/mcp.ts
+var MODERN = "2026-07-28";
+var LEGACY = "2025-06-18";
+var CLIENT = { name: "maxme-watch", version: "0.2.0" };
+var LIMIT = 8 * 1024 * 1024;
+var canon = (x) => Array.isArray(x) ? x.map(canon) : isObject(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x;
+async function read(r, id) {
+  if (!r.body) return void 0;
+  const stream = /text\/event-stream/i.test(r.headers.get("content-type") ?? ""), reader = r.body.getReader(), dec = new TextDecoder();
+  let text2 = "", size = 0;
+  const parse = (s) => {
+    try {
+      const j = JSON.parse(s);
+      return isObject(j) ? j : void 0;
+    } catch {
+      return void 0;
+    }
+  };
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (value) {
+        size += value.length;
+        if (size > LIMIT) return void 0;
+        text2 += dec.decode(value, { stream: true });
+      }
+      if (stream) {
+        const events = text2.split(/\r?\n\r?\n/);
+        text2 = done ? "" : events.pop();
+        for (const e of events) {
+          const j = parse(e.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n"));
+          if (j && j.id === id) return j;
+        }
+      }
+      if (done) return stream ? void 0 : parse(text2);
+    }
+  } finally {
+    reader.cancel().catch(() => {
+    });
+  }
+}
+async function listTools(url, f = fetch) {
+  let id = 0;
+  const post = async (method, params, headers, note = false) => {
+    const mine = ++id;
+    const r = await f(url, { method: "POST", signal: AbortSignal.timeout(2e4), headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "maxme-watch", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", ...note ? {} : { id: mine }, method, params }) });
+    if (note) {
+      await r.body?.cancel();
+      return { status: r.status };
+    }
+    return { status: r.status, body: await read(r, mine).catch(() => void 0), session: r.headers.get("mcp-session-id") ?? void 0 };
+  };
+  const all = async (headers, meta) => {
+    const tools = [];
+    let cursor;
+    for (let page = 0; page < 50; page++) {
+      const r = await post("tools/list", { ...meta, ...cursor ? { cursor } : {} }, headers), res = r.body?.result;
+      if (!isObject(res) || !Array.isArray(res.tools)) return r;
+      tools.push(...res.tools);
+      if (typeof res.nextCursor !== "string" || !res.nextCursor) return { ...r, tools };
+      cursor = res.nextCursor;
+    }
+    return { status: 0 };
+  };
+  try {
+    let r = await all({ "mcp-protocol-version": MODERN, "mcp-method": "tools/list" }, { _meta: { "io.modelcontextprotocol/protocolVersion": MODERN, "io.modelcontextprotocol/clientInfo": CLIENT, "io.modelcontextprotocol/clientCapabilities": {} } });
+    if (!r.tools && r.status !== 401 && r.status !== 403) {
+      const hi = await post("initialize", { protocolVersion: LEGACY, capabilities: {}, clientInfo: CLIENT }, {}), res = hi.body?.result;
+      if (hi.status === 401 || hi.status === 403) r = hi;
+      else if (isObject(res)) {
+        const headers = { "mcp-protocol-version": String(res.protocolVersion ?? LEGACY), ...hi.session ? { "mcp-session-id": hi.session } : {} };
+        await post("notifications/initialized", {}, headers, true);
+        if (isObject(res.capabilities) && !res.capabilities.tools) r = { status: 200, tools: [] };
+        else r = await all(headers, {});
+        if (hi.session) await f(url, { method: "DELETE", headers, signal: AbortSignal.timeout(5e3) }).then((x) => x.body?.cancel()).catch(() => {
+        });
+      }
+    }
+    if (r.status === 401 || r.status === 403) return { ok: false, why: "signin", error: "needs a sign-in" };
+    if (!r.tools) return { ok: false, why: "failed", error: r.status >= 400 ? `HTTP ${r.status}` : "it did not give a list of tools" };
+    const tools = {};
+    for (const t of r.tools) if (isObject(t) && typeof t.name === "string") tools[t.name] = sha(JSON.stringify(canon({ title: t.title, description: t.description, inputSchema: t.inputSchema, outputSchema: t.outputSchema, annotations: t.annotations })));
+    return { ok: true, tools, hash: sha(JSON.stringify(canon(tools))) };
+  } catch (e) {
+    return { ok: false, why: "failed", error: e.name === "TimeoutError" ? "timed out" : "could not connect" };
+  }
+}
+
+// src/remote.ts
+var toolKey = (m) => `tools:${m.source}:${m.name}`;
+async function toolSnapshots(inv, only, list2 = listTools) {
+  const items = [], signin = [], findings = [];
+  await mapLimit(inv.mcp.filter((m) => typeof m.def.url === "string" && (!only || only.has(toolKey(m)))), 6, async (m) => {
+    const url = String(m.def.url), fail = (why) => void findings.push({ id: `unknown:${toolKey(m)}`, check: "tooling", item: `tools of MCP server ${m.name} (${m.source})`, change: `Not checked: ${why}`, outcome: "unknown", action: "review", checked_at: today() });
+    if (isObject(m.def.headers) && Object.keys(m.def.headers).length || m.def.headersHelper || m.def.oauth) return void signin.push(m.name);
+    if (m.def.type === "sse") return;
+    if (/[$][{(]/.test(url)) return fail("its address has a variable in it");
+    if (!/^https:\/\//.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url)) return fail("its address is not secure (https)");
+    const r = await list2(url);
+    if (r.ok) items.push({ key: toolKey(m), label: `tools of MCP server ${m.name} (${m.source})`, hash: sha(url + r.hash), powers: [], files: r.tools });
+    else if (r.why === "signin") signin.push(m.name);
+    else fail(r.error);
+  });
+  return { items, signin: [...new Set(signin)].sort(), findings };
+}
+
+// src/report.ts
+var TITLES = {
+  security: "Security",
+  changed: "Changed since you last accepted it",
+  deadline: "Has a deadline",
+  affects: "May affect your code",
+  broken: "Broken or abandoned",
+  update: "Updates",
+  notice: "Worth knowing",
+  wait: "Too new, waiting",
+  unknown: "Could not check",
+  ignore: "Ignored"
+};
+var POWER = { hook: "runs by itself", permission: "pre-approved tool", mcp: "MCP server", network: "contacts", script: "script" };
+function describe(f, n, long = false) {
+  const lines = [`${n}. **${quote(f.item, 140)}**: ${quote(f.change, 400)}`], add = (s) => lines.push(`   - ${s}`), cap = long ? 40 : 6;
+  if (f.installed && f.available) add(`${quote(f.installed, 60)} \u2192 ${quote(f.available, 60)}${f.released_at ? `, released ${f.released_at}` : ""}`);
+  else if (f.released_at) add(`Dated ${f.released_at}`);
+  if (f.new_powers?.length) {
+    const ps = [...f.new_powers].sort((a, b) => ["hook", "mcp", "permission", "network", "script"].indexOf(a.type) - ["hook", "mcp", "permission", "network", "script"].indexOf(b.type));
+    add(`New powers (${ps.length}): ${ps.slice(0, cap).map((p) => `${POWER[p.type]} \u201C${quote(p.detail, long ? 200 : 90)}\u201D`).join("; ")}${ps.length > cap ? `; and ${ps.length - cap} more` : ""}`);
+  } else if (f.plugin) add("No new hooks, permissions, MCP servers, scripts or addresses found");
+  if (f.changed_files?.length) add(`${f.id.startsWith("changed:tools:") ? "Tools" : "Files"} changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", \u2026" : ""}`);
+  if (f.packages?.length) add(`${f.packages.slice(0, long ? 200 : 8).map((x) => quote(x, 80)).join(", ")}${!long && f.packages.length > 8 ? `, and ${f.packages.length - 8} more (all of them: list --json)` : ""}`);
+  if (f.entries?.length) {
+    const n2 = long ? 60 : 4;
+    f.entries.slice(0, n2).forEach((e) => add(quote(e, 200)));
+    if (f.entries.length > n2) add(`and ${f.entries.length - n2} more (all of them: list --json)`);
+  }
+  if (f.matches?.length) {
+    const ms = [...f.matches].sort((a, b) => ["live", "config", "test"].indexOf(a.kind) - ["live", "config", "test"].indexOf(b.kind));
+    add(`Found in: ${ms.slice(0, cap).map((m) => `${quote(m.repo, 60)}/${quote(m.file, 160)}:${m.line} (${m.kind})`).join(", ")}${ms.length > cap ? `, and ${ms.length - cap} more` : ""}`);
+  }
+  if (f.scopes?.length && !f.item.includes(f.scopes[0])) add(`Where: ${f.scopes.slice(0, 8).map((x) => quote(x, 100)).join(", ")}`);
+  if (f.next) add(quote(f.next, 400));
+  if (f.confidence === "low") add("Less certain: check it before acting");
+  if (f.source_url) add(`Source: ${f.source_url}`);
+  return lines.join("\n");
+}
+function digest(s) {
+  const out = [`# MAXME Watch, ${s.at.slice(0, 10)}`, ""];
+  if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. Watch has not judged whether it is safe.", "");
+  const real = s.findings.filter((f) => f.outcome !== "unknown").length, unknown2 = s.findings.length - real;
+  out.push(real ? `${real} finding${real > 1 ? "s" : ""}${unknown2 ? `, and ${unknown2} thing${unknown2 > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown2 ? `Nothing found, but ${unknown2} thing${unknown2 > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
+  let last;
+  s.findings.forEach((f, i) => {
+    if (f.outcome !== last) {
+      out.push(`## ${TITLES[f.outcome]}`, "");
+      last = f.outcome;
+    }
+    out.push(describe(f, i + 1), "");
+  });
+  out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));
+  if (s.ignored) out.push(`- ${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.`);
+  return out.join("\n") + "\n";
+}
+
+// src/scan.ts
+import { existsSync as existsSync4 } from "node:fs";
+
+// src/clis.ts
+import { execFile as execFile2 } from "node:child_process";
 import { homedir as homedir3 } from "node:os";
-import { join as join7 } from "node:path";
 
 // src/tooling.ts
 import { existsSync as existsSync3 } from "node:fs";
@@ -846,11 +1104,14 @@ function changedSince(base, now) {
       new_powers: addedPowers(was?.powers ?? [], s.powers),
       changed_files: was?.files && s.files ? changedFiles(was.files, s.files) : [],
       baselineKeys: [s.key],
-      next: "If you expected this, accept it. If not, look at the files before you use it again."
+      seen: { [s.key]: s.hash },
+      next: s.key.startsWith("tools:") ? "Claude reads these tool descriptions, so a changed one can change what it does. If you expected this, accept it. If not, turn the server off until you know why." : "If you expected this, accept it. If not, look at the files before you use it again."
     };
     const g = s.key.startsWith("plugin:") ? `${s.key.split(":")[1]}\0${s.hash}\0${was?.hash ?? ""}` : s.key, same = groups.get(g);
-    if (same) same.baselineKeys.push(s.key);
-    else groups.set(g, f);
+    if (same) {
+      same.baselineKeys.push(s.key);
+      same.seen[s.key] = s.hash;
+    } else groups.set(g, f);
   }
   return [...groups.values()];
 }
@@ -1092,11 +1353,94 @@ async function checkMcp(inv, cfg, look = { npm: npmInfo, pypi: pypiInfo }) {
 }
 var checkSkills = (inv) => inv.skills.filter((s) => s.broken).map((s) => ({ id: `broken:skill:${s.path}`, check: "tooling", item: `skill ${s.name}`, change: "It links to a folder that no longer exists", outcome: "broken", action: "remove", checked_at: today(), next: `Fix or remove the link at ${tilde(s.path)}` }));
 
+// src/clis.ts
+var CLIS = {
+  claude: "npm:@anthropic-ai/claude-code",
+  codex: "npm:@openai/codex",
+  gemini: "npm:@google/gemini-cli",
+  gh: "github:cli/cli",
+  supabase: "npm:supabase",
+  vercel: "npm:vercel",
+  netlify: "npm:netlify-cli",
+  wrangler: "npm:wrangler",
+  firebase: "npm:firebase-tools",
+  stripe: "github:stripe/stripe-cli",
+  npm: "npm:npm",
+  pnpm: "npm:pnpm",
+  bun: "npm:bun",
+  uv: "pypi:uv"
+};
+var TOOL_SOURCE = /^(npm:(@[\w.~-]+\/)?[\w.~-]+|pypi:[\w.-]+|github:[\w.-]+\/[\w.-]+)$/;
+var run = (cmd) => new Promise((done) => execFile2(
+  cmd,
+  ["--version"],
+  { cwd: homedir3(), timeout: 15e3, encoding: "utf8", windowsHide: true, env: { ...process.env, DO_NOT_TRACK: "1", NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", CI: "1" } },
+  (e, out, err) => done({ found: e?.code !== "ENOENT", out: `${out}
+${err}` })
+));
+var three = (v) => v && /^\d+\.\d+$/.test(v) ? `${v}.0` : v;
+async function githubInfo(repo, f = fetch) {
+  const r = await getText(`https://github.com/${repo}/releases.atom`, f);
+  if (!r.ok) return r;
+  const versions = [...r.value.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].flatMap(([, x]) => {
+    const version = x.match(/\/releases\/tag\/(?:[^"]*?[@/-])?v?(\d+\.\d+[^"&<]*)"/)?.[1], date = x.match(/<updated>([^<]+)<\/updated>/)?.[1];
+    return version ? [{ version: three(version), date }] : [];
+  });
+  return versions.length ? { ok: true, value: { versions, url: `https://github.com/${repo}/releases` } } : { ok: false, error: "its release list could not be read" };
+}
+async function checkClis(cfg, f = fetch, exec = run) {
+  const findings = [], checked = [];
+  const base = (name) => ({ check: "tooling", item: `command-line tool ${name}`, checked_at: today() });
+  await mapLimit(Object.entries({ ...CLIS, ...cfg.tools }), 6, async ([name, source]) => {
+    if (!/^[\w][\w.-]*$/.test(name) || !TOOL_SOURCE.test(source)) return;
+    const r = await exec(name);
+    if (!r.found) {
+      if (name in cfg.tools) findings.push({ ...base(name), id: `unknown:cli:${name}`, change: "Not checked: it is not installed, or not on your PATH", outcome: "unknown", action: "review" });
+      return;
+    }
+    checked.push(name);
+    const version = r.out.match(/(?:^|[^\w.])v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/)?.[1] ?? three(r.out.match(/(?:^|[^\w.])v?(\d+\.\d+)(?![\w.])/)?.[1]);
+    const unknown2 = (why) => void findings.push({ ...base(name), id: `unknown:cli:${name}`, change: `Not checked: ${why}`, outcome: "unknown", action: "review", installed: version });
+    if (!version) return unknown2("it did not say its version");
+    const [kind, where] = [source.slice(0, source.indexOf(":")), source.slice(source.indexOf(":") + 1)];
+    const info = await (kind === "npm" ? npmInfo(where, f) : kind === "pypi" ? pypiInfo(where, f) : githubInfo(where, f));
+    if (!info.ok) return unknown2(info.error);
+    const { settled } = pickVersions(info.value, cfg.waitDays), mine = info.value.versions.find((v) => v.version === version);
+    if (mine?.deprecated) return void findings.push({ ...base(name), id: `deprecated:cli:${name}`, change: `This version is deprecated: ${quote(mine.deprecated, 160)}`, outcome: "broken", action: "update", installed: version, available: settled, source_url: info.value.url });
+    if (!settled || (compare(version, settled) ?? 0) >= 0) return;
+    findings.push({
+      ...base(name),
+      id: `update:cli:${name}`,
+      change: isMajor(version, settled) ? "A new major version is available" : "A newer version is available",
+      outcome: "update",
+      action: "update",
+      installed: version,
+      available: settled,
+      confidence: "high",
+      released_at: info.value.versions.find((v) => v.version === settled)?.date?.slice(0, 10),
+      source_url: info.value.url,
+      next: name === "claude" ? "Update it with: claude update" : "Update it the way you installed it, for example with Homebrew or npm."
+    });
+  });
+  const node = await exec("node"), major = node.out.match(/v(\d+)\./)?.[1];
+  if (node.found && major) {
+    checked.push("node");
+    const r = await getJson("https://raw.githubusercontent.com/nodejs/Release/main/schedule.json", {}, f), end = r.ok ? r.value[`v${major}`]?.end : void 0;
+    const item = { ...base("node"), installed: node.out.match(/v(\d+\.\d+\.\d+)/)?.[1], source_url: "https://github.com/nodejs/Release" };
+    if (!r.ok || !end) findings.push({ ...item, id: "unknown:cli:node", change: `Not checked: ${r.ok ? "its support dates are not listed" : r.error}`, outcome: "unknown", action: "review" });
+    else if (daysSince(end) > -90) findings.push({ ...item, id: "eol:cli:node", change: `Node ${major} ${daysSince(end) > 0 ? "stopped" : "stops"} getting security fixes on ${end}`, outcome: "deadline", action: "update", deadline: end, next: "Move to a supported version, and check your projects run on it." });
+  }
+  return { findings, checked: checked.sort() };
+}
+
 // src/packages.ts
+import { readFileSync as readFileSync4 } from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { join as join7 } from "node:path";
 function privateScopes(repos) {
   const patterns = [];
   let everything = false;
-  for (const f of [join7(homedir3(), ".npmrc"), ...repos.map((r) => join7(r, ".npmrc"))]) {
+  for (const f of [join7(homedir4(), ".npmrc"), ...repos.map((r) => join7(r, ".npmrc"))]) {
     let body = "";
     try {
       body = readFileSync4(f, "utf8");
@@ -1186,7 +1530,7 @@ async function checkPackages(repos, cfg, f = fetch) {
 }
 
 // src/scan.ts
-var ORDER = ["security", "changed", "deadline", "broken", "update", "notice", "wait", "unknown", "ignore"];
+var ORDER = ["security", "changed", "deadline", "affects", "broken", "update", "notice", "wait", "unknown", "ignore"];
 var toBaseline = (s, by) => ({ hash: s.hash, label: s.label, version: s.version, powers: s.powers, files: s.files, approved_at: (/* @__PURE__ */ new Date()).toISOString(), approved_by: by });
 function sortFindings(fs) {
   return [...fs].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || Number(Boolean(b.new_powers?.length)) - Number(Boolean(a.new_powers?.length)) || a.item.localeCompare(b.item));
@@ -1225,7 +1569,25 @@ async function scan(cfg = loadConfig()) {
       const list2 = await retirements();
       return list2.ok ? checkModels(repos, list2.value) : [{ id: "unknown:models", check: "api", item: "retired AI models", change: `Not checked: ${list2.error}`, outcome: "unknown", action: "review", checked_at: today() }];
     }),
-    guarded("vendor changelogs", "api", () => checkVendors(repos)),
+    guarded("vendor changelogs", "api", async () => {
+      const r = await checkVendors(repos, cfg.vendors);
+      if (r.checked.length) notes.push(`Vendor changelogs read: ${r.checked.join(", ")}. Other APIs you use are not covered; add one with: vendor add.`);
+      return r.findings;
+    }),
+    guarded("command-line tools", "tooling", async () => {
+      const r = await checkClis(cfg);
+      if (r.checked.length) notes.push(`Command-line tools checked: ${r.checked.join(", ")}.`);
+      return r.findings;
+    }),
+    guarded("remote MCP servers", "tooling", async () => {
+      const r = await toolSnapshots(inv), known = loadBaseline() ?? {}, fresh = r.items.filter((s) => !known[s.key]);
+      if (fresh.length) {
+        saveBaseline({ ...known, ...Object.fromEntries(fresh.map((s) => [s.key, toBaseline(s, "first run")])) });
+        if (!firstRun) notes.push(`${fresh.length} remote MCP server${fresh.length > 1 ? "s'" : "'s"} tools were recorded as the starting point.`);
+      }
+      if (r.signin.length) notes.push(`These MCP servers need a sign-in, so changes to their tools can't be seen: ${r.signin.map((x) => quote(x, 60)).join(", ")}.`);
+      return [...changedSince(known, r.items.filter((s) => known[s.key])), ...r.findings];
+    }),
     guarded("packages", "package", async () => {
       const r = await checkPackages(repos, cfg);
       notes.push(...r.notes);
@@ -1233,8 +1595,7 @@ async function scan(cfg = loadConfig()) {
     })
   ]);
   findings.push(...parts.flat());
-  const remote = inv.mcp.filter((m) => typeof m.def.url === "string").length;
-  if (remote) notes.push(`${remote} remote MCP server${remote > 1 ? "s were" : " was"} listed but not contacted. They can change their tools without anything changing on your computer.`);
+  notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
   if (!repos.length) notes.push("No projects are being watched, so packages and AI models were not checked.");
   notes.push(`Looked at ${inv.plugins.length} plugins, ${inv.skills.length} skills, ${inv.mcp.length} MCP servers and ${repos.length} project${repos.length === 1 ? "" : "s"}.`);
@@ -1264,7 +1625,7 @@ var drop = (done) => {
   const s = loadScan();
   if (s) saveScan({ ...s, findings: s.findings.map((f) => f.id === done.id ? { ...f, outcome: "ignore", change: "Done", new_powers: [], changed_files: [], plugin: void 0, baselineKeys: void 0 } : f) });
 };
-async function applyPlugin(f, run = claude, say = console.log) {
+async function applyPlugin(f, run2 = claude, say = console.log) {
   const cfg = loadConfig(), want = f.plugin, market = want.id.slice(want.id.lastIndexOf("@") + 1);
   const repos = cfg.repos.filter((r) => existsSync5(r));
   say("Checking that the update is still the one you reviewed\u2026");
@@ -1274,7 +1635,7 @@ async function applyPlugin(f, run = claude, say = console.log) {
     say(again ? "Stopped: the update has changed since the last check. Run a check again and review the new version." : "Stopped: the update could not be confirmed. It may already be installed, or its source could not be reached. Run a check again.");
     return false;
   }
-  if (!run(["plugin", "marketplace", "update", market])) {
+  if (!run2(["plugin", "marketplace", "update", market])) {
     say("Stopped: Claude Code could not refresh the marketplace. Nothing was updated.");
     return false;
   }
@@ -1285,7 +1646,7 @@ async function applyPlugin(f, run = claude, say = console.log) {
       ok = false;
       continue;
     }
-    if (!run(["plugin", "update", want.id, "--scope", i.scope], i.projectPath)) {
+    if (!run2(["plugin", "update", want.id, "--scope", i.scope], i.projectPath)) {
       say(`Claude Code could not update it at ${i.scope} scope.`);
       ok = false;
     }
@@ -1301,6 +1662,15 @@ async function applyPlugin(f, run = claude, say = console.log) {
   }
   saveBaseline(base);
   return ok;
+}
+async function accept(f, tools = toolSnapshots) {
+  const inv = inventory(loadConfig().repos.filter((r) => existsSync5(r))), keys = f.baselineKeys ?? [], remote = new Set(keys.filter((k) => k.startsWith("tools:")));
+  const items = [...snapshot(inv).items, ...remote.size ? (await tools(inv, remote)).items : []], now = keys.map((k) => items.find((x) => x.key === k));
+  if (now.some((s, i) => !s || f.seen && s.hash !== f.seen[keys[i]])) return "Stopped: it has changed again, or can't be read now. Run a check again and review the new state.";
+  const base = loadBaseline() ?? {};
+  for (const s of now) base[s.key] = toBaseline(s, "you");
+  saveBaseline(base);
+  return null;
 }
 async function approve(args) {
   const no = refusal();
@@ -1331,14 +1701,14 @@ ${describe(f, Number(args[n]), true)}
           console.log("Skipped.");
           continue;
         }
-        const items = snapshot(inventory(loadConfig().repos.filter((r) => existsSync5(r)))).items, base = loadBaseline() ?? {};
-        for (const k of f.baselineKeys) {
-          const s = items.find((x) => x.key === k);
-          if (s) base[k] = toBaseline(s, "you");
+        const left = await accept(f);
+        if (left) {
+          console.log(left);
+          failed++;
+        } else {
+          drop(f);
+          console.log("Accepted.");
         }
-        saveBaseline(base);
-        drop(f);
-        console.log("Accepted.");
       } else console.log("Watch can't make this change itself. In Claude Code, run /maxme-watch:fix with its number.");
     }
   } finally {
@@ -1377,6 +1747,8 @@ function sessionMessage(cwd) {
   const changed = changedSince(base, snapshot(inventory(cfg.repos)).items), risky = changed.filter((f) => f.new_powers?.length);
   if (changed.length) return `MAXME Watch: ${changed.length} thing${changed.length > 1 ? "s" : ""} changed since you last accepted your setup${risky.length ? `, ${risky.length} with new powers` : ""}: ${(risky.length ? risky : changed).slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}. Run /maxme-watch:check.`;
   const scan2 = loadScan(), last = scan2?.at, urgent = scan2?.findings.filter((f) => f.outcome === "security").length ?? 0;
+  const remote = scan2?.findings.filter((f) => f.id.startsWith("changed:tools:")).length ?? 0;
+  if (remote) return `MAXME Watch: ${remote} remote MCP server${remote > 1 ? "s" : ""} changed ${remote > 1 ? "their" : "its"} tools, seen in the check on ${last.slice(0, 10)}. Run /maxme-watch:check.`;
   if (urgent) return `MAXME Watch: ${urgent} known security problem${urgent > 1 ? "s" : ""} from the check on ${last.slice(0, 10)} still open. Run /maxme-watch:check.`;
   return !last || daysSince(last) > 7 ? "MAXME Watch: the last full check was over a week ago. Run /maxme-watch:check." : null;
 }
@@ -1405,21 +1777,28 @@ var HELP = `MAXME Watch: what changed under your Claude setup and projects.
   check                    look everything up and list what needs you
   list                     show the last check again
   add <folder>...          watch a project
-  remove <folder>...       stop watching a project
   repos                    list watched projects
   private <name>...        never send these package names anywhere (@scope/* works)
   exclude <folder>...      stay quiet at session start in this folder
+  vendors                  list the changelogs it can read
+  vendor add <name> <address> [--package <name>] [--host <host>]
+                           read another vendor's changelog (RSS, Atom or Markdown)
+  tool add <command> <npm:package | pypi:package | github:owner/repo>
+                           check another command-line tool
 
 Only you, in your own terminal:
   approve <number>...      install a reviewed plugin update, or accept a change
   ignore <number>...       hide a finding until something about it changes
   snooze <number> [days]   hide it for a while (14 days)
+  remove <folder>...       stop watching a project
+  vendor remove <name>     stop reading a changelog you added
+  tool remove <command>    stop checking a tool you added
 
 Its own files are in ${tilde(stateDir())}.
 `;
 async function main([cmd, ...args]) {
   const cfg = loadConfig(), json = args.includes("--json"), folder = (p) => {
-    const full = resolve4(p.replace(/^~(?=\/|$)/, homedir4()));
+    const full = resolve4(p.replace(/^~(?=\/|$)/, homedir5()));
     return existsSync6(full) ? realpathSync3(full) : full;
   };
   switch (cmd) {
@@ -1482,6 +1861,82 @@ async function main([cmd, ...args]) {
       saveConfig(cfg);
       console.log(`Private: ${cfg.private.join(", ") || "none"}`);
       return 0;
+    case "vendors":
+      for (const v of vendorList(cfg.vendors)) console.log(`${v.name}: ${v.feed}`);
+      return 0;
+    case "vendor": {
+      const [what, name, feed, ...rest] = args;
+      if (what === "add" && name && feed) {
+        if (!/^https:\/\/[^\s]+$/.test(feed)) {
+          console.error("The address has to start with https://");
+          return 2;
+        }
+        const packages = [], hosts = [];
+        for (let i = 0; i < rest.length; i += 2) {
+          if (!["--package", "--host"].includes(rest[i]) || !rest[i + 1]) {
+            console.error("Use --package <name> or --host <host>, each with a value.");
+            return 2;
+          }
+          (rest[i] === "--package" ? packages : hosts).push(rest[i + 1]);
+        }
+        const r = await getText(feed), entries = r.ok ? readChangelog(r.value, feed) : null;
+        if (!entries?.length) {
+          console.error(`Not added: ${r.ok ? "Watch can't find dated entries there. It reads RSS, Atom and Markdown, not web pages" : r.error}.`);
+          return 1;
+        }
+        cfg.vendors = [...cfg.vendors.filter((v) => v.name.toLowerCase() !== name.toLowerCase()), { name, feed, packages, hosts }];
+        saveConfig(cfg);
+        console.log(`Reading ${name}: ${entries.length} entries found. ${packages.length || hosts.length ? "Used for projects that mention those packages or hosts." : "Used for every project."}`);
+        return 0;
+      }
+      if (what === "remove" && name) {
+        const no = refusal();
+        if (no) {
+          console.error(no);
+          return 2;
+        }
+        if (!cfg.vendors.some((v) => v.name.toLowerCase() === name.toLowerCase())) {
+          console.error(`You haven't added ${name}.`);
+          return 2;
+        }
+        cfg.vendors = cfg.vendors.filter((v) => v.name.toLowerCase() !== name.toLowerCase());
+        saveConfig(cfg);
+        console.log(`Stopped reading ${name}`);
+        return 0;
+      }
+      console.error("Use: vendor add <name> <address> [--package <name>] [--host <host>], or vendor remove <name>");
+      return 2;
+    }
+    case "tool": {
+      const [what, name, source] = args;
+      if (what === "add" && name && source) {
+        if (!/^[\w][\w.-]*$/.test(name) || !TOOL_SOURCE.test(source)) {
+          console.error("Use: tool add <command> <npm:package | pypi:package | github:owner/repo>");
+          return 2;
+        }
+        cfg.tools[name] = source;
+        saveConfig(cfg);
+        console.log(`Checking ${name} against ${source}`);
+        return 0;
+      }
+      if (what === "remove" && name) {
+        const no = refusal();
+        if (no) {
+          console.error(no);
+          return 2;
+        }
+        if (!(name in cfg.tools)) {
+          console.error(name in CLIS ? `${name} is built in. Hide its findings with ignore.` : `You haven't added ${name}.`);
+          return 2;
+        }
+        delete cfg.tools[name];
+        saveConfig(cfg);
+        console.log(`Stopped checking ${name}`);
+        return 0;
+      }
+      console.error("Use: tool add <command> <source>, or tool remove <command>");
+      return 2;
+    }
     case "approve":
       return approve(args);
     case "ignore":

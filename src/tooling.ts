@@ -38,11 +38,11 @@ export function changedSince(base: Record<string, BaselineEntry>, now: Snapshot[
       id: `changed:${s.key}`, check: "tooling", item: s.label, outcome: "changed", action: "review", checked_at: today(),
       change: was ? `Changed${version} since you accepted it` : "New since you last accepted your setup",
       installed: s.version, new_powers: addedPowers(was?.powers ?? [], s.powers), changed_files: was?.files && s.files ? changedFiles(was.files, s.files) : [],
-      baselineKeys: [s.key], next: "If you expected this, accept it. If not, look at the files before you use it again.",
+      baselineKeys: [s.key], seen: { [s.key]: s.hash }, next: s.key.startsWith("tools:") ? "Claude reads these tool descriptions, so a changed one can change what it does. If you expected this, accept it. If not, turn the server off until you know why." : "If you expected this, accept it. If not, look at the files before you use it again.",
     };
     // The same plugin at the same content in several scopes is one finding.
     const g = s.key.startsWith("plugin:") ? `${s.key.split(":")[1]}\0${s.hash}\0${was?.hash ?? ""}` : s.key, same = groups.get(g);
-    if (same) same.baselineKeys!.push(s.key); else groups.set(g, f);
+    if (same) { same.baselineKeys!.push(s.key); same.seen![s.key] = s.hash; } else groups.set(g, f);
   }
   return [...groups.values()];
 }
@@ -198,7 +198,7 @@ export async function checkMcp(inv: Inventory, cfg: Config, look = { npm: npmInf
     const id = `mcp:${m.source}:${m.name}`;
     if (typeof m.def.url === "string") {
       if (m.def.type === "sse") out.push({ ...base(m), id: `sse:${id}`, change: "Uses the older SSE connection type, which MCP replaced with streamable HTTP", outcome: "notice", action: "replace", next: "Ask the provider for their HTTP address." });
-      return; // counted in the notes: a remote server can change without anything changing here
+      return; // its tools are checked in remote.ts
     }
     const l = launched(m.def);
     if (!l) return;

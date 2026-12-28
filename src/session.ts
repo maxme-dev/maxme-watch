@@ -14,6 +14,8 @@ export function sessionMessage(cwd: string): string | null {
   const changed = changedSince(base, snapshot(inventory(cfg.repos)).items), risky = changed.filter((f) => f.new_powers?.length);
   if (changed.length) return `MAXME Watch: ${changed.length} thing${changed.length > 1 ? "s" : ""} changed since you last accepted your setup${risky.length ? `, ${risky.length} with new powers` : ""}: ${(risky.length ? risky : changed).slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}. Run /maxme-watch:check.`;
   const scan = loadScan(), last = scan?.at, urgent = scan?.findings.filter((f) => f.outcome === "security").length ?? 0;
+  const remote = scan?.findings.filter((f) => f.id.startsWith("changed:tools:")).length ?? 0;
+  if (remote) return `MAXME Watch: ${remote} remote MCP server${remote > 1 ? "s" : ""} changed ${remote > 1 ? "their" : "its"} tools, seen in the check on ${last!.slice(0, 10)}. Run /maxme-watch:check.`;
   if (urgent) return `MAXME Watch: ${urgent} known security problem${urgent > 1 ? "s" : ""} from the check on ${last!.slice(0, 10)} still open. Run /maxme-watch:check.`;
   return !last || daysSince(last) > 7 ? "MAXME Watch: the last full check was over a week ago. Run /maxme-watch:check." : null;
 }

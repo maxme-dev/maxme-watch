@@ -1,7 +1,10 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { readChangelog, vendorList } from "./api.js";
 import { approve, hide, refusal } from "./approve.js";
+import { CLIS, TOOL_SOURCE } from "./clis.js";
+import { getText } from "./net.js";
 import { digest } from "./report.js";
 import { scan } from "./scan.js";
 import { sessionStart } from "./session.js";
@@ -13,15 +16,22 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   check                    look everything up and list what needs you
   list                     show the last check again
   add <folder>...          watch a project
-  remove <folder>...       stop watching a project
   repos                    list watched projects
   private <name>...        never send these package names anywhere (@scope/* works)
   exclude <folder>...      stay quiet at session start in this folder
+  vendors                  list the changelogs it can read
+  vendor add <name> <address> [--package <name>] [--host <host>]
+                           read another vendor's changelog (RSS, Atom or Markdown)
+  tool add <command> <npm:package | pypi:package | github:owner/repo>
+                           check another command-line tool
 
 Only you, in your own terminal:
   approve <number>...      install a reviewed plugin update, or accept a change
   ignore <number>...       hide a finding until something about it changes
   snooze <number> [days]   hide it for a while (14 days)
+  remove <folder>...       stop watching a project
+  vendor remove <name>     stop reading a changelog you added
+  tool remove <command>    stop checking a tool you added
 
 Its own files are in ${tilde(stateDir())}.
 `;
@@ -43,6 +53,38 @@ async function main([cmd, ...args]: string[]): Promise<number> {
     }
     case "repos": console.log(cfg.repos.length ? cfg.repos.map(tilde).join("\n") : "No projects are being watched. Add one with: add <folder>"); return 0;
     case "private": cfg.private = [...new Set([...cfg.private, ...args])]; saveConfig(cfg); console.log(`Private: ${cfg.private.join(", ") || "none"}`); return 0;
+    case "vendors": for (const v of vendorList(cfg.vendors)) console.log(`${v.name}: ${v.feed}`); return 0;
+    case "vendor": {
+      const [what, name, feed, ...rest] = args;
+      if (what === "add" && name && feed) {
+        if (!/^https:\/\/[^\s]+$/.test(feed)) { console.error("The address has to start with https://"); return 2; }
+        const packages: string[] = [], hosts: string[] = [];
+        for (let i = 0; i < rest.length; i += 2) { if (!["--package", "--host"].includes(rest[i]) || !rest[i + 1]) { console.error("Use --package <name> or --host <host>, each with a value."); return 2; } (rest[i] === "--package" ? packages : hosts).push(rest[i + 1]); }
+        const r = await getText(feed), entries = r.ok ? readChangelog(r.value, feed) : null;
+        if (!entries?.length) { console.error(`Not added: ${r.ok ? "Watch can't find dated entries there. It reads RSS, Atom and Markdown, not web pages" : r.error}.`); return 1; }
+        cfg.vendors = [...cfg.vendors.filter((v) => v.name.toLowerCase() !== name.toLowerCase()), { name, feed, packages, hosts }];
+        saveConfig(cfg); console.log(`Reading ${name}: ${entries.length} entries found. ${packages.length || hosts.length ? "Used for projects that mention those packages or hosts." : "Used for every project."}`); return 0;
+      }
+      if (what === "remove" && name) {
+        const no = refusal(); if (no) { console.error(no); return 2; }
+        if (!cfg.vendors.some((v) => v.name.toLowerCase() === name.toLowerCase())) { console.error(`You haven't added ${name}.`); return 2; }
+        cfg.vendors = cfg.vendors.filter((v) => v.name.toLowerCase() !== name.toLowerCase()); saveConfig(cfg); console.log(`Stopped reading ${name}`); return 0;
+      }
+      console.error("Use: vendor add <name> <address> [--package <name>] [--host <host>], or vendor remove <name>"); return 2;
+    }
+    case "tool": {
+      const [what, name, source] = args;
+      if (what === "add" && name && source) {
+        if (!/^[\w][\w.-]*$/.test(name) || !TOOL_SOURCE.test(source)) { console.error("Use: tool add <command> <npm:package | pypi:package | github:owner/repo>"); return 2; }
+        cfg.tools[name] = source; saveConfig(cfg); console.log(`Checking ${name} against ${source}`); return 0;
+      }
+      if (what === "remove" && name) {
+        const no = refusal(); if (no) { console.error(no); return 2; }
+        if (!(name in cfg.tools)) { console.error(name in CLIS ? `${name} is built in. Hide its findings with ignore.` : `You haven't added ${name}.`); return 2; }
+        delete cfg.tools[name]; saveConfig(cfg); console.log(`Stopped checking ${name}`); return 0;
+      }
+      console.error("Use: tool add <command> <source>, or tool remove <command>"); return 2;
+    }
     case "approve": return approve(args);
     case "ignore": case "snooze": return hide(cmd, args);
     case "session-start": sessionStart(); return 0;

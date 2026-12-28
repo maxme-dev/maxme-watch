@@ -1,4 +1,4 @@
-export type Outcome = "security" | "changed" | "deadline" | "broken" | "update" | "notice" | "wait" | "unknown" | "ignore";
+export type Outcome = "security" | "changed" | "deadline" | "affects" | "broken" | "update" | "notice" | "wait" | "unknown" | "ignore";
 export type Action = "update" | "replace" | "remove" | "wait" | "review";
 export interface Power { type: "hook" | "permission" | "mcp" | "network" | "script"; detail: string }
 export interface Match { repo: string; file: string; line: number; kind: "live" | "config" | "test" }
@@ -20,6 +20,8 @@ export interface Finding {
   changed_files?: string[];
   matches?: Match[];
   packages?: string[];
+  /** Changelog entries, newest first. */
+  entries?: string[];
   confidence?: "high" | "low";
   deadline?: string;
   /** What to do about it, in one sentence. */
@@ -28,6 +30,8 @@ export interface Finding {
   plugin?: { id: string; hash: string; installs: { scope: string; projectPath?: string }[] };
   /** For changed items: the baseline entries that accepting would replace. */
   baselineKeys?: string[];
+  /** What each of those items looked like when it was reviewed. */
+  seen?: Record<string, string>;
 }
 
 export interface PluginInstall { scope: string; version: string; path: string; projectPath?: string }

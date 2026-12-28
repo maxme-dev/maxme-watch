@@ -7,7 +7,8 @@ export const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), 
 export const claudeJson = () => (process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_DIR, ".claude.json") : join(homedir(), ".claude.json"));
 export const stateDir = () => process.env.MAXME_WATCH_DIR || join(homedir(), ".maxme-watch");
 
-export interface Config { repos: string[]; private: string[]; exclude: string[]; waitDays: number }
+export interface CustomVendor { name: string; feed: string; packages: string[]; hosts: string[] }
+export interface Config { repos: string[]; private: string[]; exclude: string[]; waitDays: number; tools: Record<string, string>; vendors: CustomVendor[] }
 export interface Decision { action: "ignore" | "snooze"; until?: string; fingerprint: string; at: string }
 export interface Scan { at: string; findings: Finding[]; notes: string[]; firstRun: boolean; ignored: number }
 
@@ -16,7 +17,9 @@ const strings = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string =>
 
 export function loadConfig(): Config {
   const c = readJson(file("config.json")) ?? {};
-  return { repos: strings(c.repos), private: strings(c.private), exclude: strings(c.exclude), waitDays: typeof c.waitDays === "number" && c.waitDays >= 0 ? c.waitDays : 7 };
+  return { repos: strings(c.repos), private: strings(c.private), exclude: strings(c.exclude), waitDays: typeof c.waitDays === "number" && c.waitDays >= 0 ? c.waitDays : 7,
+    tools: isObject(c.tools) ? Object.fromEntries(Object.entries(c.tools).filter((e): e is [string, string] => typeof e[1] === "string")) : {},
+    vendors: (Array.isArray(c.vendors) ? c.vendors : []).filter(isObject).filter((v) => typeof v.name === "string" && typeof v.feed === "string").map((v) => ({ name: String(v.name), feed: String(v.feed), packages: strings(v.packages), hosts: strings(v.hosts) })) };
 }
 export const saveConfig = (c: Config) => writeJson(file("config.json"), c);
 export const loadBaseline = () => readJson<Record<string, BaselineEntry>>(file("baseline.json"));

@@ -9,6 +9,7 @@ Fix this finding from the last check: $ARGUMENTS
 
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" list` and find it. If there is no number, ask for one. One finding at a time.
 2. If it is a plugin update or a changed item, stop and point to `/maxme-watch:approve`.
+   If it is a command-line tool, show the update command for how it was installed, and run it only after a yes.
 3. Open the finding's source and confirm it on the vendor's or publisher's own page. If it can't be confirmed, say so and ask before going on.
 4. Show the plan: which files change, from what to what, and what could break. For a model or a major version, list the behavior changes you found. Wait for a yes.
 5. In the affected project, check that there is no unfinished work, then make a branch named `watch/<short-name>`. Change only what this finding needs. For packages, use the exact version from the finding, not "latest".

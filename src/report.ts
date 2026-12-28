@@ -3,7 +3,7 @@ import type { Finding, Outcome, Power } from "./types.js";
 import { quote } from "./util.js";
 
 const TITLES: Record<Outcome, string> = {
-  security: "Security", changed: "Changed since you last accepted it", deadline: "Has a deadline", broken: "Broken or abandoned", update: "Updates",
+  security: "Security", changed: "Changed since you last accepted it", deadline: "Has a deadline", affects: "May affect your code", broken: "Broken or abandoned", update: "Updates",
   notice: "Worth knowing", wait: "Too new, waiting", unknown: "Could not check", ignore: "Ignored",
 };
 const POWER: Record<Power["type"], string> = { hook: "runs by itself", permission: "pre-approved tool", mcp: "MCP server", network: "contacts", script: "script" };
@@ -17,8 +17,9 @@ export function describe(f: Finding, n: number, long = false): string {
     const ps = [...f.new_powers].sort((a, b) => ["hook", "mcp", "permission", "network", "script"].indexOf(a.type) - ["hook", "mcp", "permission", "network", "script"].indexOf(b.type));
     add(`New powers (${ps.length}): ${ps.slice(0, cap).map((p) => `${POWER[p.type]} “${quote(p.detail, long ? 200 : 90)}”`).join("; ")}${ps.length > cap ? `; and ${ps.length - cap} more` : ""}`);
   } else if (f.plugin) add("No new hooks, permissions, MCP servers, scripts or addresses found");
-  if (f.changed_files?.length) add(`Files changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", …" : ""}`);
+  if (f.changed_files?.length) add(`${f.id.startsWith("changed:tools:") ? "Tools" : "Files"} changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", …" : ""}`);
   if (f.packages?.length) add(`${f.packages.slice(0, long ? 200 : 8).map((x) => quote(x, 80)).join(", ")}${!long && f.packages.length > 8 ? `, and ${f.packages.length - 8} more (all of them: list --json)` : ""}`);
+  if (f.entries?.length) { const n = long ? 60 : 4; f.entries.slice(0, n).forEach((e) => add(quote(e, 200))); if (f.entries.length > n) add(`and ${f.entries.length - n} more (all of them: list --json)`); }
   if (f.matches?.length) { const ms = [...f.matches].sort((a, b) => ["live", "config", "test"].indexOf(a.kind) - ["live", "config", "test"].indexOf(b.kind)); add(`Found in: ${ms.slice(0, cap).map((m) => `${quote(m.repo, 60)}/${quote(m.file, 160)}:${m.line} (${m.kind})`).join(", ")}${ms.length > cap ? `, and ${ms.length - cap} more` : ""}`); }
   if (f.scopes?.length && !f.item.includes(f.scopes[0])) add(`Where: ${f.scopes.slice(0, 8).map((x) => quote(x, 100)).join(", ")}`);
   if (f.next) add(quote(f.next, 400));

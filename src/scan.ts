@@ -1,14 +1,16 @@
 import { existsSync } from "node:fs";
 import { checkModels, checkVendors, retirements } from "./api.js";
+import { checkClis } from "./clis.js";
 import { inventory } from "./inventory.js";
+import { toolSnapshots } from "./remote.js";
 import { checkPackages } from "./packages.js";
 import { readRepo, type Repo } from "./repos.js";
 import { isHidden, loadBaseline, loadConfig, loadDecisions, saveBaseline, saveScan, type Config, type Scan } from "./state.js";
 import { changedSince, checkMcp, checkPlugins, checkSkills, snapshot, type Snapshot } from "./tooling.js";
 import type { BaselineEntry, Finding, Outcome } from "./types.js";
-import { tilde, today } from "./util.js";
+import { quote, tilde, today } from "./util.js";
 
-const ORDER: Outcome[] = ["security", "changed", "deadline", "broken", "update", "notice", "wait", "unknown", "ignore"];
+const ORDER: Outcome[] = ["security", "changed", "deadline", "affects", "broken", "update", "notice", "wait", "unknown", "ignore"];
 
 export const toBaseline = (s: Snapshot, by: BaselineEntry["approved_by"]): BaselineEntry => ({ hash: s.hash, label: s.label, version: s.version, powers: s.powers, files: s.files, approved_at: new Date().toISOString(), approved_by: by });
 
@@ -46,13 +48,19 @@ export async function scan(cfg: Config = loadConfig()): Promise<Scan> {
       const list = await retirements();
       return list.ok ? checkModels(repos, list.value) : [{ id: "unknown:models", check: "api", item: "retired AI models", change: `Not checked: ${list.error}`, outcome: "unknown", action: "review", checked_at: today() }];
     }),
-    guarded("vendor changelogs", "api", () => checkVendors(repos)),
+    guarded("vendor changelogs", "api", async () => { const r = await checkVendors(repos, cfg.vendors); if (r.checked.length) notes.push(`Vendor changelogs read: ${r.checked.join(", ")}. Other APIs you use are not covered; add one with: vendor add.`); return r.findings; }),
+    guarded("command-line tools", "tooling", async () => { const r = await checkClis(cfg); if (r.checked.length) notes.push(`Command-line tools checked: ${r.checked.join(", ")}.`); return r.findings; }),
+    guarded("remote MCP servers", "tooling", async () => {
+      const r = await toolSnapshots(inv), known = loadBaseline() ?? {}, fresh = r.items.filter((s) => !known[s.key]);
+      if (fresh.length) { saveBaseline({ ...known, ...Object.fromEntries(fresh.map((s) => [s.key, toBaseline(s, "first run")])) }); if (!firstRun) notes.push(`${fresh.length} remote MCP server${fresh.length > 1 ? "s'" : "'s"} tools were recorded as the starting point.`); }
+      if (r.signin.length) notes.push(`These MCP servers need a sign-in, so changes to their tools can't be seen: ${r.signin.map((x) => quote(x, 60)).join(", ")}.`);
+      return [...changedSince(known, r.items.filter((s) => known[s.key])), ...r.findings];
+    }),
     guarded("packages", "package", async () => { const r = await checkPackages(repos, cfg); notes.push(...r.notes); return r.findings; }),
   ]);
   findings.push(...parts.flat());
 
-  const remote = inv.mcp.filter((m) => typeof m.def.url === "string").length;
-  if (remote) notes.push(`${remote} remote MCP server${remote > 1 ? "s were" : " was"} listed but not contacted. They can change their tools without anything changing on your computer.`);
+  notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
   if (!repos.length) notes.push("No projects are being watched, so packages and AI models were not checked.");
   notes.push(`Looked at ${inv.plugins.length} plugins, ${inv.skills.length} skills, ${inv.mcp.length} MCP servers and ${repos.length} project${repos.length === 1 ? "" : "s"}.`);
