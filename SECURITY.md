@@ -15,7 +15,8 @@ Report it privately: open the repository's **Security** tab and choose **Report 
 - a fix starts without being asked for, merges, pushes to a main branch, or changes files outside its own copy
 - a fix installs a package version that is reported as malicious, or that could not be looked up
 - a failed lookup is reported as fine
+- a check changes something in a cloud account, or a cloud sign-in or the value of an environment variable appears in a report or a saved file
 
 ## What it doesn't cover
 
-Watch is not a sandbox. A program running as you can change its files imitate a terminal, or start the form server and answer its forms. So can another plugin's hook, or an agent that you let control your screen. Its key and login checks find common patterns, not every problem. It lists new hooks, permissions, servers, scripts and addresses, but does not judge whether code is harmful, and a disguised address can be missed. It can't see a remote MCP server change.
+Watch is not a sandbox. A program running as you can change its files imitate a terminal, or start the form server and answer its forms. So can another plugin's hook, or an agent that you let control your screen. Its key, login and API address checks find common patterns, not every problem. It lists new hooks, permissions, servers, scripts and addresses, but does not judge whether code is harmful, and a disguised address can be missed. It can't see a remote MCP server change.

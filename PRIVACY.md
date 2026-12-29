@@ -5,7 +5,8 @@ MAXME Watch runs on your computer. It has no server, no account and no tracking,
 ## What it reads
 
 - Your Claude Code setup: installed plugins, skills, MCP server settings, hooks and marketplaces
-- In projects you add: package and lock files, and source files, to find names of retired AI models, fields and endpoints named in vendor changelogs, keys and passwords left in the code, and logins that trust a cookie
+- In projects you add: package and lock files, and source files, to find names of retired AI models, fields and endpoints named in vendor changelogs, keys and passwords left in the code, logins that trust a cookie, and API addresses with no sign of a check
+- For cloud accounts you add: the security report that `supabase` or `vercel` gives with your sign-in. Watch does not read the sign-in itself
 - Command-line tools: it runs the ones it knows, and those you add, with `--version`
 
 ## What it sends, only during a full check
@@ -22,6 +23,7 @@ A full check runs when you ask for one, and once a day by itself if you turned t
 | github.com, raw.githubusercontent.com | A download request for the releases of some command-line tools, and for Node's support dates |
 | Addresses of changelogs you add | A download request |
 | Websites you add | A visit to the home page, without signing in. It says it comes from maxme-watch |
+| Supabase or Vercel, only for cloud accounts you add | Their own command-line tool, `supabase` or `vercel`, asks for the security report with your sign-in. Watch asks both tools to turn their usage tracking off |
 | Remote MCP servers in your setup that have no key or header | A request for their list of tools. It says it comes from maxme-watch. No key is sent, and no tool is called |
 
 ## What a fix sends
@@ -42,7 +44,7 @@ These services see your IP address, as with any request, and have their own priv
 
 The notice at the start of a session sends nothing.
 
-When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files.
+When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files. For cloud accounts you add, also names of database tables, Vercel projects and environment variables, never their values.
 
 ## What it keeps
 

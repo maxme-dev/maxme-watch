@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { readChangelog, vendorList } from "./api.js";
 import { approve, hide, refusal } from "./approve.js";
 import { CLIS, TOOL_SOURCE } from "./clis.js";
+import { cloudName, CLOUDS, findCloud } from "./cloud.js";
 import { fix } from "./fix.js";
 import { getText } from "./net.js";
 import { digest } from "./report.js";
@@ -28,6 +29,10 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
                            read another vendor's changelog (RSS, Atom or Markdown)
   site add <address>       check a website of yours for missing browser protections
   sites                    list watched websites
+  cloud add supabase <project>, cloud add vercel <team>
+                           read the security settings of a cloud account, with the
+                           command-line tool you are signed in to. Changes nothing
+  clouds                   list watched cloud accounts
   tool add <command> <npm:package | pypi:package | github:owner/repo>
                            check another command-line tool
   fix plan <number>        say what fixing a finding takes
@@ -46,6 +51,7 @@ Only you, in your own terminal, or in a form with /maxme-watch:approve and /maxm
   daily off                stop the daily check
   remove <folder>...       stop watching a project
   site remove <address>    stop checking a website
+  cloud remove <id>        stop checking a cloud account
   vendor remove <name>     stop reading a changelog you added
   tool remove <command>    stop checking a tool you added
 
@@ -99,6 +105,20 @@ async function main([cmd, ...args]: string[]): Promise<number> {
         cfg.sites = cfg.sites.filter((x) => x !== site);
       } else if (!cfg.sites.includes(site)) cfg.sites.push(site);
       saveConfig(cfg); console.log(`${what === "add" ? "Watching" : "Stopped watching"} ${site}`); return 0;
+    }
+    case "clouds": console.log(cfg.clouds.length ? cfg.clouds.map((c) => `${cloudName(c)}: ${c.id}`).join("\n") : "No cloud accounts are being watched. Add one with: cloud add supabase <project>, or cloud add vercel <team>"); return 0;
+    case "cloud": {
+      const [what, a, b] = args, kind = CLOUDS.find((k) => k === a);
+      if (what === "remove" && a) {
+        const no = refusal(); if (no) { console.error(no); return 2; }
+        if (!cfg.clouds.some((c) => c.id === a)) { console.error(`Not being watched: ${a}`); return 2; }
+        cfg.clouds = cfg.clouds.filter((c) => c.id !== a); saveConfig(cfg); console.log(`Stopped watching ${a}`); return 0;
+      }
+      if (what !== "add" || !kind || !b) { console.error("Use: cloud add supabase <project>, cloud add vercel <team>, or cloud remove <id>"); return 2; }
+      const c = await findCloud(kind, b);
+      if (typeof c === "string") { console.error(c); return 1; }
+      cfg.clouds = [...cfg.clouds.filter((x) => x.kind !== c.kind || x.id !== c.id), c]; saveConfig(cfg);
+      console.log(`Watching ${cloudName(c)}. Watch only reads its settings.`); return 0;
     }
     case "tool": {
       const [what, name, source] = args;

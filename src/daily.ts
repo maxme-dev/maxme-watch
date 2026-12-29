@@ -45,6 +45,11 @@ export async function daily(cwd: string, look: { online: () => Promise<boolean>;
     const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && f.check === "package") ?? [];
     s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
   }
+  const cloudless = s.findings.filter((f) => f.id.startsWith("unknown:cloud:")).map((f) => f.id.slice("unknown:".length));
+  if (cloudless.length) {
+    const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && cloudless.some((c) => f.id.startsWith(`${c}:`))) ?? [];
+    s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
+  }
   const keys = new Set(s.findings.map(key));
   saveDaily({ at: s.at, findings: s.findings, told: (before?.told ?? []).filter((k) => keys.has(k)) });
   if (loadConfig().exclude.some((x) => appliesTo(x, cwd))) return null;

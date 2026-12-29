@@ -18,7 +18,7 @@ function folder(files: Record<string, string>): string {
   return d;
 }
 function put(d: string, files: Record<string, string>): void { for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), body); } }
-const cfg = { repos: [] as string[], private: [], exclude: [], daily: false, waitDays: 7, tools: {}, vendors: [], sites: [] };
+const cfg = { repos: [] as string[], private: [], exclude: [], daily: false, waitDays: 7, tools: {}, vendors: [], sites: [], clouds: [] };
 const finding = (x: Partial<Finding>): Finding => ({ id: "x", check: "package", item: "x", change: "x", outcome: "security", action: "update", checked_at: "2026-12-28", ...x });
 const vulnerable = (repo: string, more: Partial<Finding> = {}) => finding({ id: "security:npm:left@1.2.0", item: "left 1.2.0", change: "high: bad", installed: "1.2.0", available: "1.2.3", scopes: [repo, "secret-other-project"], ...more });
 const ok = (out = ""): Ran => ({ code: 0, out, missing: false, timedOut: false }), bad = (out = "broke"): Ran => ({ ...ok(out), code: 1 });

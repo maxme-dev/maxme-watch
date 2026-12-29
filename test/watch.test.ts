@@ -40,7 +40,7 @@ const reply = (routes: Record<string, unknown>): typeof fetch => (async (url: st
 const ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString();
 const finding = (x: Partial<Finding>): Finding => ({ id: "x", check: "tooling", item: "x", change: "x", outcome: "update", action: "update", checked_at: "2026-12-28", ...x });
 const emptyInv = (x: Partial<Inventory>): Inventory => ({ plugins: [], marketplaces: [], skills: [], mcp: [], hookFiles: [], problems: [], ...x });
-const cfg = { repos: [], private: [], exclude: [], daily: false, waitDays: 7, tools: {}, vendors: [], sites: [] };
+const cfg = { repos: [], private: [], exclude: [], daily: false, waitDays: 7, tools: {}, vendors: [], sites: [], clouds: [] };
 
 test("versions: a release is newer than its beta, and betas are in order", () => {
   assert.ok(compare("0.7.0", "0.7.0-beta.1")! > 0);

@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { accept, applyPlugin, drop, hideFinding, pick, type Run } from "./approve.js";
+import { cloudName } from "./cloud.js";
 import { describe } from "./report.js";
 import { loadConfig, loadScan, saveConfig } from "./state.js";
 import type { Finding } from "./types.js";
@@ -99,6 +100,7 @@ export async function stopInForm(ask: Ask): Promise<string> {
     ...(c.daily ? [["The daily check", () => { c.daily = false; }] as const] : []),
     ...c.repos.map((r) => [`Project: ${tilde(r)}`, () => { c.repos = c.repos.filter((x) => x !== r); }] as const),
     ...c.sites.map((s) => [`Website: ${s}`, () => { c.sites = c.sites.filter((x) => x !== s); }] as const),
+    ...c.clouds.map((x) => [`Cloud: ${cloudName(x)} (${x.id})`, () => { c.clouds = c.clouds.filter((y) => y !== x); }] as const),
     ...c.vendors.map((v) => [`Changelog: ${v.name}`, () => { c.vendors = c.vendors.filter((x) => x.name !== v.name); }] as const),
     ...Object.keys(c.tools).map((t) => [`Tool: ${t}`, () => { delete c.tools[t]; }] as const),
   ]);
