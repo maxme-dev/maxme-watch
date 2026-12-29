@@ -11,8 +11,6 @@
 
 Your setup changes without you. A plugin update can add a hook that runs by itself. A remote MCP server can reword a tool that Claude reads. An AI model named in your code gets a shutdown date. MAXME Watch is a Claude Code plugin that puts those changes in one report, scored and most urgent first, and lets you decide.
 
-> **This is an early version.** It has been tested on real plugins and projects, but has had little daily use.
-
 ## What a report looks like
 
 Part of a real one, shortened:
@@ -103,14 +101,14 @@ If a lookup fails, the report says so. It never counts as "no problems". The gui
 
 `/maxme-watch:check` runs only when you ask. To have it look once a day, ask Claude to "turn on Watch's daily check". The guide explains [how you get notified](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#how-you-get-notified) and [what a fix does](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#fix-a-finding).
 
-## What it can't do
+## Limits
 
-- **A score isn't proof.** It says how soon to look. Watch compares versions, so it can't tell whether an attacker can reach a problem in your project.
-- **It can't tell whether something is harmful.** It looks for known patterns, so a script that hides well gets through. An empty report doesn't mean safe.
-- **It can't vouch for your starting point.** The first check records what you have, good or bad.
-- **It isn't a security review.** The checks of your code miss things and are sometimes wrong.
-- **It can't see everything.** It misses connectors you added on claude.ai, and the tools of MCP servers that need a sign-in.
-- **It isn't a sandbox.** A program already running as you could get around it.
+- **A score says how soon to look.** Watch compares versions. Whether an attacker can reach the problem in your project is for you to judge.
+- **It finds known patterns.** You judge whether a finding is harmful. A script written to hide can get past it, so an empty report doesn't prove that something is safe.
+- **The first check is the starting point.** It records what you have now, so look through that list once.
+- **It doesn't replace a security review.** Look at the code before you act on a finding.
+- **Some things are out of its reach:** connectors you added on claude.ai, and the tools of MCP servers that need a sign-in.
+- **It isn't a sandbox.** A program that already runs as you could get around it.
 
 The guide has [all the limits](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#what-it-doesnt-do).
 
