@@ -1,5 +1,6 @@
 // src/cli.ts
-import { existsSync as existsSync9, realpathSync as realpathSync4, statSync as statSync4 } from "node:fs";
+import { spawnSync as spawnSync4 } from "node:child_process";
+import { existsSync as existsSync11, realpathSync as realpathSync4, statSync as statSync4 } from "node:fs";
 import { homedir as homedir9 } from "node:os";
 import { resolve as resolve5 } from "node:path";
 
@@ -267,14 +268,14 @@ function text(root, file2, max) {
 }
 function parseLock(file2, body) {
   const all2 = [], direct = /* @__PURE__ */ new Map(), name = basename(file2);
-  const npm = (n, v) => all2.push({ ecosystem: "npm", name: n, version: v });
+  const npm = (n, v, devOnly = false) => all2.push({ ecosystem: "npm", name: n, version: v, ...devOnly ? { devOnly } : {} });
   if (name === "package-lock.json" || name === "npm-shrinkwrap.json") {
     const j = JSON.parse(body);
     if (isObject(j.packages)) for (const [path, p] of Object.entries(j.packages)) {
       const i = path.lastIndexOf("node_modules/");
       if (i < 0 || !isObject(p) || typeof p.version !== "string" || p.link) continue;
       const n = typeof p.name === "string" ? p.name : path.slice(i + 13);
-      npm(n, p.version);
+      npm(n, p.version, p.dev === true);
       if (i === 0) direct.set(path.slice(13), p.version);
     }
     else if (isObject(j.dependencies)) {
@@ -335,23 +336,25 @@ function parseLock(file2, body) {
       }
     }
   }
-  const seen = /* @__PURE__ */ new Set();
-  return { all: all2.filter((p) => {
-    const k = `${p.name}@${p.version}`;
-    return !seen.has(k) && seen.add(k);
-  }), direct };
+  const seen = /* @__PURE__ */ new Map();
+  for (const p of all2) {
+    const k = `${p.name}@${p.version}`, had = seen.get(k);
+    if (!had) seen.set(k, p);
+    else if (!p.devOnly) delete had.devOnly;
+  }
+  return { all: [...seen.values()], direct };
 }
 function readRepo(path) {
   const { files, git: git2 } = projectFiles(path), repo = { path, name: basename(path), git: git2, files, direct: [], locked: [], names: /* @__PURE__ */ new Set(), problems: [] };
   const locks = /* @__PURE__ */ new Map();
-  const mark = (p, file2) => isSample(file2) ? { ...p, sample: true } : p;
+  const mark2 = (p, file2) => isSample(file2) ? { ...p, sample: true } : p;
   for (const f of files.filter((x) => LOCKS.has(basename(x)))) {
     const body = text(path, f, 40 << 20);
     try {
       if (body === void 0) throw new Error();
       const l = parseLock(f, body);
       locks.set(f, l);
-      repo.locked.push(...l.all.map((p) => mark(p, f)));
+      repo.locked.push(...l.all.map((p) => mark2(p, f)));
     } catch {
       repo.problems.push(`${f} could not be read`);
     }
@@ -380,15 +383,15 @@ function readRepo(path) {
       if (!isSample(f)) repo.names.add(name);
       if (typeof range !== "string" || /^(workspace|file|link|git|github|https?|portal|patch|catalog)[:+]|^[\w-]+\/[\w.-]+(#|$)/.test(range)) continue;
       const real2 = range.match(/^npm:((?:@[^@/]+\/)?[^@]+)@(.+)$/), v = lockedVersion(f, name, false), min = (real2?.[2] ?? range).match(/^[~^=v\s]*(\d+\.\d+\.\d+[\w.+-]*)$/)?.[1];
-      if (v ?? min) repo.direct.push(mark({ ecosystem: "npm", name: real2?.[1] ?? name, version: v ?? min, file: f, dev: kind === "devDependencies", exact: Boolean(v) }, f));
-      if (!v && min) repo.locked.push(mark({ ecosystem: "npm", name: real2?.[1] ?? name, version: min }, f));
+      if (v ?? min) repo.direct.push(mark2({ ecosystem: "npm", name: real2?.[1] ?? name, version: v ?? min, file: f, dev: kind === "devDependencies", exact: Boolean(v) }, f));
+      if (!v && min) repo.locked.push(mark2({ ecosystem: "npm", name: real2?.[1] ?? name, version: min }, f));
     }
   }
   for (const f of files.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) for (const line2 of (text(path, f, 2 << 20) ?? "").split(/\r?\n/)) {
     const m = line2.match(/^\s*([\w.-]+)(?:\[[^\]]*\])?\s*==\s*([\w.+!-]+)/), any = line2.match(/^\s*([A-Za-z][\w.-]*)/);
     if (any && !isSample(f)) repo.names.add(any[1]);
     if (m) {
-      const d = mark({ ecosystem: "PyPI", name: m[1], version: m[2] }, f);
+      const d = mark2({ ecosystem: "PyPI", name: m[1], version: m[2] }, f);
       repo.direct.push({ ...d, file: f, dev: /dev|test/.test(basename(f)), exact: true });
       repo.locked.push(d);
     }
@@ -401,16 +404,18 @@ function readRepo(path) {
       const v = lockedVersion(f, name, true);
       if (v) {
         if (!isSample(f)) repo.names.add(name);
-        repo.direct.push(mark({ ecosystem: "PyPI", name, version: v, file: f, dev: false, exact: true }, f));
+        repo.direct.push(mark2({ ecosystem: "PyPI", name, version: v, file: f, dev: false, exact: true }, f));
       }
     }
   }
   const once = (xs) => {
-    const seen = /* @__PURE__ */ new Set();
-    return [...xs.filter((p) => !p.sample), ...xs.filter((p) => p.sample)].filter((p) => {
-      const k = `${p.ecosystem}:${p.name}@${p.version}`;
-      return !seen.has(k) && seen.add(k);
-    });
+    const seen = /* @__PURE__ */ new Map();
+    for (const p of [...xs.filter((x) => !x.sample), ...xs.filter((x) => x.sample)]) {
+      const k = `${p.ecosystem}:${p.name}@${p.version}`, had = seen.get(k);
+      if (!had) seen.set(k, p);
+      else if (!p.sample && !p.devOnly) delete had.devOnly;
+    }
+    return [...seen.values()];
   };
   repo.locked = once(repo.locked);
   repo.direct = once(repo.direct);
@@ -571,9 +576,9 @@ ${raw}`), short: false };
 }
 var LABEL = /^(?:Feature|Update|Fix|Announcement|Deprecat\w+)(?:\s*·.*)?\s*$/;
 var MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
-function parseMarkdown(md, page) {
+function parseMarkdown(md, page2) {
   if (/^\s*<(!doctype|html)/i.test(md)) return null;
-  const out = [], link = /^https:\/\/(developers\.openai|platform\.claude)\.com\//.test(page) ? page.replace(/\.md$/, "") : page;
+  const out = [], link = /^https:\/\/(developers\.openai|platform\.claude)\.com\//.test(page2) ? page2.replace(/\.md$/, "") : page2;
   let year, date, block = [], code = false;
   const flush = () => {
     if (date) {
@@ -624,15 +629,15 @@ ${l}`;
   flush();
   return out.length ? out : null;
 }
-var readChangelog = (body, page) => parseFeed(body) ?? parseMarkdown(body, page);
+var readChangelog = (body, page2) => parseFeed(body) ?? parseMarkdown(body, page2);
 var usesVendor = (r, v) => Boolean(v.always) || [...r.names].some((n) => v.packages.test(n)) || Boolean(v.files && r.files.some((f) => v.files.test(f))) || mentions(r, v.hosts);
 async function checkVendors(repos, own2 = [], f = fetch) {
   const out = [], checked = [];
   await Promise.all(vendorList(own2).map(async (v) => {
     const users = repos.filter((r2) => usesVendor(r2, v));
     if (!users.length) return;
-    const item = `${v.name} changelog`, r = await getText(v.feed, f), entries = r.ok ? readChangelog(r.value, v.feed) : null;
-    if (!entries?.length) return void out.push({ id: `unknown:vendor:${v.name}`, check: "api", item, change: `Not checked: ${r.ok ? "its format can't be read" : r.error}`, outcome: "unknown", action: "review", checked_at: today(), source_url: v.feed });
+    const item2 = `${v.name} changelog`, r = await getText(v.feed, f), entries = r.ok ? readChangelog(r.value, v.feed) : null;
+    if (!entries?.length) return void out.push({ id: `unknown:vendor:${v.name}`, check: "api", item: item2, change: `Not checked: ${r.ok ? "its format can't be read" : r.error}`, outcome: "unknown", action: "review", checked_at: today(), source_url: v.feed });
     checked.push(v.name);
     const hits = entries.filter((e) => e.date && daysSince(e.date) <= 90 && !INTERNAL.test(e.title) && (BREAKS.test(e.title) || (e.short ? BREAKS.test(e.body) : STRONG.test(e.body.slice(0, 1500)))));
     for (const e of hits) if (e.short && !BREAKS.test(e.title)) {
@@ -641,7 +646,7 @@ async function checkVendors(repos, own2 = [], f = fetch) {
     }
     const wanted = new Set(hits.flatMap((e) => e.names)), found = /* @__PURE__ */ new Map();
     if (wanted.size) for (const repo of users) for (const [n, m] of findApi(repo, wanted)) found.set(n, [...found.get(n) ?? [], ...m]);
-    const base = { check: "api", item, action: "review", checked_at: today(), confidence: "low", scopes: users.map((x) => x.name) }, rest = [];
+    const base = { check: "api", item: item2, action: "review", checked_at: today(), confidence: "low", scopes: users.map((x) => x.name) }, rest = [];
     for (const e of hits) {
       const names = e.names.filter((n) => found.get(n)?.some((m) => m.kind !== "test")), matches = [...new Map(names.flatMap((n) => found.get(n)).map((m) => [`${m.repo}/${m.file}:${m.line}`, m])).values()];
       if (!matches.length) {
@@ -673,8 +678,8 @@ async function checkVendors(repos, own2 = [], f = fetch) {
 }
 
 // src/approve.ts
-import { spawnSync } from "node:child_process";
-import { existsSync as existsSync7 } from "node:fs";
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { existsSync as existsSync10 } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
 // src/inventory.ts
@@ -880,8 +885,8 @@ function place(u) {
 var STRINGS = /"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'|`(?:[^`\\]|\\[\s\S])*`/g;
 var UNPACKS = /\beval\s*\(|\bnew\s+Function\s*\(|\batob\s*\(|\bfromCharCode\b|\bunescape\s*\(/;
 var hidden = (code) => `code that unpacks itself (${sha(code).slice(0, 8)})`;
-function codeFrom(html, page, own2) {
-  const out = /* @__PURE__ */ new Set(), base = at(attr(html.match(new RegExp(`<base(?=[\\s/])${TAG}`, "i"))?.[1] ?? "", "href") ?? "", page)?.href ?? page;
+function codeFrom(html, page2, own2) {
+  const out = /* @__PURE__ */ new Set(), base = at(attr(html.match(new RegExp(`<base(?=[\\s/])${TAG}`, "i"))?.[1] ?? "", "href") ?? "", page2)?.href ?? page2;
   const add = (url) => {
     const u = at(url, base);
     if (u?.protocol === "data:") out.add(hidden(u.href));
@@ -966,11 +971,11 @@ async function readPages({ url, html, whole }, f = fetch) {
   const linked = [...html.matchAll(new RegExp(`<a(?=[\\s/])${TAG}`, "gi"))].flatMap((m) => attr(m[1], "href") ?? []);
   return [whole ? { url, html } : { url, failed: true }, ...await mapLimit(choose(url, linked, await sitemap(new URL(url).origin, f)), 3, (p) => open(p, f))];
 }
-function ownScripts(html, page) {
-  const base = at(attr(html.match(new RegExp(`<base(?=[\\s/])${TAG}`, "i"))?.[1] ?? "", "href") ?? "", page)?.href ?? page, out = /* @__PURE__ */ new Set();
+function ownScripts(html, page2) {
+  const base = at(attr(html.match(new RegExp(`<base(?=[\\s/])${TAG}`, "i"))?.[1] ?? "", "href") ?? "", page2)?.href ?? page2, out = /* @__PURE__ */ new Set();
   const add = (src) => {
     const u = src ? at(src, base) : null;
-    if (u && u.origin === new URL(page).origin) {
+    if (u && u.origin === new URL(page2).origin) {
       u.hash = "";
       out.add(u.href);
     }
@@ -1071,7 +1076,7 @@ async function listTools(url, f = fetch) {
   const all2 = async (headers, meta) => {
     const tools = [];
     let cursor;
-    for (let page = 0; page < 50; page++) {
+    for (let page2 = 0; page2 < 50; page2++) {
       const r = await post("tools/list", { ...meta, ...cursor ? { cursor } : {} }, headers), res = r.body?.result;
       if (!isObject(res) || !Array.isArray(res.tools)) return r;
       tools.push(...res.tools);
@@ -1124,85 +1129,606 @@ async function toolSnapshots(inv, only, list4 = listTools) {
 }
 
 // src/report.ts
-var TITLES = {
-  security: "Security",
-  changed: "Changed since you last accepted it",
-  deadline: "Has a deadline",
-  affects: "May affect your code",
-  broken: "Broken or abandoned",
-  update: "Updates",
-  notice: "Worth knowing",
-  wait: "Too new, waiting",
-  unknown: "Could not check",
-  ignore: "Ignored"
+import { existsSync as existsSync7 } from "node:fs";
+
+// src/page.ts
+import { chmodSync, existsSync as existsSync6, mkdirSync as mkdirSync4, renameSync as renameSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join10 } from "node:path";
+
+// src/fix.ts
+import { spawnSync } from "node:child_process";
+import { existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync6, realpathSync as realpathSync3, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { basename as basename4, dirname as dirname2, join as join9 } from "node:path";
+
+// src/code.ts
+import { extname as extname2 } from "node:path";
+
+// src/keykinds.ts
+var KINDS = [
+  { name: "AWS access key", find: /\bAKIA[A-Z2-7]{16}\b/g },
+  { name: "GitHub token", find: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{60,})/g },
+  { name: "Anthropic key", find: /\bsk-ant-[\w-]{24,}/g },
+  { name: "OpenAI key", find: /\bsk-(?!ant-|or-v1-)(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[A-Z])(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
+  { name: "Stripe live key", find: /\b[sr]k_live_[A-Za-z0-9]{16,}/g },
+  { name: "Stripe test key", find: /\b[sr]k_test_[A-Za-z0-9]{16,}/g, test: true },
+  { name: "Slack token", find: /\bxox[abeprs]-[A-Za-z0-9-]{20,}/g },
+  { name: "Slack webhook address", find: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w{16,}/g },
+  { name: "npm token", find: /\bnpm_[A-Za-z0-9]{36}\b/g },
+  { name: "Resend key", find: /\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}\b/g },
+  { name: "SendGrid key", find: /\bSG\.[\w-]{16,}\.[\w-]{32,}/g },
+  { name: "Telegram bot token", find: /\b\d{8,10}:AA[\w-]{33}\b/g },
+  { name: "Supabase secret key", find: /\b(?:sb_secret_[\w-]{20,}|sbp_[a-f0-9]{40})\b/g },
+  { name: "Database password", find: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^:\s/@"'`]{1,100}:[^@\s"'`]{6,300}@[\w.-]+/g },
+  // AI services
+  { name: "Google API key", find: /\bAIza[\w-]{35}(?![\w-])/g, open: true },
+  { name: "Google Gemini key", find: /\bAQ\.Ab8RN6[\w-]{44}(?![\w-])/g },
+  { name: "OpenRouter key", find: /\bsk-or-v1-[0-9a-f]{64}\b/g },
+  { name: "Groq key", find: /\bgsk_[A-Za-z0-9]{52}\b/g },
+  { name: "xAI key", find: /\bxai-(?=[\w-]{0,60}[A-Z])(?=[\w-]{0,60}\d)[\w-]{70,}/g },
+  { name: "Perplexity key", find: /\bpplx-[A-Za-z0-9]{48}\b/g },
+  { name: "Hugging Face token", find: /\bhf_(?=[a-z]*[A-Z])(?=[A-Z]*[a-z])[A-Za-z]{34}\b/g },
+  { name: "Replicate token", find: /\br8_[A-Za-z0-9]{37}\b/g },
+  { name: "NVIDIA key", find: /\bnvapi-[\w-]{60,}/g },
+  { name: "Pinecone key", find: /\bpcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}\b/g },
+  { name: "LangSmith key", find: /\blsv2_(?:pt|sk)_[0-9a-f]{32}_[0-9a-f]{10}\b/g },
+  { name: "Tavily key", find: /\btvly-(?:[A-Za-z0-9]{6}-)?[A-Za-z0-9]{32,42}\b/g },
+  { name: "Firecrawl key", find: /\bfc-[a-f0-9]{32}\b/g },
+  // Hosting, databases and packages
+  { name: "GitLab token", find: /\bgl(?:pat|dt|rt|ptt|soat|ft|imt|agent|cbt|ffct|oas)-(?=[\w-]{0,40}\d)[\w-]{20,}/g },
+  { name: "Vercel token", find: /\bvc[pickar]_[\w-]{56}(?![\w-])/g },
+  { name: "Cloudflare token", find: /\bcf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8}\b/g },
+  { name: "DigitalOcean token", find: /\bdo[opr]_v1_[a-f0-9]{64}\b/g },
+  { name: "Neon key", find: /\bnapi_[A-Za-z0-9]{64}\b/g },
+  { name: "PlanetScale password", find: /\bpscale_(?:pw|tkn|oauth)_[\w=.-]{32,}/g },
+  { name: "Render key", find: /\brnd_(?=[A-Za-z]*\d)[A-Za-z0-9]{28}\b/g },
+  { name: "Fly.io token", find: /\bFlyV1 [\w=\-,/+]{100,}/g },
+  { name: "Heroku key", find: /\bHRKU-AA[\w-]{58}(?![\w-])/g },
+  { name: "Terraform token", find: /\b[A-Za-z0-9]{14}\.atlasv1\.[\w=-]{60,}/g },
+  { name: "Databricks token", find: /\bdapi[a-f0-9]{32}\b/g },
+  { name: "Docker token", find: /\bdckr_[po]at_[\w-]{27,}/g },
+  { name: "Doppler token", find: /\bdp\.(?:pt|st|ct|sa|scim|audit)\.[\w.-]{40,}/g },
+  { name: "PyPI token", find: /\bpypi-AgEIcHlwaS5vcmc[\w-]{50,}/g },
+  { name: "RubyGems key", find: /\brubygems_[a-f0-9]{48}\b/g },
+  { name: "Azure storage key", find: /\bAccountKey=[A-Za-z0-9+/]{86}==/g },
+  { name: "Tailscale key", find: /\btskey-[a-z]+-?[A-Za-z0-9]{4,}CNTRL-[A-Za-z0-9]{20,}/g },
+  // Work tools, shops and messages
+  { name: "Linear key", find: /\blin_(?:api|oauth)_[A-Za-z0-9]{40}\b/g },
+  { name: "Notion token", find: /\bntn_[0-9]{11}[A-Za-z0-9]{35}\b/g },
+  { name: "Figma token", find: /\bfig[dor]_(?=[\w-]{0,40}\d)[\w-]{38,}/g },
+  { name: "Airtable token", find: /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{64}\b/g },
+  { name: "Atlassian token", find: /\bATAT[\w=-]{100,}/g },
+  { name: "Postman key", find: /\bPMAK-[a-f0-9]{24}-[a-f0-9]{34}\b/gi },
+  { name: "Shopify token", find: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b/g },
+  { name: "Square token", find: /\bsq0(?:atp|csp)-[\w-]{22,60}(?![\w-])|(?<![\w/+-])EAAA(?=[\w-]{0,59}\d)[\w-]{60}(?![\w/+=-])/g },
+  { name: "Slack app or session token", find: /\bxapp-\d-[A-Z0-9]+-\d+-[a-z0-9]{20,}|\bxox[dc]-[\w%/+-]{40,}/g },
+  { name: "Discord webhook address", find: /\bdiscord(?:app)?\.com\/api(?:\/v\d+)?\/webhooks\/\d{17,19}\/[\w-]{68}/g },
+  { name: "Teams webhook address", find: /\.webhook\.office\.com\/webhookb2\/[\w-]{36}@[\w-]{36}\/IncomingWebhook\/\w{32}/g },
+  { name: "Brevo key", find: /\bxkeysib-[a-f0-9]{64}-[A-Za-z0-9]{16}\b/g },
+  { name: "Polar token", find: /\bpolar_(?:oat|pat|at_[ou])_[\w-]{20,}/g },
+  { name: "Mapbox secret token", find: /\bsk\.eyJ1Ijoi[\w-]{15,}\.[\w-]{22}/g },
+  { name: "1Password service token", find: /\bops_eyJ[\w+/]{250,}/g },
+  // Monitoring
+  { name: "Sentry token", find: /\bsntry(?:u_[a-f0-9]{64}|s_eyJ[\w+/=]{40,})/g },
+  { name: "PostHog personal key", find: /\bphx_[\w-]{41,}/g },
+  { name: "Grafana token", find: /\bglsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}\b|\bglc_eyJ[\w+/=]{40,}/g }
+];
+
+// src/code.ts
+var JWT = /\beyJ[\w-]{10,}\.(eyJ[\w-]{10,})\.[\w-]{20,}/g;
+var PRIVATE_KEY = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:\\[rn]|["'`,+\s])*[A-Za-z0-9+/=]{40,}/;
+var NAMED = /(?:secret|token|api_?key|passw(?:or)?d|private_?key|access_?key)\w*["']?\s*(?::\s*string\s*)?[:=]\s*(["'`])([^"'`\s]{16,})\1/gi;
+var ENV = /^\s*(?:export\s+)?(\w*(?:SECRET|TOKEN|KEY|PASSW(?:OR)?D)\w*)\s*=\s*["']?([^"'\s#]{16,})/;
+var YAML = /^\s*(?:-\s+)?["']?([\w.-]*(?:secret|token|api[_-]?key|passw(?:or)?d|private[_-]?key|access[_-]?key)\w*)["']?\s*:\s*([^"'\s#{}[\]$&*!|>][^"'\s#{}[\]$]{15,})\s*(?:#.*)?$/i;
+var FALLBACK = /\b(\w{0,60}(?:secret|token|api_?key|passw(?:or)?d|private_?key|access_?key)\w*)["'\])]*\s*(?:\|\||\?\?|,)\s*(["'`])([^"'`\s]{16,})\2/gi;
+var IN_URL = /\bhttps?:\/\/[^:\s/@"'`]{1,100}:([^@\s"'`/]{8,300})@[\w.-]+/g;
+var PUBLIC_NAME = /^(?:NEXT_PUBLIC|VITE|PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC)_|PUBLISHABLE|PUBLIC_KEY|SITE_KEY/i;
+var PLACEHOLDER = /example|placeholder|changeme|change[-_]me|replace|redacted|dummy|sample|your[-_]|my[-_]|xxx|\*\*\*|\.\.\.|<|\$\{|\{\{|%\(|123456|abcdef|user:pass|:password@|:postgres@|localhost|127\.0\.0\.1/i;
+function entropy(s) {
+  const n = /* @__PURE__ */ new Map();
+  for (const c of s) n.set(c, (n.get(c) ?? 0) + 1);
+  return -[...n.values()].reduce((sum, x) => sum + x / s.length * Math.log2(x / s.length), 0);
+}
+var fake = (s) => PLACEHOLDER.test(s) || new Set(s).size < 8;
+var random = (s) => /[a-z]/i.test(s) && /\d/.test(s) && entropy(s) >= 3.5 && !/^(?:https?:|\/|\.|#|@)|\.(?:[jt]sx?|json|css|html)$/.test(s) && !/^[a-z]+(?:[-_./:][a-z0-9]{1,12})+$/.test(s);
+function serviceRole(payload) {
+  try {
+    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).role === "service_role";
+  } catch {
+    return false;
+  }
+}
+function known(text5) {
+  const out = /* @__PURE__ */ new Map(), add = (name, test = false, open3 = false) => out.set(name, { name, sure: true, test, open: open3 });
+  for (const s of KINDS) for (const m of text5.matchAll(s.find)) if (!fake(m[0])) {
+    add(s.name, s.test, s.open);
+    break;
+  }
+  for (const m of text5.matchAll(JWT)) if (serviceRole(m[1])) {
+    add("Supabase service role key");
+    break;
+  }
+  return out;
+}
+function keysAt(text5) {
+  const out = KINDS.flatMap((s) => [...text5.matchAll(s.find)].filter((m) => !fake(m[0])).map((m) => ({ name: s.name, test: s.test ?? false, open: s.open ?? false, at: m.index, value: m[0] })));
+  for (const m of text5.matchAll(JWT)) if (serviceRole(m[1])) out.push({ name: "Supabase service role key", test: false, open: false, at: m.index, value: m[0] });
+  const p = privateKey(text5);
+  if (p) out.push({ name: "Private key", test: false, open: false, at: p.index, value: p[0].slice(0, 120) });
+  return out;
+}
+function secretsIn(line2, file2 = "") {
+  const out = known(line2);
+  if (!out.size) {
+    const maybe = (name = "Possible key or password") => out.set(name, { name, sure: false, test: false, open: false });
+    for (const m of line2.matchAll(NAMED)) if (!fake(m[2]) && random(m[2])) maybe();
+    for (const m of line2.matchAll(FALLBACK)) if (!PUBLIC_NAME.test(m[1]) && !fake(m[3]) && random(m[3])) maybe();
+    for (const m of line2.matchAll(IN_URL)) if (!fake(m[0])) maybe("Possible password in a web address");
+    const e = file2 === "env" ? line2.match(ENV) : file2 === "yaml" ? line2.match(YAML) : null;
+    if (e && !PUBLIC_NAME.test(e[1]) && !fake(e[2]) && random(e[2])) maybe();
+  }
+  return [...out.values()];
+}
+var privateKey = (body) => {
+  const m = body.match(PRIVATE_KEY);
+  return m && !/example|xxxx|\.\.\./i.test(m[0]) ? m : null;
 };
-var POWER = { hook: "runs by itself", permission: "pre-approved tool", mcp: "MCP server", network: "contacts", script: "script" };
-var DOES = { download: "downloads and runs", hidden: "hides what it runs:", secret: "names or reads", startup: "names", unread: "has", run: "starts", eval: "runs", write: "", connect: "connects" };
-var says = (d) => `${`${DOES[d.kind]} ${quote(d.detail, 100)}`.trim()} (${quote(d.file, 100)}${d.line ? `:${d.line}` : ""})`;
-function brief(f, n) {
-  const ps = f.new_powers ?? [], more = ps.length - 2;
-  const risky = f.new_behaviour?.filter((d) => d.strong) ?? [];
-  return `${n}. ${quote(f.item, 100)}${f.installed && f.available ? ` ${quote(f.installed, 30)} \u2192 ${quote(f.available, 30)}` : ""}${ps.length ? `: ${ps.slice(0, 2).map((p) => `${f.check === "site" ? "loads" : POWER[p.type]} \u201C${quote(p.detail, 80)}\u201D`).join("; ")}${more > 0 ? `; and ${more} more` : ""}` : ""}${risky.length ? `${ps.length ? "; " : ": "}${risky.slice(0, 2).map(says).join("; ")}${risky.length > 2 ? `; and ${risky.length - 2} more to look at` : ""}` : ""}`;
-}
-function describe(f, n, long = false) {
-  const lines = [`${n}. **${quote(f.item, 140)}**: ${quote(f.change, 400)}`], add = (s) => lines.push(`   - ${s}`), cap = long ? 40 : 6;
-  if (f.installed && f.available) add(`${quote(f.installed, 60)} \u2192 ${quote(f.available, 60)}${f.released_at ? `, released ${f.released_at}` : ""}`);
-  else if (f.released_at) add(`Dated ${f.released_at}`);
-  if (f.new_powers?.length) {
-    const ps = [...f.new_powers].sort((a, b) => ["hook", "mcp", "permission", "network", "script"].indexOf(a.type) - ["hook", "mcp", "permission", "network", "script"].indexOf(b.type));
-    add(`${f.check === "site" ? "Loads code from" : "New powers"} (${ps.length}): ${ps.slice(0, cap).map((p) => `${f.check === "site" ? "" : `${POWER[p.type]} `}\u201C${quote(p.detail, long ? 200 : 90)}\u201D`).join("; ")}${ps.length > cap ? `; and ${ps.length - cap} more` : ""}`);
-  } else if (f.plugin) add("No new hooks, permissions, MCP servers, scripts or addresses found");
-  if (f.new_behaviour?.length) {
-    const strong = f.new_behaviour.filter((d) => d.strong), rest = f.new_behaviour.filter((d) => !d.strong), lead = f.behaviour_whole ? "in the changed files" : "new in the scripts";
-    if (strong.length) add(`Look at this first, ${lead} (${strong.length}): ${strong.slice(0, cap).map(says).join("; ")}${strong.length > cap ? `; and ${strong.length - cap} more` : ""}`);
-    if (rest.length) add(`${strong.length ? "Also" : `What is`} ${lead} (${rest.length}): ${rest.slice(0, cap).map(says).join("; ")}${rest.length > cap ? `; and ${rest.length - cap} more` : ""}`);
-  }
-  if (f.changed_files?.length) add(`${f.id.startsWith("changed:tools:") ? "Tools" : "Files"} changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", \u2026" : ""}`);
-  if (f.packages?.length) add(`${f.packages.slice(0, long ? 200 : 8).map((x) => quote(x, 80)).join(", ")}${!long && f.packages.length > 8 ? `, and ${f.packages.length - 8} more (all of them: list --json)` : ""}`);
-  if (f.entries?.length) {
-    const n2 = long ? 60 : 4;
-    f.entries.slice(0, n2).forEach((e) => add(quote(e, 200)));
-    if (f.entries.length > n2) add(`and ${f.entries.length - n2} more (all of them: list --json)`);
-  }
-  if (f.matches?.length) {
-    const ms = [...f.matches].sort((a, b) => ["live", "config", "doc", "test"].indexOf(a.kind) - ["live", "config", "doc", "test"].indexOf(b.kind));
-    add(`Found in: ${ms.slice(0, cap).map((m) => `${quote(m.repo, 60)}/${quote(m.file, 160)}:${m.line} (${m.kind})`).join(", ")}${ms.length > cap ? `, and ${ms.length - cap} more` : ""}`);
-  }
-  if (f.scopes?.length && !f.item.includes(f.scopes[0])) add(`Where: ${f.scopes.slice(0, 8).map((x) => quote(x, 100)).join(", ")}`);
-  if (f.next) add(quote(f.next, 400));
-  if (f.confidence === "low") add("Less certain: check it before acting");
-  if (f.source_url) add(`Source: ${f.source_url}`);
-  return lines.join("\n");
-}
-function digest(s) {
-  const out = [`# MAXME Watch, ${s.at.slice(0, 10)}`, ""];
-  if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. Watch has not judged whether it is safe.", "");
-  const real2 = s.findings.filter((f) => f.outcome !== "unknown").length, unknown3 = s.findings.length - real2;
-  out.push(real2 ? `${real2} finding${real2 > 1 ? "s" : ""}${unknown3 ? `, and ${unknown3} thing${unknown3 > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown3 ? `Nothing found, but ${unknown3} thing${unknown3 > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
-  let last;
-  s.findings.forEach((f, i) => {
-    if (f.outcome !== last) {
-      out.push(`## ${TITLES[f.outcome]}`, "");
-      last = f.outcome;
+var liveSecrets = (body) => [...known(body).values(), ...privateKey(body) ? [{ name: "Private key", sure: true, test: false, open: false }] : []];
+var OPEN_KEY = "This kind of key may be public, as for a map or Firebase, but only if it is limited";
+var OPEN_NEXT = "Look at the key in Google Cloud. Limit it to your own website or app, and to the services it needs. If it has no limits, or can use Gemini, make a new one and keep it on the server.";
+var DOCS = /* @__PURE__ */ new Set([".md", ".mdx", ".txt", ".html"]);
+function checkSecrets(repos) {
+  const out = [];
+  for (const repo of repos) {
+    const hits = /* @__PURE__ */ new Map();
+    const see = (name, sure, test, at2, open3 = false) => {
+      const k = `${at2.file}\0${name}`, h = hits.get(k) ?? { name, file: at2.file, sure, test, open: open3, matches: [] };
+      h.matches.push({ repo: repo.name, ...at2 });
+      hits.set(k, h);
+    };
+    const envFile = (f) => /(^|\/)\.env[^/]*$/.test(f);
+    scanLines(repo, { comments: true, extra: DOCS }, (line2, at2) => {
+      if (isSample(at2.file) || !repo.git && envFile(at2.file)) return;
+      const doc = DOCS.has(extname2(at2.file).toLowerCase());
+      for (const s of secretsIn(line2, envFile(at2.file) ? "env" : /\.ya?ml$/i.test(at2.file) ? "yaml" : "")) if (s.sure || !doc && at2.kind !== "test") see(s.name, s.sure && at2.kind !== "test", s.test || at2.kind === "test", at2, s.open);
+    });
+    for (const f of repo.files) {
+      if (isSample(f) || !/\.(?:pem|key|p8|json|[cm]?[jt]sx?|py|rb|go|ya?ml|toml|sh|env)$|(^|\/)(?:\.env[^/]*|id_[a-z0-9]+)$/i.test(f) || !repo.git && (envFile(f) || /\.(?:pem|key|p8)$/i.test(f))) continue;
+      const body = sourceText(repo, f), m = body && privateKey(body);
+      if (body && m) see("Private key", true, false, { file: f, line: body.slice(0, m.index).split("\n").length, kind: "config" });
     }
-    out.push(describe(f, i + 1), "");
+    for (const h of hits.values()) out.push({
+      id: `secret:${repo.path}:${h.file}:${h.name}`,
+      check: "code",
+      item: `${h.name} in ${repo.name}/${h.file}`,
+      outcome: h.test || h.open ? "notice" : "security",
+      action: "replace",
+      checked_at: today(),
+      confidence: h.sure ? "high" : "low",
+      matches: h.matches,
+      ...h.open && h.sure ? { change: OPEN_KEY, next: OPEN_NEXT } : {
+        change: h.sure ? "Written in the file, where anyone who can read the code can use it" : `This looks like a key or password written in ${h.matches[0].kind === "test" ? "a test, where most are made up" : "the file"}`,
+        next: `${h.sure ? "" : "Open the file to see if it is real. Some keys are meant to be public. If it is a secret: "}Make a new one, switch the old one off, and keep the new one outside the code. Deleting the line isn't enough, because git keeps the old version.`
+      }
+    });
+  }
+  return out;
+}
+var IDENTITY = /* @__PURE__ */ new Set(["admin", "session", "sess", "sid", "member", "user", "uid", "account", "customer", "role", "auth", "authenticated", "login", "loggedin"]);
+var HARMLESS = /theme|locale|lang|consent|csrf|xsrf|state|nonce|verifier|redirect|return|analytics|sidebar|banner|dismiss|preview|flash|seen|prefer|setting/;
+function isIdentity(name) {
+  const words2 = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+  return !HARMLESS.test(words2) && words2.split(/[^a-z0-9]+/).some((w) => IDENTITY.has(w));
+}
+var CHECKS = String.raw`(?:\w*(?:verif|validat|unseal|unsign|decrypt|hmac|timingsafe|authenticat|compare_digest)\w*|\w*session)`;
+var SERVER = /\.(?:[cm]?[jt]sx?|py|vue|svelte|astro)$/;
+var READ = /(?:\w*cookies?\w*(?:\(\))?\s*\)?\s*\??\.\s*get\(\s*|\bcookies\s*\[\s*|\bCOOKIES\s*\[\s*)(?:["'`]([\w.-]+)["'`]|([A-Za-z_$][\w$]*(?:\.[\w$]+)?))\s*[,)\]]|\breq(?:uest)?\.cookies\??\.(?!get\b|set\b|has\b|delete\b|getAll\b)([A-Za-z_$][\w$]*)/g;
+var escape2 = (s) => s.replace(/[$.*+?()[\]{}|^\\]/g, "\\$&");
+var uncomment = (body) => body.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " ")).replace(/^[ \t]*(?:\/\/|#).*$/gm, "");
+function unverifiedCookies(body, constants = /* @__PURE__ */ new Map()) {
+  if (/^\s*["']use client["']/m.test(body) || /from\s+["']js-cookie["']/.test(body)) return [];
+  const code = uncomment(body), out = [];
+  for (const m of code.matchAll(READ)) {
+    const ref = m[2]?.split(".").pop(), names = m[1] ? [m[1]] : m[3] ? [m[3]] : [...constants.get(ref) ?? [ref]];
+    const cookie = names.find(isIdentity);
+    if (!cookie) continue;
+    const start2 = Math.max(code.lastIndexOf(";", m.index), code.lastIndexOf("{", m.index), code.lastIndexOf("}", m.index), 0), before = code.slice(start2, m.index);
+    if (new RegExp(`\\b${CHECKS}\\s*\\([^)]*$`, "i").test(before)) continue;
+    const given = before.match(/(?:const|let|var)\s+(?:\{\s*value\s*:\s*)?([\w$]+)[^=]*=[^=]*$/)?.[1] ?? before.match(/^[;{}\s]*([\w$]+)\s*=[^=]*$/m)?.[1];
+    if (given) {
+      const rest = code.slice(m.index + m[0].length), end = rest.search(/^(?:export\s+)?(?:async\s+)?(?:function|def|class)\b|^export\s+(?:const|default)\b/m), scope = end < 0 ? rest : rest.slice(0, end), v = escape2(given);
+      if (new RegExp(`\\b${CHECKS}\\s*\\([^;]{0,200}?\\b${v}\\b`, "i").test(scope)) continue;
+      if (new RegExp(`(?:from\\s+["'\`]?\\w*sessions?\\b|\\bsessions?\\s*\\.\\s*(?:find|get|select)\\w*|from\\(\\s*["'\`]?\\w*sessions?)[\\s\\S]{0,300}?\\b${v}\\b`, "i").test(scope)) continue;
+    }
+    out.push({ cookie, line: code.slice(0, m.index).split("\n").length });
+  }
+  return out;
+}
+function checkLogins(repos) {
+  const out = [];
+  for (const repo of repos) {
+    const files = repo.files.filter((f) => SERVER.test(f) && !isSample(f)), bodies = /* @__PURE__ */ new Map(), constants = /* @__PURE__ */ new Map();
+    for (const f of files) {
+      const body = sourceText(repo, f);
+      if (!body) continue;
+      if (/cookie/i.test(body)) bodies.set(f, body);
+      for (const m of body.matchAll(/(?:^|\s)(?:const\s+)?([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?[:=]\s*["'`]([\w.-]{2,60})["'`]/g)) if (/cookie|session/i.test(m[1])) constants.set(m[1], (constants.get(m[1]) ?? /* @__PURE__ */ new Set()).add(m[2]));
+    }
+    const found = /* @__PURE__ */ new Map();
+    for (const [file2, body] of bodies) {
+      if (isTest(file2)) continue;
+      for (const x of unverifiedCookies(body, constants)) found.set(x.cookie, [...found.get(x.cookie) ?? [], { repo: repo.name, file: file2, line: x.line, kind: "live" }]);
+    }
+    for (const [cookie, matches] of found) out.push({
+      id: `login:${repo.path}:${cookie}`,
+      check: "code",
+      item: `login cookie ${cookie} in ${repo.name}`,
+      outcome: "security",
+      action: "review",
+      checked_at: today(),
+      confidence: "low",
+      matches,
+      change: `Read in ${matches.length} place${matches.length > 1 ? "s" : ""} with no sign that its value is checked. If so, anyone who types a value into that cookie could pass as someone else`,
+      next: "Read the code that uses it. It should be a signed value, or a random token looked up on the server. A name, an ID or the cookie merely being there is not enough."
+    });
+  }
+  return out;
+}
+var isTest = (f) => /(^|\/)(tests?|specs?|e2e|__tests__|__mocks__|fixtures?|mocks?|testdata)\/|[._-](test|spec|fixture|mock)s?\.|(^|\/)test_[^/]*$/i.test(f);
+
+// src/routes.ts
+var uncomment2 = (body) => body.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " ")).replace(/^[ \t]*\/\/.*$/gm, "").replace(/([;{}),]\s*)\/\/.*$/gm, "$1");
+var CHECKED = new RegExp([
+  String.raw`\b(?!\w*(?:configured|enabled|available|turnstile|captcha|bot)\w*\s*\()(?:get|require|verify|check|assert|validate|with|ensure|is|has|can|current|resolve)\w*(?:auth|session|user(?!By|Input|Agent)|admin|member|owner|login|signed|signature|jwt|token|permission|role|access|api_?key|secret|webhook)\w*\s*[(<]`,
+  String.raw`\b(?:auth|guard|protect|authenticate|authorize|currentUser|protectedProcedure|constructEvent\w*|timingSafeEqual|safeCompare)\w*\s*\(`,
+  String.raw`\.auth\.(?:getUser|getSession|getClaims|protect|api)\b`,
+  String.raw`\bcreateHmac\s*\(`,
+  String.raw`\b(?:webhooks?|wh)\.(?:verify|unwrap|constructEvent)\w*\s*\(`,
+  String.raw`["'\x60](?:x-)?(?:authorization|[\w-]*(?:signature|api-key|secret|token))["'\x60]\s*[)\]]`,
+  String.raw`[!=]==?\s*(?:\x60Bearer |process\.env\.\w*(?:SECRET|TOKEN|KEY|PASSWORD))|process\.env\.\w*(?:SECRET|TOKEN|KEY|PASSWORD)\w*\s*[!=]==?`
+].join("|"), "i");
+var ACTS = new RegExp([
+  String.raw`\.(?:insert|upsert|update|delete|deleteMany|updateMany|createMany|insertOne|updateOne|deleteOne|rpc)\s*\(`,
+  String.raw`\b(?:prisma|db|tx|client)\.\w+\.create\s*\(`,
+  String.raw`\b(?:insert\s+into|update\s+["\w.]+\s+set|delete\s+from|INSERT\s+INTO|UPDATE\s+["\w.]+\s+SET|DELETE\s+FROM)\b`,
+  String.raw`\bmethod\s*:\s*["\x27\x60](?:POST|PUT|PATCH|DELETE)\b`,
+  String.raw`\b(?:save|delete|remove|update|insert|upsert|send|charge|refund|publish|approve|cancel|resend|post|book|notify|email)[A-Z]\w*\s*\(`,
+  String.raw`\b(?:writeFile|unlink|rm)(?:Sync)?\s*\(`,
+  String.raw`\.(?:emails|messages|chat\.completions|completions|responses|images|embeddings|refunds|charges|payouts|transfers|sessions|paymentIntents|subscriptions)\.(?:send|create|stream|generate|parse)\s*\(`,
+  String.raw`\b(?:generateText|streamText|generateObject|streamObject)\s*\(`
+].join("|"));
+var OPEN = /(?:^|[/_-])(?:log-?in|log-?out|sign-?(?:in|up|out)|register|auth|oauth|callback|contact|newsletter|subscribe|unsubscribe|waitlist|feedback|health|csp-report|otp|(?:forgot|reset)-password|magic-link|checkout)(?=[/_-]|$)/i;
+var TEST = /(^|\/)(tests?|specs?|e2e|__tests__|__mocks__|mocks?)\/|[._-](test|spec|mock)s?\./i;
+var ROUTE = /^(?:.*\/)?(?:src\/)?app\/(.*\/)?route\.[cm]?[jt]sx?$/;
+var PAGES2 = /^(?:.*\/)?(?:src\/)?pages\/(api\/.+)\.[cm]?[jt]sx?$/;
+var FUNCTION = /^(.*\/)?supabase\/functions\/([\w-]+)\/index\.[jt]s$/;
+var folderOf = (f) => f.replace(/(?:src\/)?(?:app|pages)\/.*$/, "");
+function address(file2) {
+  const m = file2.match(ROUTE)?.[1] ?? (ROUTE.test(file2) ? "" : file2.match(PAGES2)?.[1]);
+  return m === void 0 ? null : `/${m.split("/").filter((p) => p && !/^\(.*\)$|^@/.test(p) && p !== "index").join("/")}`;
+}
+function guards(code, path) {
+  if (!/pathname\s*\??\.\s*(?:startsWith|match|includes|endsWith)|pathname\s*[!=]==?|\(\s*[\w.]*pathname\s*\)|createRouteMatcher/.test(code)) return true;
+  const hits = (text5) => [...text5.matchAll(/["'`/^](\\?\/api[\w/\\-]*)/g)].some(([, p]) => {
+    const at2 = p.replaceAll("\\", "").replace(/\/$/, "");
+    return path === at2 || path.startsWith(`${at2}/`);
   });
-  out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));
-  if (s.ignored) out.push(`- ${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.`);
-  return out.join("\n") + "\n";
+  const open3 = [], rest = code.replace(/\bconst\s+\w*(?:public|open|allow|skip|ignore|unprotected|anonymous)\w*[^=]*=([\s\S]*?)(?:;|\n(?=\S)(?![\])}]))/gi, (_, paths) => {
+    open3.push(paths);
+    return "";
+  });
+  const named = /pathname\s*\??\.\s*(?:startsWith|match|includes)\(\s*["'`/]|pathname\s*[!=]==?\s*["'`]/.test(rest);
+  return open3.length && !named ? !open3.some(hits) : hits(rest);
+}
+function covers(body, path) {
+  const code = uncomment2(body);
+  if (!CHECKED.test(code)) return false;
+  const at2 = code.search(/\bmatcher\s*:/);
+  if (!guards(at2 < 0 ? code : code.slice(0, at2), path)) return false;
+  if (at2 < 0) return true;
+  const rest = code.slice(at2), list4 = rest.match(/^matcher\s*:\s*\[([\s\S]*?)\]\s*,?\s*[}\n]/)?.[1] ?? rest.match(/^matcher\s*:\s*(["'`][^\n]*)/)?.[1] ?? "";
+  return [...list4.matchAll(/(["'`])(\/.*?)\1/g)].some(([, , p]) => {
+    try {
+      return new RegExp(`^${p.replaceAll("\\\\", "\\").replace(/\/:\w+\*/g, "(?:/.*)?").replace(/\/:\w+\+?/g, "/[^/]+")}/?$`).test(path);
+    } catch {
+      return false;
+    }
+  });
+}
+function handlers(code, pages) {
+  const line2 = (i) => code.slice(0, i).split("\n").length;
+  if (pages) {
+    const i = code.search(/export\s+default\b/);
+    return i < 0 ? [] : [{ name: "", line: line2(i) }];
+  }
+  return [...code.matchAll(/export\s+(?:async\s+)?(?:function|const)\s+(POST|PUT|PATCH|DELETE)\b/g)].map((m) => ({ name: m[1], line: line2(m.index) }));
+}
+function openRoutes(repo) {
+  const out = [], gates = repo.files.filter((f) => /^(?:.*\/)?(?:middleware|proxy)\.[cm]?[jt]s$/.test(f) && !isSample(f)).map((f) => ({ at: f.replace(/(?:src\/)?[^/]+$/, ""), body: sourceText(repo, f) ?? "" }));
+  const open3 = /* @__PURE__ */ new Map();
+  for (const f of repo.files.filter((x) => /(^|\/)supabase\/config\.toml$/.test(x))) {
+    const names = [...(sourceText(repo, f) ?? "").matchAll(/^\[functions\.["']?([\w-]+)["']?\]([\s\S]*?)(?=^\[|(?![\s\S]))/gm)].filter((m) => /^\s*verify_jwt\s*=\s*false/m.test(m[2])).map((m) => m[1]);
+    open3.set(f.replace(/supabase\/config\.toml$/, ""), new Set(names));
+  }
+  for (const file2 of repo.files) {
+    if (isSample(file2) || TEST.test(file2)) continue;
+    const fn = file2.match(FUNCTION), path = fn ? null : address(file2);
+    if (fn ? !open3.get(fn[1] ?? "")?.has(fn[2]) || OPEN.test(fn[2]) : !path || OPEN.test(path)) continue;
+    const code = uncomment2(sourceText(repo, file2) ?? "");
+    if (!code || !ACTS.test(code) || CHECKED.test(code)) continue;
+    if (fn) {
+      out.push({ path: `Supabase function ${fn[2]}`, file: file2, line: 1 });
+      continue;
+    }
+    if (gates.some((g) => g.at === folderOf(file2) && covers(g.body, path))) continue;
+    for (const h of handlers(code, PAGES2.test(file2) && !ROUTE.test(file2))) out.push({ path: `${h.name} ${path}`.trim(), file: file2, line: h.line });
+  }
+  return out;
+}
+function checkRoutes(repos) {
+  return repos.flatMap((repo) => {
+    const found = openRoutes(repo), n = found.length;
+    if (!n) return [];
+    return [{
+      id: `route:${repo.path}:open`,
+      check: "code",
+      item: `API addresses in ${repo.name}`,
+      outcome: "notice",
+      action: "review",
+      checked_at: today(),
+      confidence: "low",
+      change: `${n} address${n > 1 ? "es change" : " changes"} data, send${n > 1 ? "" : "s"} something or cost${n > 1 ? "" : "s"} money, with no sign that the caller is checked`,
+      entries: found.map((x) => x.path).sort(),
+      matches: found.map((x) => ({ repo: repo.name, file: x.file, line: x.line, kind: "live" })),
+      next: "Read each one. It is fine if anyone may call it, if a function it uses checks the caller, or if the database itself refuses strangers. Otherwise check who is calling before it does anything."
+    }];
+  });
 }
 
-// src/scan.ts
-import { existsSync as existsSync6 } from "node:fs";
+// src/workflows.ts
+import { execFileSync as execFileSync2 } from "node:child_process";
+var FILES = /^\.github\/workflows\/[^/]+\.ya?ml$|^\.github\/actions\/(?:.+\/)?action\.ya?ml$|^action\.ya?ml$/;
+var OUTSIDE = /\b(?:pull_request_target|issues|issue_comment|discussion|discussion_comment|workflow_run)\b/g;
+var THEIRS = /github\.(?:head_ref|event\.(?:(?:issue|pull_request|discussion|comment|review|review_comment)\.(?:title|body)|pull_request\.head\.(?:ref|label|repo\.default_branch)|workflow_run\.(?:head_branch|display_title|head_commit\.(?:message|author\.(?:name|email)))|(?:head_commit|commits\b[^}]*)\.(?:message|author\.(?:name|email))|pages\b[^}]*\.page_name))/;
+var THEIR_CODE = /\bhead[._-](?:sha|ref|branch)\b|refs\/pull\/|github\.event\.pull_request\.(?:number|merge_commit_sha)|github\.event\.(?:issue\.)?number/;
+var GATED = /author_association|\.label\.name|labels\.\*\.name|\.user\.login\s*[=!]=|github\.(?:actor|triggering_actor)\s*[=!]=|head\.repo\.(?:full_name|fork)|head_repository\.|workflow_run\.event\s*==|permission-level|^\s+environment:/m;
+var indent = (l) => l.match(/^\s*/)[0].length;
+var blank = (l) => !l.trim() || /^\s*#/.test(l);
+function triggers(body) {
+  const lines = body.split(/\r?\n/), i = lines.findIndex((l) => /^(["']?)on\1\s*:/.test(l));
+  if (i < 0) return [];
+  const same = lines[i].replace(/^(["']?)on\1\s*:/, "").replace(/\s#.*$/, "").trim();
+  if (same) return same.replace(/[[\]{}"']/g, " ").split(/[\s,:]+/).filter(Boolean);
+  const out = [];
+  let level;
+  for (const l of lines.slice(i + 1)) {
+    if (blank(l)) continue;
+    const item2 = l.match(/^(\s*)(?:-\s*)?["']?([\w]+)["']?\s*:?/);
+    if (!item2 || indent(l) === 0 && !/^-/.test(l)) break;
+    level ??= indent(l);
+    if (indent(l) === level) out.push(item2[2]);
+  }
+  return out;
+}
+function parts(body) {
+  const lines = body.split(/\r?\n/), uses = [], scripts = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], m = l.match(/^(\s*)(-\s+)?["']?(uses|run|script)["']?\s*:\s*(.*)$/);
+    if (!m || blank(l)) continue;
+    const at2 = m[1].length + (m[2]?.length ?? 0), value = m[4];
+    if (m[3] === "uses") {
+      const u = value.match(/^["']?([^\s"'@#]+)(?:@([^\s"'#]+))?["']?\s*(?:#\s*(.*))?$/);
+      if (!u) continue;
+      let from = i, to = i + 1;
+      if (!m[2]) while (from > 0 && (blank(lines[from]) || indent(lines[from]) >= at2)) {
+        from--;
+        if (!blank(lines[from]) && /^\s*-\s/.test(lines[from]) && lines[from].match(/^\s*-\s+/)[0].length === at2) break;
+      }
+      while (to < lines.length && (blank(lines[to]) || indent(lines[to]) >= at2)) to++;
+      uses.push({ name: u[1], ref: u[2] ?? "", note: u[3] ?? "", line: i + 1, with: lines.slice(from, to).filter((x) => !blank(x)).join("\n") });
+    } else if (/^[|>]/.test(value)) {
+      let to = i + 1;
+      while (to < lines.length && (!lines[to].trim() || indent(lines[to]) > at2)) {
+        scripts.push({ line: to + 1, text: lines[to] });
+        to++;
+      }
+      i = to - 1;
+    } else if (value) scripts.push({ line: i + 1, text: value });
+  }
+  return { uses, scripts };
+}
+function loose(u, own2) {
+  if (u.name.startsWith("./") || u.name.startsWith("../") || u.name.startsWith("$/")) return null;
+  if (u.name.startsWith("docker://")) return u.ref.startsWith("sha256:") ? null : `${u.name}${u.ref ? `@${u.ref}` : ""}`;
+  const owner2 = u.name.split("/")[0].toLowerCase();
+  if (["actions", "github", own2].includes(owner2) || /^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(u.ref)) return null;
+  return `${u.name}@${u.ref || "?"}`;
+}
+var refuses = (u) => u.name === "actions/checkout" && !/allow-unsafe-pr-checkout:\s*["']?true/i.test(u.with) && Number(u.ref.match(/^v(\d+)/)?.[1] ?? u.note.match(/\bv?(\d+)(?:\.|\b)/)?.[1] ?? 0) >= 7;
+function risks(file2, body) {
+  const on = triggers(body).join(" ").match(OUTSIDE) ?? [], { uses, scripts } = parts(body), gated = GATED.test(body), out = [];
+  const code = on.some((x) => ["pull_request_target", "issue_comment", "workflow_run"].includes(x));
+  if (code) {
+    for (const u of uses) if (/(?:^|\/)checkout$/.test(u.name)) {
+      const ref = u.with.match(/^\s*(?:-\s+)?ref:\s*(.+)$/m)?.[1];
+      if (ref && THEIR_CODE.test(ref) && !(refuses(u) && !on.includes("issue_comment"))) out.push({ file: file2, line: u.line, what: "code", sure: !gated });
+    }
+    for (const s of scripts) if (/\bgh\s+pr\s+checkout\b|\bgit\s+fetch\b.*\bpull\//.test(s.text) && !/^\s*#/.test(s.text)) out.push({ file: file2, line: s.line, what: "code", sure: !gated });
+  }
+  const renamed = new Set([...body.matchAll(/^[ \t]*(?:-[ \t]+)?([\w-]+)[ \t]*:.*?\$\{\{(.*?)\}\}/gm)].filter((m) => THEIRS.test(m[2])).map((m) => m[1]));
+  const theirs = (x) => THEIRS.test(x) || [...x.matchAll(/\benv\.([\w-]+)/g)].some((m) => renamed.has(m[1]));
+  for (const s of scripts) for (const m of s.text.matchAll(/\$\{\{(.*?)\}\}/g)) if (theirs(m[1])) {
+    out.push({ file: file2, line: s.line, what: "text", sure: on.length > 0 && !gated });
+    break;
+  }
+  return out;
+}
+function owner(root) {
+  try {
+    return execFileSync2("git", ["-C", root, "config", "--get", "remote.origin.url"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).match(/github\.com[:/]([\w.-]+)\//i)?.[1].toLowerCase() ?? "";
+  } catch {
+    return "";
+  }
+}
+function checkWorkflows(repos) {
+  return repos.flatMap((repo) => {
+    const files = repo.files.filter((f) => FILES.test(f) && !isSample(f));
+    if (!files.length) return [];
+    const own2 = owner(repo.path), open3 = [], unpinned = /* @__PURE__ */ new Map(), out = [];
+    for (const file2 of files) {
+      const body = sourceText(repo, file2);
+      if (body === void 0) {
+        out.push({ id: `unknown:workflow:${repo.path}:${file2}`, check: "code", item: `${repo.name}/${file2}`, change: "Not checked: it could not be read", outcome: "unknown", action: "review", checked_at: today() });
+        continue;
+      }
+      open3.push(...risks(file2, body));
+      for (const u of parts(body).uses) {
+        const x = loose(u, own2);
+        if (x) unpinned.set(x, [...unpinned.get(x) ?? [], { repo: repo.name, file: file2, line: u.line, kind: "config" }]);
+      }
+    }
+    const matches = (xs) => xs.map((x) => ({ repo: repo.name, file: x.file, line: x.line, kind: "config" }));
+    for (const [what, change, next] of [
+      ["code", "It fetches the code of a pull request while your keys are there, so a stranger's pull request could run with them", "Build outside pull requests with the pull_request trigger, which gets no keys. Matters most in a public project; in a private one, only people you invited can do this."],
+      ["text", "It puts text that others write, such as a title or a branch name, straight into a command, so that text can run as a command", 'Put the text in an env: value first and use it as "$NAME" in the command. Matters most in a public project; in a private one, only people you invited can do this.']
+    ]) for (const sure of [true, false]) {
+      const xs = open3.filter((x) => x.what === what && x.sure === sure);
+      if (xs.length) out.push({ id: `workflow:${repo.path}:${what}${sure ? "" : "-maybe"}`, check: "code", item: `GitHub Actions in ${repo.name}`, change: sure ? change : `${change}. Something in the workflow limits who can start it, or keeps your keys out`, outcome: sure ? "security" : "notice", action: "review", checked_at: today(), confidence: "low", matches: matches(xs), next, source_url: "https://docs.github.com/en/actions/reference/security/secure-use" });
+    }
+    if (unpinned.size) out.push({
+      id: `workflow:${repo.path}:unpinned`,
+      check: "code",
+      item: `GitHub Actions in ${repo.name}`,
+      outcome: "notice",
+      action: "review",
+      checked_at: today(),
+      confidence: "high",
+      change: `${unpinned.size} outside action${unpinned.size > 1 ? "s have" : " has"} no fixed version, so ${unpinned.size > 1 ? "their owners" : "its owner"}, or someone who breaks in there, can change what runs`,
+      entries: [...unpinned.keys()].sort(),
+      matches: [...unpinned.values()].flat(),
+      next: "Replace the version with the full commit it stands for now, and keep the version behind it as a comment. Actions from GitHub itself are left out.",
+      source_url: "https://docs.github.com/en/actions/reference/security/secure-use"
+    });
+    return out;
+  });
+}
+
+// src/packages.ts
+import { readFileSync as readFileSync5 } from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { join as join8 } from "node:path";
+
+// src/score.ts
+var BANDS = [
+  { band: "now", from: 80, title: "Look now" },
+  { band: "week", from: 60, title: "This week" },
+  { band: "later", from: 30, title: "With the next update" },
+  { band: "low", from: 0, title: "Low" }
+];
+var bandOf = (score) => BANDS.find((b) => score >= b.from);
+var runsSite = (project, sites) => {
+  const p = project.toLowerCase();
+  return sites.some((s) => {
+    const host2 = s.toLowerCase().replace(/^www\./, "");
+    return p === host2 || p.length > 3 && p === host2.split(".")[0];
+  });
+};
+var SEVERITY = { CRITICAL: 70, HIGH: 50, MODERATE: 30, MEDIUM: 30, LOW: 10 };
+function rateAdvisory(f, ctx) {
+  const a = f.advisory;
+  if (a.severity === "MALICIOUS") return { score: 100, why: ["the package itself is reported as malicious"] };
+  const known2 = SEVERITY[a.severity], why = [known2 === void 0 ? "no published severity" : `${a.severity.toLowerCase()} severity`], site = f.scopes?.find((s) => runsSite(s, ctx.sites));
+  let score = known2 ?? 50;
+  const add = (n, reason) => {
+    score += n;
+    why.push(reason);
+  };
+  if (a.listed) add(10, "your project lists it itself");
+  else add(-10, "brought in by another package");
+  if (site) add(10, `${site} runs a website you watch`);
+  if (a.dev) add(-30, "used only for development");
+  if (a.exploited) {
+    score = Math.max(score, 90);
+    why.push("attackers already use this problem");
+  }
+  return { score: Math.min(100, Math.max(0, score)), why };
+}
+var FIXED = [
+  [/^keys:/, 95, "every visitor of the website can read the key"],
+  [/^files:/, 95, "anyone can download it"],
+  [/^scripts:/, 80, "new code runs for visitors of the website"],
+  [/^login:/, 70, "a login that may be easy to fake"],
+  [/^workflow:.*:unpinned$/, 30, "an outside action can change without you"],
+  [/^workflow:.*-maybe$/, 40, "a stranger might get near your keys"],
+  [/^workflow:/, 70, "a stranger could run something next to your keys"],
+  [/^left:settings$/, 20, "many tools are set up this way"],
+  [/^left:/, 60, "a possible key in plain text on this computer"],
+  [/^route:/, 50, "no sign that the caller is checked"],
+  [/^keys-test:/, 30, "a test key, but a live one could end up in the same place"],
+  [/^keys-open:/, 30, "fine in public only if the key is limited"],
+  [/^site:/, 40, "missing browser protections"],
+  [/^waiting:packages$/, 30, "a stolen package could be installed in its first hours"],
+  [/^major:/, 20, "older major versions stop getting fixes at some point"],
+  [/^modellist:/, 10, "a list of models, not calls"],
+  [/^vendor:.*:rest:/, 10, "no match found in your code"],
+  [/^vendor:/, 50, "it names something found in your code"],
+  [/^(?:scripts-start|samples):|^waiting:exceptions$/, 10, "nothing to fix, only to know"]
+];
+function rateDeadline(f) {
+  if (!f.deadline) return { score: 40, why: ["it has a deadline"] };
+  const left = -daysSince(f.deadline);
+  return left < 0 ? { score: 60, why: ["the date has passed"] } : left <= 30 ? { score: 50, why: ["less than a month left"] } : left <= 90 ? { score: 40, why: ["less than three months left"] } : { score: 20, why: ["more than three months left"] };
+}
+function rate(f, ctx) {
+  if (["unknown", "changed", "wait", "ignore"].includes(f.outcome) || f.id.startsWith("startup-start:") || f.id.startsWith("update:plugin:")) return void 0;
+  if (f.advisory) return rateAdvisory(f, ctx);
+  if (f.id.startsWith("secret:")) {
+    if (f.outcome === "notice") return { score: 30, why: ["a test key, or one that is often public"] };
+    const open3 = [...ctx.open].find(([path]) => f.id.startsWith(`secret:${path}:`))?.[1];
+    return open3 === void 0 ? { score: 75, why: ["a key in code", "Watch can't tell whether the project is public"] } : open3 ? { score: 90, why: ["a key in code", "the project is public"] } : { score: 60, why: ["a key in code", "the project is private"] };
+  }
+  const fixed = FIXED.find(([id]) => id.test(f.id));
+  if (fixed) return { score: fixed[1], why: [fixed[2]] };
+  if (f.check === "cloud") return f.outcome === "security" ? { score: 80, why: ["your cloud provider calls it critical"] } : { score: 30, why: ["a setting your cloud provider points out"] };
+  if (f.outcome === "deadline") return rateDeadline(f);
+  switch (f.outcome) {
+    case "security":
+      return { score: 60, why: ["a security finding"] };
+    case "affects":
+      return { score: 50, why: ["it may affect your code"] };
+    case "broken":
+      return { score: 30, why: ["broken, or no longer looked after"] };
+    case "update":
+      return { score: 10, why: ["a newer version, with no known problem in yours"] };
+    default:
+      return { score: 20, why: ["worth knowing"] };
+  }
+}
+var KEV = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json";
+async function exploited(f = fetch) {
+  const r = await getJson(KEV, {}, f);
+  if (!r.ok) return r;
+  const ids = Array.isArray(r.value?.vulnerabilities) ? r.value.vulnerabilities.flatMap((v) => isObject(v) && typeof v.cveID === "string" ? [v.cveID] : []) : [];
+  return ids.length ? { ok: true, value: new Set(ids) } : { ok: false, error: "the list was empty or could not be read" };
+}
+async function isOpen(url, f = fetch) {
+  const repo = url?.match(/^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
+  if (!repo) return void 0;
+  const r = await getJson(`https://api.github.com/repos/${repo}`, {}, f);
+  return r.ok ? r.value.private === false : r.missing ? false : void 0;
+}
+
+// src/tooling.ts
+import { existsSync as existsSync4 } from "node:fs";
+import { basename as basename3, isAbsolute, join as join7 } from "node:path";
 
 // src/behaviour.ts
-import { extname as extname2 } from "node:path";
+import { extname as extname3 } from "node:path";
 var CODE2 = /* @__PURE__ */ new Set([".cts", ".jsx", ".tsx"]);
 var NOT_CODE = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".icns", ".svg", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".mp4", ".md", ".txt", ".json"]);
 var EMPTY = sha("");
 var PICKS = "a program it picks while running";
 function language(path, text5) {
-  const ext = extname2(path).toLowerCase(), first = text5.startsWith("#!") ? text5.slice(0, 200).split("\n")[0] : "";
+  const ext = extname3(path).toLowerCase(), first = text5.startsWith("#!") ? text5.slice(0, 200).split("\n")[0] : "";
   if (/^\.([cm]?[jt]s|[jt]sx)$/.test(ext) || /\b(node|bun|deno|tsx)\b/.test(first)) return "js";
   if (ext === ".py" || /python/.test(first)) return "py";
   if ([".sh", ".bash", ".zsh", ".fish"].includes(ext) || /sh\b/.test(first)) return "sh";
@@ -1327,7 +1853,7 @@ function read2(text5, lang, say2) {
 function behaviours(tree) {
   const out = [];
   for (const [file2, f] of tree.files) {
-    const ext = extname2(file2).toLowerCase();
+    const ext = extname3(file2).toLowerCase();
     if (!(f.script || CODE2.has(ext)) || NOT_CODE.has(ext)) continue;
     if (!f.text) {
       if (f.hash !== EMPTY) out.push({ kind: "unread", detail: "a program that can't be read as text", file: file2, strong: true });
@@ -1374,14 +1900,6 @@ function gained(before, after, changed) {
   return out.sort((a, b) => Number(Boolean(b.strong)) - Number(Boolean(a.strong)));
 }
 
-// src/clis.ts
-import { execFile as execFile2 } from "node:child_process";
-import { homedir as homedir4 } from "node:os";
-
-// src/tooling.ts
-import { existsSync as existsSync4 } from "node:fs";
-import { basename as basename3, isAbsolute, join as join7 } from "node:path";
-
 // src/startup.ts
 import { existsSync as existsSync3, lstatSync as lstatSync4, readdirSync as readdirSync4, readFileSync as readFileSync4, statSync as statSync2 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
@@ -1389,7 +1907,7 @@ import { join as join6 } from "node:path";
 
 // src/tree.ts
 import { lstatSync as lstatSync3, readdirSync as readdirSync3, readFileSync as readFileSync3, realpathSync as realpathSync2, statSync } from "node:fs";
-import { basename as basename2, extname as extname3, join as join5, sep as sep3 } from "node:path";
+import { basename as basename2, extname as extname4, join as join5, sep as sep3 } from "node:path";
 var SKIP3 = /* @__PURE__ */ new Set([".git", "node_modules", ".in_use", ".orphaned_at", ".DS_Store", "__pycache__"]);
 var SCRIPT = /* @__PURE__ */ new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".py", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".rb", ".pl", ".php", ".lua", ".exe", ".dll", ".so", ".dylib", ".jar", ".wasm"]);
 var MAX_READ = 5 * 1024 * 1024;
@@ -1423,7 +1941,7 @@ function readTree(root) {
         files.set(rel, {
           hash: sha(same),
           text: binary || body.length > MAX_READ ? "" : body.toString("utf8"),
-          script: SCRIPT.has(extname3(name).toLowerCase()) || Boolean(st.mode & 73) || body.subarray(0, 2).toString() === "#!"
+          script: SCRIPT.has(extname4(name).toLowerCase()) || Boolean(st.mode & 73) || body.subarray(0, 2).toString() === "#!"
         });
       }
     }
@@ -1478,7 +1996,7 @@ function powers(tree) {
   const out = /* @__PURE__ */ new Map();
   const add = (p) => out.set(`${p.type}\0${p.detail}`, p);
   for (const [path, f] of tree.files) {
-    const name = basename2(path).toLowerCase(), ext = extname3(name);
+    const name = basename2(path).toLowerCase(), ext = extname4(name);
     if (f.script) add({ type: "script", detail: path });
     if (ext === ".json" && /(^|\/)(hooks\/[^/]+|hooks|plugin|settings(\.local)?|\.?mcp)\.json$/i.test(path)) {
       let json;
@@ -1864,7 +2382,7 @@ async function listed(plugins, market) {
   });
   return out;
 }
-var unknown = (id, item, why) => ({ id: `unknown:${id}`, check: "tooling", item, change: `Not checked: ${why}`, outcome: "unknown", action: "review", checked_at: today() });
+var unknown = (id, item2, why) => ({ id: `unknown:${id}`, check: "tooling", item: item2, change: `Not checked: ${why}`, outcome: "unknown", action: "review", checked_at: today() });
 async function checkPlugins(inv, cfg) {
   const out = [];
   for (const m of inv.marketplaces) {
@@ -1896,13 +2414,13 @@ async function checkPlugins(inv, cfg) {
     }
     const found = await listed(plugins, market);
     for (const p of plugins) {
-      const a = found.get(p.id), item = `plugin ${p.id}`;
+      const a = found.get(p.id), item2 = `plugin ${p.id}`;
       if (a === "delisted") {
-        out.push({ id: `delisted:${p.id}`, check: "tooling", item, change: `No longer listed in ${name}`, outcome: "broken", action: "remove", checked_at: today(), next: "It won't get updates. Find out why before you keep using it." });
+        out.push({ id: `delisted:${p.id}`, check: "tooling", item: item2, change: `No longer listed in ${name}`, outcome: "broken", action: "remove", checked_at: today(), next: "It won't get updates. Find out why before you keep using it." });
         continue;
       }
       if (!a.ok) {
-        out.push(unknown(`plugin:${p.id}`, item, a.error));
+        out.push(unknown(`plugin:${p.id}`, item2, a.error));
         continue;
       }
       const next = a.value, old = [];
@@ -1910,7 +2428,7 @@ async function checkPlugins(inv, cfg) {
         try {
           old.push({ install: install2, tree: readTree(install2.path) });
         } catch {
-          out.push(unknown(`plugin:${p.id}:${install2.scope}`, item, "its installed files could not be read"));
+          out.push(unknown(`plugin:${p.id}:${install2.scope}`, item2, "its installed files could not be read"));
         }
       }
       const behind = old.filter((o) => o.tree.hash !== next.tree.hash && o.install.version !== next.version);
@@ -1922,7 +2440,7 @@ async function checkPlugins(inv, cfg) {
       out.push({
         id: `update:plugin:${p.id}`,
         check: "tooling",
-        item,
+        item: item2,
         outcome: young ? "wait" : "update",
         action: young ? "wait" : "update",
         checked_at: today(),
@@ -2026,7 +2544,839 @@ async function checkMcp(inv, cfg, look2 = { npm: npmInfo, pypi: pypiInfo }) {
 }
 var checkSkills = (inv) => inv.skills.filter((s) => s.broken).map((s) => ({ id: `broken:skill:${s.path}`, check: "tooling", item: `skill ${s.name}`, change: "It links to a folder that no longer exists", outcome: "broken", action: "remove", checked_at: today(), next: `Fix or remove the link at ${tilde(s.path)}` }));
 
+// src/packages.ts
+function privateScopes(repos) {
+  const patterns = [];
+  let everything = false;
+  for (const f of [join8(homedir4(), ".npmrc"), ...repos.map((r) => join8(r, ".npmrc"))]) {
+    let body = "";
+    try {
+      body = readFileSync5(f, "utf8");
+    } catch {
+      continue;
+    }
+    for (const m of body.matchAll(/^\s*(?:(@[\w.-]+):)?registry\s*=\s*["']?(\S+)/gm)) if (!/^https:\/\/registry\.npmjs\.org/.test(m[2])) {
+      if (m[1]) patterns.push(`${m[1]}/*`);
+      else everything = true;
+    }
+  }
+  return { patterns, everything };
+}
+var pickFix = (installed2, fixes) => fixes.filter((x) => isStable(x) && (compare(x, installed2) ?? -1) > 0).sort((a, b) => compare(a, b) ?? 0)[0];
+var RANK = ["MALICIOUS", "CRITICAL", "HIGH", "MODERATE", "MEDIUM", "UNRATED", "LOW"];
+async function checkPackages(repos, cfg, f = fetch) {
+  const out = [], notes = [];
+  const own2 = privateScopes(repos.map((r) => r.path)), patterns = [...cfg.private, ...own2.patterns];
+  const open3 = (p) => !isPrivate(p.name, patterns) && !(p.ecosystem === "npm" && own2.everything);
+  const users = /* @__PURE__ */ new Map();
+  let hidden2 = 0;
+  for (const r of repos) for (const p of [...r.direct, ...r.locked]) {
+    if (!open3(p)) {
+      hidden2++;
+      continue;
+    }
+    const k = `${p.ecosystem}:${p.name}@${p.version}`, u = users.get(k) ?? { p: { ecosystem: p.ecosystem, name: p.name, version: p.version }, repos: /* @__PURE__ */ new Set(), samples: /* @__PURE__ */ new Set() };
+    (p.sample ? u.samples : u.repos).add(r.name);
+    if ("file" in p && !p.sample) u.direct ??= p;
+    if (!p.sample && !("file" in p) && !p.devOnly) u.needed = true;
+    users.set(k, u);
+  }
+  if (hidden2) notes.push(`${hidden2} package entries were not looked up, because they are private or use another registry.`);
+  const flagged = /* @__PURE__ */ new Set(), samples = /* @__PURE__ */ new Map();
+  if (users.size) {
+    const r = await advisories([...users.values()].map((u) => u.p), pickFix, f);
+    if (!r.ok) out.push({ id: "unknown:osv", check: "package", item: "known vulnerabilities", change: `Not checked: osv.dev: ${r.error}`, outcome: "unknown", action: "review", checked_at: today(), source_url: "https://osv.dev" });
+    else {
+      if (r.value.incomplete) out.push({ id: "unknown:osv-part", check: "package", item: "known vulnerabilities", change: `Partly checked: ${r.value.incomplete}`, outcome: "unknown", action: "review", checked_at: today(), source_url: "https://osv.dev" });
+      const kev = r.value.found.size ? await exploited(f) : null;
+      if (kev && !kev.ok) out.push({ id: "unknown:kev", check: "package", item: "problems attackers already use", change: `Not checked: ${kev.error}. The scores of vulnerable packages can be too low`, outcome: "unknown", action: "review", checked_at: today(), source_url: "https://github.com/cisagov/kev-data" });
+      for (const [k, list4] of r.value.found) {
+        const u = users.get(k), worst = list4.sort((a, b) => RANK.indexOf(a.severity) - RANK.indexOf(b.severity))[0], bad = worst.severity === "MALICIOUS";
+        const fixed = list4.every((a) => a.fixed) ? list4.map((a) => a.fixed).sort((a, b) => compare(b, a) ?? 0)[0] : void 0;
+        flagged.add(k);
+        if (!u.repos.size && !bad) {
+          for (const r2 of u.samples) samples.set(r2, [...samples.get(r2) ?? [], `${u.p.name} ${u.p.version}`]);
+          continue;
+        }
+        const used = kev?.ok ? list4.some((a) => [a.id, ...a.aliases].some((x) => kev.value.has(x))) : false;
+        out.push({
+          advisory: { severity: worst.severity, listed: Boolean(u.direct), ...u.needed ? {} : { dev: true }, ...used ? { exploited: true } : {} },
+          id: `security:${k}`,
+          check: "package",
+          item: `${u.p.name} ${u.p.version}`,
+          outcome: "security",
+          action: bad ? "remove" : fixed ? "update" : "review",
+          checked_at: today(),
+          confidence: u.direct && !u.direct.exact ? "low" : "high",
+          change: `${worst.severity.toLowerCase()}: ${quote(worst.summary, 140) || worst.id}${list4.length > 1 ? `, and ${list4.length - 1} more` : ""}`,
+          installed: u.p.version,
+          available: fixed,
+          scopes: [.../* @__PURE__ */ new Set([...u.repos, ...u.samples])],
+          source_url: `https://osv.dev/vulnerability/${encodeURIComponent(worst.id)}`,
+          next: `${u.direct ? `Listed in ${u.direct.file}.` : "Brought in by another package."} ${bad ? "Remove it now, and treat keys on that machine as exposed." : fixed ? `Fixed in ${fixed}. Security fixes skip the waiting period, but still need your approval.` : "No single version fixes everything reported."}`
+        });
+      }
+    }
+  }
+  const direct = [...users.entries()].filter(([, u]) => u.direct), names = [...new Map(direct.map(([, u]) => [`${u.p.ecosystem}:${u.p.name}`, u.p])).values()];
+  const infos = new Map(await mapLimit(names, 6, async (p) => [`${p.ecosystem}:${p.name}`, await (p.ecosystem === "npm" ? npmInfo(p.name, f) : pypiInfo(p.name, f))]));
+  let small = 0;
+  const majors = /* @__PURE__ */ new Map();
+  const failed = [];
+  for (const p of names) if (!infos.get(`${p.ecosystem}:${p.name}`).ok) failed.push(p.name);
+  if (failed.length) out.push({ id: "unknown:packages", check: "package", item: `${failed.length} packages`, change: `Not checked for updates: ${failed.slice(0, 8).map((x) => quote(x, 50)).join(", ")}${failed.length > 8 ? ` and ${failed.length - 8} more` : ""}`, outcome: "unknown", action: "review", checked_at: today(), next: "If they are private, add them with: watch private <name>" });
+  for (const [k, u] of direct) {
+    const info = infos.get(`${u.p.ecosystem}:${u.p.name}`);
+    if (!info.ok) continue;
+    const base = { check: "package", item: `${u.p.name} ${u.p.version}`, checked_at: today(), installed: u.p.version, scopes: [...u.repos], source_url: info.value.url };
+    const mine = info.value.versions.find((v) => v.version === u.p.version), { latest, settled } = pickVersions(info.value, cfg.waitDays);
+    if (mine?.deprecated) {
+      out.push({ ...base, id: `deprecated:${k}`, change: `Deprecated: ${quote(mine.deprecated, 160)}`, outcome: "broken", action: "replace", available: settled });
+      continue;
+    }
+    if (flagged.has(k) || !latest || (compare(u.p.version, latest) ?? 0) >= 0) continue;
+    if (!settled || !isMajor(u.p.version, settled)) {
+      small++;
+      continue;
+    }
+    for (const r of u.repos) majors.set(r, [...majors.get(r) ?? [], `${u.p.name} ${u.p.version} \u2192 ${settled}`]);
+  }
+  for (const [r, list4] of samples) out.push({ id: `samples:${r}`, check: "package", item: `sample files in ${r}`, change: `${list4.length} package${list4.length > 1 ? "s" : ""} with known vulnerabilities, listed only in sample files`, outcome: "notice", action: "review", checked_at: today(), packages: [...list4].sort(), next: "These files are examples in an agent skill, or test fixtures. Your project doesn't install them, so nothing needs updating unless you use them for real." });
+  for (const [r, list4] of majors) out.push({ id: `major:${r}`, check: "package", item: r, change: `${list4.length} direct package${list4.length > 1 ? "s are" : " is"} a major version behind`, outcome: "update", action: "review", checked_at: today(), available: [...list4].sort().join(", "), packages: [...list4].sort(), next: "Read the breaking changes before you plan any of these." });
+  if (small) notes.push(`${small} direct packages have smaller updates, left out to keep this short.`);
+  return { findings: out, notes };
+}
+
+// src/fix.ts
+var MINUTES = 15;
+var run = (cmd, args, cwd, input, shell) => {
+  const env = { ...process.env, CI: "true", GIT_TERMINAL_PROMPT: "0" };
+  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
+  const r = spawnSync(cmd, args, { cwd, env, input: input ?? "", shell: shell ?? false, encoding: "utf8", timeout: MINUTES * 6e4, killSignal: "SIGKILL", maxBuffer: 64 << 20 });
+  const code = r.error?.code;
+  return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "", missing: code === "ENOENT", timedOut: code === "ETIMEDOUT" };
+};
+var Stop = class extends Error {
+};
+var stop = (why) => {
+  throw new Stop(why);
+};
+var all = (r) => `${r.out}${r.err ? `
+${r.err}` : ""}`;
+var lastLines = (r, n = 12) => all(r).trim().split("\n").slice(-n).map((l) => `     ${quote(redact(l), 200)}`).join("\n");
+var NAME = /^(?:@[\w-][\w.-]*\/)?\w[\w.-]*$/;
+function route(f) {
+  if (f.outcome === "unknown") return { kind: "no", why: "Nothing to fix: this could not be checked. Run the check again." };
+  if (f.id.startsWith("samples:")) return { kind: "no", why: "Nothing to fix: these packages are only in sample files, which the project doesn't install." };
+  if (f.id.startsWith("left:")) return { kind: "no", why: "This is not in a project. The user makes a new key, switches the old one off, and clears the place the finding names." };
+  if (f.id === "waiting:exceptions") return { kind: "no", why: "These are choices in your settings, not a problem to fix. The finding says what to look at." };
+  if (f.id === "waiting:packages") return { kind: "no", why: "This is one line in your own settings, not a change in a project. The finding names it." };
+  if (f.outcome === "wait") return { kind: "no", why: "Too new. Wait until Watch lists it as an update." };
+  if (f.check === "tooling") return { kind: "no", why: "This is part of your Claude setup or a command-line tool, not a project. Plugin updates and changed items go through approve, in your own terminal." };
+  const m = f.id.match(/^security:(npm|PyPI):(.+)@([^@]+)$/);
+  if (m) {
+    const r = { ecosystem: m[1], name: m[2], from: m[3], to: f.available };
+    if (f.action === "remove") return { ...r, kind: "hand", why: "This package is malicious. Remove it, don't update it, and replace the keys on any computer that installed it." };
+    if (!f.available || !parseVersion(f.available)) return { ...r, kind: "hand", why: "No single version fixes everything reported." };
+    if (!NAME.test(m[2])) return { ...r, kind: "hand", why: "Watch can't update a package with this name by itself." };
+    if (isMajor(m[3], f.available)) return { ...r, kind: "hand", why: `${m[3]} to ${f.available} is a major update, so it can break code that uses it. Read its breaking changes first.` };
+    return { ...r, kind: "package", why: "A small update. Watch can prepare it by itself." };
+  }
+  if (f.id.startsWith("secret:")) return { kind: "hand", why: "The user has to make a new key and switch the old one off. Only then move the code to an environment variable. Git keeps the old key." };
+  if (f.id.startsWith("login:")) return { kind: "hand", why: "Login code. A mistake can lock people out or let them in, so it needs a close review." };
+  if (f.id.startsWith("route:")) return { kind: "hand", why: "Pick one address. Who may call it is the user's decision, and a wrong check can lock people out." };
+  if (f.id.startsWith("workflow:")) return { kind: "hand", why: f.id.endsWith(":unpinned") ? "Look up the commit that each version stands for in the action's own repository, and check that it belongs to that version. Never guess one." : "A workflow can hold keys and publish things. Agree first who should be able to start it." };
+  if (f.check === "cloud") return { kind: "no", why: "This is a setting in your cloud account, not a file in a project. Change it there, or in a database migration, and check again." };
+  if (/^scripts(?:-start)?:/.test(f.id)) return { kind: "hand", why: "First ask the user whether they added this code. If they did, they can accept it with approve. If not, the site was probably broken into, and taking the code out is only the first step: find out how it got in." };
+  if (f.id.startsWith("files:")) return { kind: "hand", why: "The user takes the file off the live site and replaces the keys in it. In the project, only stop it from being published again." };
+  if (/^keys(?:-test)?:/.test(f.id)) return { kind: "hand", why: "The user makes a new key and switches the old one off, because it has been public. In the project, move the call that needs it to the server, so that the new key never reaches the browser." };
+  if (f.check === "site") return { kind: "hand", why: "Headers can stop parts of a site from working. Start with a CSP that only reports." };
+  if (f.id.startsWith("major:")) return { kind: "hand", why: "Pick one package. Each major update is a fix of its own." };
+  return { kind: "hand", why: "This changes code, so the change has to be agreed first." };
+}
+var sensitive = (f) => /^(?:workflow:(?!.*:unpinned$)|(?:secret|login|route|files|keys|keys-test|scripts|scripts-start):)/.test(f.id);
+function projects(f, repos, only) {
+  if (only) return repos.filter((r) => r === only);
+  const at2 = f.id.match(/^(?:secret|login|route|workflow):(.+)$/)?.[1];
+  if (at2) return repos.filter((r) => at2.startsWith(`${r}:`));
+  const names = /* @__PURE__ */ new Set([...f.scopes ?? [], ...(f.matches ?? []).map((m) => m.repo), ...f.id.startsWith("major:") ? [f.item] : []]);
+  return repos.filter((r) => names.has(basename4(r)));
+}
+var WANTED = ["test", "lint", "typecheck", "type-check", "check-types", "build"];
+var RISKY = /migrat|deploy|publish|\brelease\b|db[: ]push|db[: ]seed|db[: ]reset|--prod\b/i;
+function scriptText(scripts, name, seen = /* @__PURE__ */ new Set()) {
+  if (seen.has(name)) return "";
+  seen.add(name);
+  const own2 = ["pre" + name, name, "post" + name].map((n) => scripts[n]).filter((x) => typeof x === "string").join("\n");
+  return [own2, ...Object.keys(scripts).filter((n) => new RegExp(`(?:run|run-s|run-p|npm|pnpm|yarn|bun|npm-run-all|concurrently)\\b[^\\n]*(?<![\\w:-])${n.replace(/[$.*+?()[\]{}|^\\]/g, "\\$&")}(?![\\w:-])`).test(own2)).map((n) => scriptText(scripts, n, seen))].join("\n");
+}
+var MANAGER = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "uv.lock": "uv", "poetry.lock": "poetry" };
+var folderOf2 = (f) => dirname2(f) === "." ? "" : dirname2(f);
+function nearest(files, from, want) {
+  for (let d = from; ; d = folderOf2(d)) {
+    const hit = files.find((f) => folderOf2(f) === d && want(basename4(f)));
+    if (hit || !d) return hit;
+  }
+}
+var install = (root, lock) => {
+  switch (MANAGER[basename4(lock)]) {
+    case "npm":
+      return ["npm", "ci", "--no-audit", "--no-fund"];
+    case "pnpm":
+      return ["pnpm", "install", "--frozen-lockfile"];
+    case "yarn":
+      return ["yarn", "install", readFileSync6(join9(root, lock), "utf8").includes("__metadata:") ? "--immutable" : "--frozen-lockfile"];
+    case "bun":
+      return ["bun", "install", "--frozen-lockfile"];
+    case "uv":
+      return ["uv", "sync", "--frozen"];
+    default:
+      return ["poetry", "install"];
+  }
+};
+function findChecks(root, files, near) {
+  const real2 = files.filter((f) => !isSample(f)), locks = /* @__PURE__ */ new Set(), manifests = /* @__PURE__ */ new Set(), skipped = [], checks = [];
+  for (const f of near.length ? near : [""]) {
+    const at2 = f ? folderOf2(f) : "", lock = LOCKS.has(basename4(f)) ? f : nearest(real2, at2, (b) => LOCKS.has(b)), manifest = nearest(real2, at2, (b) => b === "package.json");
+    if (manifest) manifests.add(manifest);
+    if (lock) {
+      locks.add(lock);
+      const top = nearest(real2, folderOf2(lock), (b) => b === "package.json");
+      if (top) manifests.add(top);
+    }
+  }
+  for (const m of manifests) {
+    const scripts = (readJson(join9(root, m)) ?? {}).scripts, lock = nearest(real2, folderOf2(m), (b) => LOCKS.has(b) && !["uv", "poetry"].includes(MANAGER[b])), pm = lock ? MANAGER[basename4(lock)] : "npm";
+    if (!isObject(scripts)) continue;
+    for (const s of WANTED) {
+      if (typeof scripts[s] !== "string" || /no test specified/.test(scripts[s])) continue;
+      const label = `${folderOf2(m) ? `${folderOf2(m)}: ` : ""}${s}`;
+      if (RISKY.test(scriptText(scripts, s))) {
+        skipped.push(`${label} (it may deploy, publish or change a database)`);
+        continue;
+      }
+      checks.push({ dir: folderOf2(m), label, cmd: [pm, "run", s] });
+    }
+  }
+  const python = [...locks].find((l) => MANAGER[basename4(l)] === "uv");
+  if (python && real2.some((f) => /(^|\/)(?:test_[^/]+|[^/]+_test)\.py$/.test(f))) checks.push({ dir: folderOf2(python), label: "pytest", cmd: ["uv", "run", "--frozen", "pytest"] });
+  return { installs: [...locks].map((l) => ({ dir: folderOf2(l), label: `install (${l})`, cmd: install(root, l) })), checks, skipped };
+}
+var SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
+function setVersion(body, name, to) {
+  let out = body;
+  for (const s of SECTIONS) {
+    const open3 = out.search(new RegExp(`"${s}"\\s*:\\s*\\{`));
+    if (open3 < 0) continue;
+    const from = out.indexOf("{", open3), end = out.indexOf("}", from);
+    const part = out.slice(from, end).replace(new RegExp(`("${name.replace(/[.]/g, "\\.")}"\\s*:\\s*")([^"]*)(")`), (all2, a, range, z) => {
+      const v = to(range);
+      return v === null ? all2 : `${a}${v}${z}`;
+    });
+    out = out.slice(0, from) + part + out.slice(end);
+  }
+  return out;
+}
+var PLAIN = /^([~^=v]?)(\d+\.\d+\.\d+[\w.+-]*)$/;
+var has = (root, lock, r, version = r.from) => parseLock(lock, readFileSync6(join9(root, lock), "utf8")).all.some((p) => p.name.toLowerCase() === r.name.toLowerCase() && p.version === version);
+function wantedBy(root, lock, name) {
+  const packages = readJson(join9(root, lock))?.packages;
+  if (!isObject(packages)) return [];
+  return Object.entries(packages).flatMap(([p, v]) => {
+    const range = isObject(v) && isObject(v.dependencies) ? v.dependencies[name] : void 0;
+    return p && typeof range === "string" && isObject(v) ? [`${p.slice(p.lastIndexOf("node_modules/") + 13)} ${v.version} wants ${range}`] : [];
+  });
+}
+function applyPackage(root, files, r, go) {
+  const real2 = files.filter((f) => !isSample(f)), locks = real2.filter((f) => LOCKS.has(basename4(f)) && r.ecosystem === "PyPI" === ["uv", "poetry"].includes(MANAGER[basename4(f)]) && has(root, f, r));
+  const write = (f, body) => writeFileSync2(join9(root, f), body), read4 = (f) => readFileSync6(join9(root, f), "utf8");
+  let done = 0;
+  if (r.ecosystem === "PyPI") for (const f of real2.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) {
+    const old = read4(f), now = old.replace(new RegExp(`^(\\s*${r.name.replace(/[-_.]+/g, "[-_.]+")}(?:\\[[^\\]]*\\])?\\s*==\\s*)${r.from.replace(/[.+]/g, "\\$&")}(?![\\w.+!-])`, "gim"), `$1${r.to}`);
+    if (old === now) continue;
+    if (/--hash=/.test(old)) return `${f} pins file hashes, so it has to be made again with the tool that wrote it`;
+    write(f, now);
+    done++;
+  }
+  for (const lock of locks) {
+    const pm = MANAGER[basename4(lock)], cwd = join9(root, folderOf2(lock));
+    const tool = (args) => {
+      const x = go(pm, args, cwd);
+      return x.missing ? `${pm} is not installed here` : x.code === 0 ? null : `${pm} ${args[0]} stopped with an error:
+${lastLines(x)}`;
+    };
+    if (pm === "uv") {
+      const e = tool(["lock", "--upgrade-package", `${r.name}==${r.to}`]);
+      if (e) return e;
+    } else if (pm === "npm" || pm === "pnpm") {
+      const relock = () => tool(pm === "npm" ? ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] : ["install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"]);
+      const manifests = real2.filter((f) => basename4(f) === "package.json" && nearest(real2, folderOf2(f), (b) => LOCKS.has(b)) === lock), before = /* @__PURE__ */ new Map();
+      for (const f of manifests) {
+        const ranges = [], old = read4(f);
+        setVersion(old, r.name, (x) => {
+          ranges.push(x);
+          return null;
+        });
+        if (!ranges.length) continue;
+        const odd = ranges.find((x) => {
+          const m = x.match(PLAIN);
+          return !m || isMajor(m[2], r.to) && compare(m[2], r.to) < 0;
+        });
+        if (odd) return `${f} asks for ${r.name} as "${quote(odd, 60)}", which Watch won't change by itself`;
+        if (ranges.some((x) => compare(x.match(PLAIN)[2], r.to) < 0)) before.set(f, old);
+      }
+      if (before.size) {
+        const older = (x) => compare(x.match(PLAIN)[2], r.to) < 0;
+        for (const [f, old] of before) write(f, setVersion(old, r.name, (x) => older(x) ? r.to : null));
+        let e = relock();
+        if (e) return e;
+        for (const [f, old] of before) write(f, setVersion(old, r.name, (x) => older(x) ? `${x.match(PLAIN)[1]}${r.to}` : null));
+        e = relock();
+        if (e) return e;
+      }
+      if (has(root, lock, r) && pm === "npm") {
+        const e = tool(["update", r.name, "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"]);
+        if (e) return e;
+      }
+    } else return `Watch can't update ${lock} by itself`;
+    if (has(root, lock, r)) {
+      const by = pm === "npm" ? wantedBy(root, lock, r.name) : [];
+      return `other packages still hold ${r.name} at ${r.from}${by.length ? `: ${by.slice(0, 6).map((x) => quote(x, 120)).join("; ")}` : ""}`;
+    }
+    done++;
+  }
+  return done ? null : "it isn't pinned in a file Watch can change";
+}
+var store = () => join9(stateDir(), "fixes.json");
+var load = () => {
+  const x = readJson(store());
+  return Array.isArray(x) ? x : [];
+};
+var save = (f) => writeJson(store(), [...load().filter((x) => x.name !== f.name), f]);
+var slug = (s) => s.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/\.{2,}/g, ".").replace(/^[-.]+|[-.]+$/g, "").slice(0, 50).replace(/[-.]+$/, "");
+var key = (p) => `${p.ecosystem}:${p.name}@${p.version}`;
+var real = (ps) => ps.filter((p) => !p.sample).map(key);
+var nowAt = (root, r) => [...new Set(readRepo(root).locked.filter((p) => !p.sample && p.ecosystem === r.ecosystem && p.name.toLowerCase() === r.name.toLowerCase() && (compare(p.version, r.to) ?? 0) >= 0).map((p) => p.version))].join(", ") || r.to;
+function installScripts(root, files) {
+  return files.filter((f) => MANAGER[basename4(f)] === "npm" && !isSample(f)).flatMap((f) => {
+    const ps = readJson(join9(root, f))?.packages;
+    return isObject(ps) ? Object.entries(ps).filter(([p, v]) => p && isObject(v) && v.hasInstallScript).map(([p, v]) => `${p.slice(p.lastIndexOf("node_modules/") + 13)}@${v.version}`) : [];
+  });
+}
+function gitIn(go, cwd) {
+  const maybe = (...args) => {
+    const r = go("git", args, cwd);
+    return r.code === 0 ? r.out.trim() : null;
+  };
+  return { maybe, must: (...args) => {
+    const r = go("git", args, cwd);
+    return r.code === 0 ? r.out.trim() : stop(`git ${args[0]} failed:
+${lastLines(r)}`);
+  } };
+}
+function runChecks(fix2, when, go, say2) {
+  const out = {}, logs = join9(stateDir(), "fixes", `${fix2.name}-logs`);
+  mkdirSync3(logs, { recursive: true, mode: 448 });
+  let ready = true;
+  for (const c of [...fix2.installs, ...fix2.checks]) {
+    const setup = fix2.installs.includes(c), at2 = join9(fix2.dir, fix2.prefix, c.dir);
+    if (!setup && !ready) {
+      out[c.label] = "not run";
+      continue;
+    }
+    const r = c.shell ? go(c.cmd[0], [], at2, void 0, true) : go(c.cmd[0], c.cmd.slice(1), at2);
+    out[c.label] = r.missing ? "not run" : r.timedOut ? "timed out" : r.code === 0 ? "passed" : "failed";
+    const log = join9(logs, `${when}-${slug(c.label)}.log`);
+    writeFileSync2(log, all(r), { mode: 384 });
+    say2(`  ${c.label}: ${r.missing ? `not run, ${c.cmd[0]} is not installed here` : out[c.label]}${["failed", "timed out"].includes(out[c.label]) ? `. Log: ${tilde(log)}` : ""}`);
+    if (setup && out[c.label] !== "passed") ready = false;
+  }
+  return out;
+}
+function own(fix2, go) {
+  const g = gitIn(go, fix2.dir), top = existsSync5(join9(fix2.dir, ".git")) ? g.maybe("rev-parse", "--show-toplevel") : null;
+  if (!top || realpathSync3(top) !== realpathSync3(fix2.dir) || dirname2(fix2.dir) !== join9(stateDir(), "fixes")) stop(`Watch's copy in ${tilde(fix2.dir)} is missing or damaged. Look at it, then remove it.`);
+  return g;
+}
+function tidy(fix2, go) {
+  const g = own(fix2, go);
+  g.must("checkout-index", "-a", "-f");
+  g.must("clean", "-fdq");
+}
+var worse = (before, after) => Object.keys(after).filter((k) => after[k] !== "passed" && before[k] === "passed");
+function pick(n) {
+  const s = loadScan();
+  if (!s) return stop("Nothing has been checked yet. Run a check first.");
+  return (/^\d+$/.test(n) ? s.findings[Number(n) - 1] : void 0) ?? stop(`No finding ${quote(n, 20)} in the last check. See: list`);
+}
+function target(f, only) {
+  const repos = loadConfig().repos, found = projects(f, repos, only);
+  if (found.length === 1) return found[0];
+  return stop(only ? `Not a watched project: ${tilde(only)}` : `Say which project, with --in <folder>:
+${(found.length ? found : repos).map((r) => `  ${tilde(r)}`).join("\n")}`);
+}
+async function goodVersion(f, get2) {
+  const r = route(f);
+  if (r.kind !== "package") return { finding: f };
+  const info = await (r.ecosystem === "npm" ? npmInfo(r.name, get2) : pypiInfo(r.name, get2));
+  if (!info.ok) return stop(`Could not look up the versions of ${r.name}: ${info.error}. Try again later.`);
+  const list4 = info.value.versions.filter((v) => isStable(v.version) && !isMajor(r.from, v.version) && (compare(v.version, r.to) ?? -1) >= 0).sort((a2, b) => compare(a2.version, b.version) ?? 0), usable = list4.filter((v) => !v.deprecated).slice(0, 100);
+  const a = usable.length ? await advisories(usable.map((v) => ({ ecosystem: r.ecosystem, name: r.name, version: v.version })), pickFix, get2) : null;
+  if (a && !a.ok) return stop(`Could not look up the versions of ${r.name}: osv.dev: ${a.error}. Try again later.`);
+  if (a?.ok && a.value.incomplete) stop(`Could not look up the versions of ${r.name}: ${a.value.incomplete}. Try again later.`);
+  const good = usable.find((v) => !(a?.ok && a.value.found.has(`${r.ecosystem}:${r.name}@${v.version}`)))?.version;
+  if (!good) return { finding: { ...f, available: void 0 }, why: `Every version of ${r.name} from ${r.to} on, up to the next major one, is withdrawn or has a known vulnerability.` };
+  return { finding: { ...f, available: good }, why: good === r.to ? void 0 : `Not ${r.to}, where the reported problem is fixed: ${list4.find((v) => v.version === r.to)?.deprecated ? "that release is marked as withdrawn or deprecated" : "that release is not available or has a known vulnerability of its own"}.` };
+}
+async function plan(n, only, get2, say2) {
+  const { finding: f, why } = await goodVersion(pick(n), get2), r = route(f);
+  say2(`${quote(f.item, 140)}: ${quote(f.change, 400)}`);
+  if (r.kind === "no") {
+    say2(r.why);
+    return;
+  }
+  say2(`Project: ${tilde(target(f, only))}`);
+  if (r.kind === "package") say2(`Change: ${r.name} ${r.from} to ${r.to}`);
+  if (why) say2(why);
+  say2(r.why);
+  if (f.source_url) say2(`Source: ${f.source_url}`);
+  say2(r.kind === "package" ? "Go ahead: fix start" : "Ask first: agree the change with the user before fix start.");
+}
+async function start(n, only, extra, go, get2, say2) {
+  const { finding: f, why: chosen } = await goodVersion(pick(n), get2), r = route(f);
+  if (chosen) say2(chosen);
+  if (r.kind === "no") stop(r.why);
+  const project = target(f, only), here = gitIn(go, project), top = here.maybe("rev-parse", "--show-toplevel");
+  if (!top) return stop(`${tilde(project)} is not in git, so there is no branch to put a fix on.`);
+  const prefix = here.must("rev-parse", "--show-prefix").replace(/\/$/, ""), id = slug(r.kind === "package" ? `${r.name}-${r.to}` : f.item) || "fix", name = `${slug(basename4(project))}-${id}`, branch = `watch/${id}`, dir = join9(stateDir(), "fixes", name);
+  const open3 = load().find((x) => x.name === name);
+  if (open3) stop(`Already started: ${name}, in ${tilde(open3.dir)}${open3.pr ? `. Pull request: ${open3.pr}` : ""}. To start over: fix drop ${name}`);
+  if (existsSync5(dir)) stop(`${tilde(dir)} is in the way. Look at it, then move it.`);
+  if (here.maybe("rev-parse", "--verify", "-q", `refs/heads/${branch}`)) stop(`The branch ${branch} exists already. Look at it first.`);
+  const url = here.maybe("remote", "get-url", "origin");
+  let base, baseBranch;
+  if (url) {
+    const refs = here.maybe("ls-remote", "--symref", "origin", "HEAD", `refs/heads/${branch}`);
+    if (refs === null) return stop("Could not reach the project's origin, so its newest version is unknown.");
+    if (refs.includes(`refs/heads/${branch}
+`) || refs.endsWith(`refs/heads/${branch}`)) stop(`${branch} is on origin already. Someone may have prepared this fix.`);
+    baseBranch = refs.match(/^ref: refs\/heads\/(\S+)\s+HEAD/m)?.[1] ?? stop("Could not tell which branch of origin is the main one.");
+    here.must("fetch", "--no-tags", "origin", `+refs/heads/${baseBranch}:refs/remotes/origin/${baseBranch}`);
+    base = here.must("rev-parse", `refs/remotes/origin/${baseBranch}`);
+  } else {
+    base = here.must("rev-parse", "HEAD");
+    baseBranch = here.maybe("symbolic-ref", "--short", "HEAD") ?? "HEAD";
+    say2("This project has no origin, so the fix starts from its last commit and can't become a pull request.");
+  }
+  const github = url?.match(/^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
+  if (github && r.name) {
+    const prs = go("gh", ["pr", "list", "--repo", github, "--state", "open", "--search", `${r.name} in:title`, "--json", "url,title", "--limit", "5"], project);
+    let list4 = null;
+    try {
+      list4 = prs.code === 0 ? JSON.parse(prs.out) : null;
+    } catch {
+    }
+    say2(list4 === null ? "Could not look for an open pull request about this package." : list4.length ? `Open pull requests that may already fix this: ${list4.map((p) => `${p.url} (${quote(p.title, 80)})`).join(", ")}` : "No open pull request names this package.");
+  }
+  mkdirSync3(dirname2(dir), { recursive: true, mode: 448 });
+  here.must("worktree", "add", "-q", "-b", branch, dir, base);
+  const root = join9(dir, prefix), undo = () => {
+    here.maybe("worktree", "remove", "--force", dir);
+    here.maybe("branch", "-D", branch);
+  };
+  try {
+    if (!existsSync5(root)) stop(`${baseBranch} on origin has no ${prefix}, so there is nothing to fix there.`);
+    const repo = readRepo(root), end = f.id.match(/^(?:secret|login|route|workflow):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
+    const there = r.name ? real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`) : end ? [...checkSecrets([repo]), ...checkLogins([repo]), ...checkRoutes([repo]), ...checkWorkflows([repo])].some((x) => x.id.endsWith(`${root}${end}`)) : true;
+    if (!there) stop(repo.problems.length ? `Could not tell whether ${baseBranch} still has this: ${repo.problems.join(", ")}.` : `The newest ${baseBranch} doesn't have this problem. Your folder may be behind it, or the change isn't shared yet.`);
+    const near = r.name ? repo.files.filter((x) => LOCKS.has(basename4(x)) && !isSample(x) && has(root, x, r) || r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x)) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename4(project)).map((m) => m.file))];
+    const found = findChecks(root, repo.files, near);
+    const fix2 = { name, finding: f, project, dir, prefix, branch, base, baseBranch, github, auto: false, installs: found.installs, checks: [...found.checks, ...extra.map((c) => ({ dir: "", label: c, cmd: [c], shell: true }))], skipped: found.skipped, before: {}, locked: real(repo.locked), scripts: installScripts(root, repo.files), started: (/* @__PURE__ */ new Date()).toISOString() };
+    say2(`Working in ${tilde(root)}, on ${branch}, from ${baseBranch} at ${base.slice(0, 7)}.
+The project's checks before the fix:`);
+    if (f.action === "remove") {
+      say2("  Not run, because installing this package could run it.");
+      fix2.before = {};
+    } else fix2.before = runChecks(fix2, "before", go, say2);
+    for (const s of fix2.skipped) say2(`  Skipped: ${s}`);
+    if (!fix2.checks.length) say2("  None found. Without tests, nobody knows whether the fix breaks something.");
+    tidy(fix2, go);
+    if (r.kind === "package") {
+      const why = applyPackage(root, repo.files, r, go);
+      if (why) {
+        gitIn(go, dir).must("reset", "-q", "--hard", base);
+        say2(`Not changed by itself: ${why}.
+Make the change by hand in that folder, after agreeing it with the user. Then: fix test ${name}`);
+      } else {
+        fix2.auto = true;
+        fix2.now = nowAt(root, r);
+        say2(`Updated ${r.name} to ${fix2.now}. Next: fix test ${name}`);
+      }
+    } else say2(`${r.why}
+Make the change in that folder. Then: fix test ${name}`);
+    save(fix2);
+  } catch (e) {
+    undo();
+    throw e;
+  }
+}
+function current(name) {
+  const open3 = load();
+  if (!name && open3.length === 1) return open3[0];
+  return open3.find((x) => x.name === name) ?? stop(open3.length ? `Which fix?
+${open3.map((x) => `  ${x.name}`).join("\n")}` : "No fix has been started.");
+}
+async function check(fix2, go, f, say2) {
+  const g = own(fix2, go), root = join9(fix2.dir, fix2.prefix), notes = [], r = route(fix2.finding);
+  delete fix2.tested;
+  save(fix2);
+  g.must("add", "-A");
+  const tree = g.must("write-tree");
+  if (tree === g.must("rev-parse", `${fix2.base}^{tree}`)) stop("Nothing has been changed yet.");
+  say2(`Files changed:
+${g.must("diff", "--cached", "--stat", fix2.base)}`);
+  const repo = readRepo(root), old = new Set(fix2.locked), added = repo.locked.filter((p) => !p.sample && !old.has(key(p)));
+  if (repo.problems.length) stop(`Could not read: ${repo.problems.join(", ")}`);
+  let clean = true;
+  if (added.length) {
+    const own2 = privateScopes([fix2.project]), hidden2 = (p) => isPrivate(p.name, [...loadConfig().private, ...own2.patterns]) || p.ecosystem === "npm" && own2.everything, ask2 = added.filter((p) => !hidden2(p));
+    if (ask2.length < added.length) {
+      clean = false;
+      notes.push(`${added.length - ask2.length} new package versions are private, so they were not looked up.`);
+    }
+    const a = ask2.length ? await advisories(ask2, pickFix, f) : null;
+    if (a && !a.ok) return stop(`Nothing was installed: osv.dev could not be asked about the new versions (${a.error}). Try again later.`);
+    if (a?.ok) {
+      if (a.value.incomplete) stop(`Nothing was installed: ${a.value.incomplete}. Try again later.`);
+      for (const [k, list4] of a.value.found) {
+        if (list4.some((x) => x.severity === "MALICIOUS")) stop(`Nothing was installed: ${quote(k, 120)} is reported as malicious.`);
+        clean = false;
+        notes.push(`${quote(k, 120)} has known vulnerabilities of its own: ${list4.map((x) => x.id).join(", ")}.`);
+      }
+    }
+    const scripts = installScripts(root, repo.files).filter((x) => !fix2.scripts.includes(x) && added.some((p) => key(p) === `npm:${x}`));
+    if (scripts.length) notes.push(`These new versions run a script when installed: ${scripts.map((x) => quote(x, 80)).join(", ")}.`);
+  }
+  if (r.name && real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`)) stop(`${r.name} ${r.from} is still there.`);
+  say2("The project's checks after the fix:");
+  const after = runChecks(fix2, "after", go, say2), bad = worse(fix2.before, after);
+  tidy(fix2, go);
+  for (const n of notes) say2(n);
+  fix2.tested = { tree, after, notes, clean };
+  save(fix2);
+  if (bad.length) {
+    say2(`Worked before the fix and doesn't now: ${bad.join(", ")}. Correct the fix and test again, or stop. No pull request can be opened like this.`);
+    return 1;
+  }
+  say2(`Nothing that worked before is broken.${clean ? "" : " Because of the notes above, the pull request will be a draft. Tell the user about them first."} Next: fix pr ${fix2.name}`);
+  return 0;
+}
+function prBody(fix2, note, files, added, removed) {
+  const f = fix2.finding, t = fix2.tested, repo = basename4(fix2.project), out = ["## What this fixes", "", `${quote(f.item, 140)}: ${quote(f.change, 400)}`];
+  if (f.source_url) out.push("", `Source: ${f.source_url}`);
+  const where = (f.matches ?? []).filter((m) => m.repo === repo).slice(0, 10);
+  if (where.length) out.push("", `Found in: ${where.map((m) => `${quote(m.file, 160)}:${m.line}`).join(", ")}`);
+  if (note) out.push("", note.trim());
+  if (added.length || removed.length) {
+    const some = (xs) => xs.slice(0, 30).map((x) => quote(x.replace(/^\w+:/, ""), 100)).join(", ") + (xs.length > 30 ? `, and ${xs.length - 30} more` : "");
+    out.push("", "## Package versions", "", ...removed.length ? [`- Gone: ${some(removed)}`] : [], ...added.length ? [`- New: ${some(added)}`] : []);
+  }
+  out.push("", "## Checks", "");
+  const labels = [...fix2.installs, ...fix2.checks].map((c) => c.label);
+  if (labels.length) out.push("| Check | Before | After |", "| --- | --- | --- |", ...labels.map((l) => `| ${quote(l, 80)} | ${fix2.before[l] ?? "not run"} | ${t.after[l] ?? "not run"} |`));
+  if (!fix2.checks.length) out.push(`${labels.length ? "\n" : ""}No tests, lint or build were found, so nothing shows whether this breaks something.`);
+  else if (!tested(fix2)) out.push("", "No test of this project passed on this change, so check by hand that it works.");
+  for (const s of fix2.skipped) out.push("", `Not run: ${quote(s, 200)}`);
+  const tests = files.filter((x) => /(^|\/)(tests?|specs?|__tests__|e2e)\/|[._-](test|spec)\.|(^|\/)test_[^/]*$/i.test(x));
+  if (tests.length) out.push("", `This also changes tests: ${tests.slice(0, 10).map((x) => quote(x, 120)).join(", ")}`);
+  for (const n of t.notes) out.push("", quote(n, 400));
+  out.push("", "---", "Prepared with [MAXME Watch](https://github.com/maxme-dev/maxme-watch). Read it before you merge.");
+  return out.join("\n") + "\n";
+}
+var tested = (fix2) => fix2.checks.some((c) => /(^|: )test$|^pytest$/.test(c.label) && fix2.tested?.after[c.label] === "passed");
+function pullRequest(fix2, title, note, go, say2) {
+  if (fix2.pr) stop(`It has a pull request already: ${fix2.pr}`);
+  const g = own(fix2, go), r = route(fix2.finding), t = fix2.tested ?? stop(`Test it first: fix test ${fix2.name}`);
+  const head2 = title ?? (fix2.auto ? `Update ${r.name} from ${r.from} to ${fix2.now ?? r.to}` : stop('Give it a title: --title "..."'));
+  if (worse(fix2.before, t.after).length) stop(`Worked before the fix and doesn't now: ${worse(fix2.before, t.after).join(", ")}. Nothing was pushed.`);
+  if (g.must("symbolic-ref", "--short", "HEAD") !== fix2.branch) stop(`The folder is no longer on ${fix2.branch}.`);
+  if (g.maybe("diff", "--quiet") === null || g.must("ls-files", "--others", "--exclude-standard") || g.must("write-tree") !== t.tree) stop(`Something changed after the test. Run it again: fix test ${fix2.name}`);
+  const diff = g.must("diff", "--cached", "--no-ext-diff", "--no-textconv", fix2.base), lines = [...diff.split("\n").filter((l) => l.startsWith("+")), head2, note ?? ""];
+  if (lines.some((l) => secretsIn(l).some((s) => s.sure))) stop("The change or its text holds what looks like a real key. Nothing was committed or pushed.");
+  const seen = fix2.github ? go("gh", ["repo", "view", fix2.github, "--json", "visibility", "--jq", ".visibility"], fix2.dir) : void 0;
+  const hidden2 = seen?.code === 0 && /^(?:PRIVATE|INTERNAL)$/.test(seen.out.trim()), as = [];
+  const shown2 = (email) => /@users\.noreply\.github\.com$/.test(email) || (g.maybe("log", "--format=%ae%n%ce", fix2.base) ?? "").split("\n").includes(email);
+  if (seen?.code === 0 && !hidden2 && !shown2(g.maybe("config", "user.email") ?? "")) {
+    const me = go("gh", ["api", "user", "--jq", '"\\(.id)+\\(.login)@users.noreply.github.com"'], fix2.dir).out.trim();
+    if (!/^\d+\+[\w-]+(?:\[bot\])?@users\.noreply\.github\.com$/.test(me)) stop("This project is public and your git address isn't in it yet. Watch could not get your GitHub no-reply address, so it committed nothing. Set one for this project: git config user.email <address>");
+    as.push("-c", `user.email=${me}`);
+    say2("The project is public, so the commit uses your GitHub no-reply address.");
+  }
+  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) g.must(...as, "commit", "-q", "-m", head2, "-m", "Prepared with MAXME Watch.");
+  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) stop(`A commit hook changed the files. Test again: fix test ${fix2.name}`);
+  const kept = `The fix is committed on ${fix2.branch}, on this computer only.`;
+  if (!fix2.github) return say2(`${kept} This project has no origin on github.com, so Watch can't open a pull request.`);
+  if (seen.code !== 0) stop(`${kept} ${seen.missing ? "GitHub's command-line tool, gh, is not installed." : `GitHub could not be asked about the project:
+${lastLines(seen)}`}`);
+  if (!hidden2 && g.must("log", "--format=%ae%n%ce", `${fix2.base}..HEAD`).split("\n").some((e) => !shown2(e))) stop(`${kept} It was not pushed: a commit on it shows an email address that this public project doesn't have yet.`);
+  if (sensitive(fix2.finding) && !hidden2) return say2(`${kept} It was not pushed: the project is public, and a pull request would show everyone the problem before it is fixed. Merge it yourself, or use a private security advisory on GitHub.`);
+  const repo = readRepo(join9(fix2.dir, fix2.prefix)), now = real(repo.locked), files = g.must("diff", "--name-only", fix2.base, "HEAD").split("\n");
+  const body = prBody(fix2, note, files, now.filter((x) => !fix2.locked.includes(x)), fix2.locked.filter((x) => !now.includes(x)));
+  const draft = !fix2.auto || !t.clean || !tested(fix2) || Object.values(t.after).some((x) => x !== "passed");
+  g.must("push", "origin", `refs/heads/${fix2.branch}:refs/heads/${fix2.branch}`);
+  const made = go("gh", ["pr", "create", "--repo", fix2.github, "--base", fix2.baseBranch, "--head", fix2.branch, "--title", head2, "--body-file", "-", ...draft ? ["--draft"] : []], fix2.dir, body);
+  const link = made.out.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0];
+  if (made.code !== 0 || !link) return stop(`The branch ${fix2.branch} was pushed, but the pull request could not be opened:
+${lastLines(made)}`);
+  fix2.pr = link;
+  save(fix2);
+  say2(`${draft ? "Draft pull request" : "Pull request"}: ${link}
+Merging is up to the user. Afterwards: fix drop ${fix2.name}`);
+}
+function drop(fix2, go, say2) {
+  const g = gitIn(go, fix2.project);
+  if (existsSync5(fix2.dir)) {
+    const inner = own(fix2, go);
+    if (inner.must("status", "--porcelain")) stop(`It has changes that aren't committed. To throw them away, in your own terminal: git -C ${tilde(fix2.project)} worktree remove --force ${tilde(fix2.dir)}`);
+    g.must("worktree", "remove", fix2.dir);
+  } else g.maybe("worktree", "prune");
+  const empty = g.maybe("rev-parse", `refs/heads/${fix2.branch}`) === fix2.base;
+  if (empty) g.maybe("branch", "-D", fix2.branch);
+  rmSync2(`${fix2.dir}-logs`, { recursive: true, force: true });
+  writeJson(store(), load().filter((x) => x.name !== fix2.name));
+  say2(`Removed Watch's copy.${empty ? "" : ` The branch ${fix2.branch} is still in the project.`}`);
+}
+async function fix(args, tools = {}) {
+  const go = tools.run ?? run, say2 = tools.say ?? ((s) => console.log(s)), extra = [], rest = [];
+  let only, title, note;
+  try {
+    for (let i = 0; i < args.length; i++) {
+      if (!args[i].startsWith("--")) {
+        rest.push(args[i]);
+        continue;
+      }
+      const v = args[++i] ?? stop(`${args[i - 1]} needs a value.`);
+      if (args[i - 1] === "--in") only = v;
+      else if (args[i - 1] === "--run") extra.push(v);
+      else if (args[i - 1] === "--title") title = v;
+      else if (args[i - 1] === "--note") note = v;
+      else stop(`Unknown option: ${args[i - 1]}`);
+    }
+    const [what, id] = rest;
+    if ((what === "plan" || what === "start") && !id) stop(`Which finding? fix ${what} <number>`);
+    switch (what) {
+      case "plan":
+        await plan(id, only, tools.fetch ?? fetch, say2);
+        return 0;
+      case "start":
+        await start(id, only, extra, go, tools.fetch ?? fetch, say2);
+        return 0;
+      case "test":
+        return await check(current(id), go, tools.fetch ?? fetch, say2);
+      case "pr":
+        pullRequest(current(id), title, note, go, say2);
+        return 0;
+      case "drop":
+        drop(current(id), go, say2);
+        return 0;
+      case "list": {
+        const open3 = load();
+        say2(open3.length ? open3.map((x) => `${x.name}: ${x.pr ?? (x.tested ? "tested" : "started")}, in ${tilde(x.dir)}`).join("\n") : "No fix has been started.");
+        return 0;
+      }
+      default:
+        return stop("Use: fix plan <number>, fix start <number>, fix test, fix pr, fix drop or fix list");
+    }
+  } catch (e) {
+    if (!(e instanceof Stop)) throw e;
+    console.error(e.message);
+    return 1;
+  }
+}
+
+// src/page.ts
+var pagePath = () => join10(stateDir(), "report.html");
+var esc = (x, max = 400) => quote(x, max).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+function who(f) {
+  if (f.outcome === "changed" || f.id.startsWith("update:plugin:") || f.id.startsWith("startup-start:")) return "approve";
+  if (["wait", "ignore", "unknown"].includes(f.outcome) || /^(?:samples|scripts-start|keys-open|modellist):|^waiting:exceptions$|^vendor:.*:rest:/.test(f.id)) return "none";
+  if (/^(?:secret|keys|keys-test|files|scripts|left):/.test(f.id)) return "you";
+  const r = route(f);
+  return r.kind === "package" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
+}
+var WHO = {
+  watch: (n) => `Watch can prepare it: /maxme-watch:fix ${n}`,
+  agree: (n) => `Watch prepares a draft after you agree the plan: /maxme-watch:fix ${n}`,
+  you: () => "You",
+  approve: (n) => `You decide: /maxme-watch:approve ${n}`,
+  none: () => "Nothing to do now"
+};
+function short(f) {
+  const w = who(f);
+  if (f.advisory && f.action !== "remove") return !f.available ? "No single version fixes everything reported" : w === "watch" ? `Update to ${f.available}. Watch can prepare it` : `Update to ${f.available}, a major update to plan first`;
+  if (f.action === "remove" && f.advisory) return "Remove it now";
+  return { watch: "Watch can prepare the fix", agree: "Watch can prepare a draft, after you agree the plan", you: "Needs you", approve: "Waits for your approval", none: f.outcome === "unknown" ? "Not checked" : "Nothing to do now" }[w];
+}
+var projectsOf = (f) => {
+  const at2 = f.id.match(/^(?:secret|login|route|workflow):([^:]+):/)?.[1];
+  return at2 ? [at2.slice(at2.lastIndexOf("/") + 1)] : f.id.startsWith("major:") || f.id.startsWith("samples:") ? [f.id.slice(f.id.indexOf(":") + 1)] : f.check === "package" || f.check === "code" ? f.scopes ?? [] : [...new Set((f.matches ?? []).map((m) => m.repo))];
+};
+function summary(s, path) {
+  const rated = s.findings.map((f, i) => ({ f, n: i + 1 })).filter((x) => x.f.rating && x.f.outcome !== "ignore");
+  if (!rated.length) return [];
+  const count = BANDS.map((b) => `${b.title}: ${rated.filter((x) => bandOf(x.f.rating.score) === b).length}`);
+  const top = [...rated].sort((a, b) => b.f.rating.score - a.f.rating.score || a.n - b.n).slice(0, 5);
+  return [`Scores: ${count.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating.score}: ${quote(f.item, 100)} (finding ${n})`), ...path ? ["", `The whole report as a page: ${path}`] : [], ""];
+}
+var CSS = `:root{color-scheme:light dark;--bg:#fff;--fg:#1c1c1e;--dim:#62626a;--line:#dedee3;--card:#f7f7f9;--now:#b42318;--week:#a14a00;--later:#475467;--low:#62626a}
+@media(prefers-color-scheme:dark){:root{--bg:#141416;--fg:#ececef;--dim:#a5a5ae;--line:#34343a;--card:#1d1d21;--now:#ff8a7a;--week:#f5ab62;--later:#b6c0d0;--low:#a5a5ae}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:900px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:1.75rem;margin:0}h2{font-size:1.25rem;margin:40px 0 8px}p{margin:8px 0}.dim{color:var(--dim)}a{color:inherit}code{font-size:.9em;overflow-wrap:anywhere}
+.counts{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0;padding:0;list-style:none}.counts li{flex:1 1 150px;border:1px solid var(--line);border-radius:8px;padding:12px 14px}.counts b{display:block;font-size:1.6rem;line-height:1.2}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:8px 10px 8px 0;border-bottom:1px solid var(--line)}th{font-weight:600;color:var(--dim);font-size:.9rem}td:first-child{white-space:nowrap}.wide{overflow-x:auto}
+details{border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:10px 0;overflow-wrap:anywhere}details>div{padding:0 0 14px 20px}dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere;min-width:0}
+.fix{display:block;color:var(--dim);font-size:.9rem;padding-left:20px}summary:hover{background:var(--card)}.s{display:inline-block;min-width:2.2em;font-weight:700;font-variant-numeric:tabular-nums}.now{color:var(--now)}.week{color:var(--week)}.later{color:var(--later)}.low{color:var(--low)}
+@media(max-width:560px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}}`;
+var mark = (f) => f.rating ? `<span class="s ${bandOf(f.rating.score).band}">${f.rating.score}</span> ` : "";
+var safeLink = (u) => u && /^https:\/\/[^\s"'<>\\]+$/.test(u) ? u : void 0;
+function item(f, n) {
+  const rows = [];
+  if (f.rating) rows.push(["Score", `${f.rating.score} of 100, ${bandOf(f.rating.score).title.toLowerCase()}: ${f.rating.why.map((w) => esc(w)).join("; ")}`]);
+  rows.push(["Found", esc(f.change, 600)]);
+  if (f.installed && f.available) rows.push(["Version", `${esc(f.installed, 60)} \u2192 ${esc(f.available, 60)}`]);
+  const places2 = projectsOf(f);
+  if (places2.length) rows.push([places2.length > 1 ? "Projects" : "Project", places2.map((p) => esc(p, 80)).join(", ")]);
+  if (f.matches?.length) rows.push(["Where", `${f.matches.slice(0, 10).map((m) => `<code>${esc(`${m.repo}/${m.file}:${m.line}`, 220)}</code>`).join("<br>")}${f.matches.length > 10 ? `<br>and ${f.matches.length - 10} more` : ""}`]);
+  if (f.new_powers?.length) rows.push([f.check === "site" ? "Loads from" : "New powers", f.new_powers.slice(0, 20).map((p) => esc(`${f.check === "site" ? "" : `${p.type}: `}${p.detail}`, 160)).join("<br>")]);
+  if (f.new_behaviour?.length) rows.push(["Scripts", f.new_behaviour.slice(0, 20).map((d) => esc(`${d.strong ? "look first: " : ""}${d.kind}: ${d.detail} (${d.file}${d.line ? `:${d.line}` : ""})`, 220)).join("<br>")]);
+  const more = [...f.packages ?? [], ...f.entries ?? []];
+  if (more.length) rows.push(["Details", `${more.slice(0, 40).map((x) => esc(x, 200)).join("<br>")}${more.length > 40 ? `<br>and ${more.length - 40} more` : ""}`]);
+  if (f.next) rows.push([f.outcome === "unknown" ? "Next" : "Fix", esc(f.next, 600)]);
+  if (f.outcome !== "unknown") rows.push(["Who", esc(WHO[who(f)](n))]);
+  if (f.confidence) rows.push(["How sure", f.confidence === "low" ? "Less certain. Check it before acting" : f.advisory ? "The version matches. Whether your project uses the affected part isn't checked" : "The pattern matches"]);
+  const link = safeLink(f.source_url);
+  if (link) rows.push(["Source", `<a href="${link.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(link, 200)}</a>`]);
+  return `<details><summary>${mark(f)}${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${f.advisory ? `${esc(f.advisory.severity.slice(0, 1) + f.advisory.severity.slice(1).toLowerCase(), 20)}. ` : ""}${esc(short(f), 200)}</span></summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
+}
+function page(s) {
+  const every = s.findings.map((f, i) => ({ f, n: i + 1 })).filter((x) => x.f.outcome !== "ignore"), by = (a, b) => (b.f.rating?.score ?? -1) - (a.f.rating?.score ?? -1) || a.n - b.n;
+  const rated = every.filter((x) => x.f.rating).sort(by), approve2 = every.filter((x) => !x.f.rating && who(x.f) === "approve"), unknown3 = every.filter((x) => x.f.outcome === "unknown"), rest = every.filter((x) => !x.f.rating && !approve2.includes(x) && !unknown3.includes(x));
+  const groups = /* @__PURE__ */ new Map();
+  for (const x of rated) for (const p of projectsOf(x.f).length ? projectsOf(x.f) : [""]) groups.set(p, [...groups.get(p) ?? [], x]);
+  const own2 = groups.get("") ?? [];
+  groups.delete("");
+  const list4 = (xs) => xs.map(({ f, n }) => item(f, n)).join("\n"), section = (title, xs, text5 = "") => xs.length ? `<h2>${title} (${xs.length})</h2>${text5 ? `<p class="dim">${text5}</p>` : ""}${list4(xs)}` : "";
+  const folded = (xs) => {
+    const first = xs.filter((x) => (x.f.rating?.score ?? 0) >= 60), later = xs.slice(first.length);
+    return first.length && later.length > 3 ? `${list4(first)}<details class="more"><summary>${later.length} with a score under 60</summary><div>${list4(later)}</div></details>` : list4(xs);
+  };
+  const projects2 = [...groups].sort((a, b) => by(a[1][0], b[1][0]) || a[0].localeCompare(b[0])).map(([name, xs]) => {
+    const small = xs.filter((x) => who(x.f) === "watch").length;
+    return `<h2>${esc(name, 100)} (${xs.length})</h2>${small > 1 ? `<p class="dim">${small} of these are small package updates that Watch can prepare.</p>` : ""}${folded(xs)}`;
+  });
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MAXME Watch report, ${esc(s.at.slice(0, 10))}</title><style>${CSS}</style></head>
+<body><main><h1>MAXME Watch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
+${s.firstRun ? "<p>This is the first check. What you have now was recorded as the starting point. Watch has not judged whether it is safe.</p>" : ""}
+<ul class="counts">${BANDS.map((b, i) => `<li><b class="${b.band}">${rated.filter((x) => bandOf(x.f.rating.score) === b).length}</b>${b.title}<br><span class="dim">${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}</span></li>`).join("")}</ul>
+<p>A score says how soon to look. Watch compares versions and looks for patterns, so a high score doesn't prove that something can be attacked, and a low one doesn't mean safe.${unknown3.length ? ` ${unknown3.length} thing${unknown3.length > 1 ? "s" : ""} could not be checked, and ${unknown3.length > 1 ? "have" : "has"} no score.` : ""}</p>
+${rated.length ? `<h2>First to look at</h2><div class="wide"><table><thead><tr><th>Score</th><th>Finding</th><th>Project</th><th>Why</th><th>Fix</th></tr></thead><tbody>${rated.slice(0, 5).map(({ f, n }) => `<tr><td>${mark(f)}</td><td>${esc(f.item, 100)} <span class="dim">(${n})</span></td><td>${projectsOf(f).slice(0, 4).map((p) => esc(p, 60)).join(", ")}</td><td>${f.rating.why.map((w) => esc(w)).join("; ")}</td><td>${esc(short(f), 200)}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nothing with a score was found.</p>"}
+${projects2.join("\n")}
+${section("This computer, websites and accounts", own2)}
+${section("Waiting for your approval", approve2, "New or changed parts of your Claude setup get no score. Watch can't tell whether they are harmful.")}
+${section("Other", rest)}
+${section("Could not check", unknown3, "None of these counts as fine.")}
+<h2>Notes</h2><ul>${s.notes.map((n) => `<li>${esc(n, 600)}</li>`).join("")}${s.ignored ? `<li>${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.</li>` : ""}</ul>
+</main></body></html>
+`;
+}
+function savePage(s) {
+  const to = pagePath(), tmp = `${to}.${process.pid}.tmp`;
+  if (!existsSync6(stateDir())) mkdirSync4(stateDir(), { recursive: true, mode: 448 });
+  writeFileSync3(tmp, page(s), { mode: 384 });
+  chmodSync(tmp, 384);
+  renameSync2(tmp, to);
+  return to;
+}
+
+// src/report.ts
+var TITLES = {
+  security: "Security",
+  changed: "Changed since you last accepted it",
+  deadline: "Has a deadline",
+  affects: "May affect your code",
+  broken: "Broken or abandoned",
+  update: "Updates",
+  notice: "Worth knowing",
+  wait: "Too new, waiting",
+  unknown: "Could not check",
+  ignore: "Ignored"
+};
+var POWER = { hook: "runs by itself", permission: "pre-approved tool", mcp: "MCP server", network: "contacts", script: "script" };
+var DOES = { download: "downloads and runs", hidden: "hides what it runs:", secret: "names or reads", startup: "names", unread: "has", run: "starts", eval: "runs", write: "", connect: "connects" };
+var says = (d) => `${`${DOES[d.kind]} ${quote(d.detail, 100)}`.trim()} (${quote(d.file, 100)}${d.line ? `:${d.line}` : ""})`;
+function brief(f, n) {
+  const ps = f.new_powers ?? [], more = ps.length - 2;
+  const risky = f.new_behaviour?.filter((d) => d.strong) ?? [];
+  return `${n}. ${quote(f.item, 100)}${f.installed && f.available ? ` ${quote(f.installed, 30)} \u2192 ${quote(f.available, 30)}` : ""}${ps.length ? `: ${ps.slice(0, 2).map((p) => `${f.check === "site" ? "loads" : POWER[p.type]} \u201C${quote(p.detail, 80)}\u201D`).join("; ")}${more > 0 ? `; and ${more} more` : ""}` : ""}${risky.length ? `${ps.length ? "; " : ": "}${risky.slice(0, 2).map(says).join("; ")}${risky.length > 2 ? `; and ${risky.length - 2} more to look at` : ""}` : ""}`;
+}
+function describe(f, n, long = false) {
+  const lines = [`${n}. **${quote(f.item, 140)}**: ${quote(f.change, 400)}`], add = (s) => lines.push(`   - ${s}`), cap = long ? 40 : 6;
+  if (f.rating) add(`Score: ${f.rating.score} of 100, ${bandOf(f.rating.score).title.toLowerCase()} (${f.rating.why.map((w) => quote(w, 100)).join("; ")})`);
+  if (f.installed && f.available) add(`${quote(f.installed, 60)} \u2192 ${quote(f.available, 60)}${f.released_at ? `, released ${f.released_at}` : ""}`);
+  else if (f.released_at) add(`Dated ${f.released_at}`);
+  if (f.new_powers?.length) {
+    const ps = [...f.new_powers].sort((a, b) => ["hook", "mcp", "permission", "network", "script"].indexOf(a.type) - ["hook", "mcp", "permission", "network", "script"].indexOf(b.type));
+    add(`${f.check === "site" ? "Loads code from" : "New powers"} (${ps.length}): ${ps.slice(0, cap).map((p) => `${f.check === "site" ? "" : `${POWER[p.type]} `}\u201C${quote(p.detail, long ? 200 : 90)}\u201D`).join("; ")}${ps.length > cap ? `; and ${ps.length - cap} more` : ""}`);
+  } else if (f.plugin) add("No new hooks, permissions, MCP servers, scripts or addresses found");
+  if (f.new_behaviour?.length) {
+    const strong = f.new_behaviour.filter((d) => d.strong), rest = f.new_behaviour.filter((d) => !d.strong), lead = f.behaviour_whole ? "in the changed files" : "new in the scripts";
+    if (strong.length) add(`Look at this first, ${lead} (${strong.length}): ${strong.slice(0, cap).map(says).join("; ")}${strong.length > cap ? `; and ${strong.length - cap} more` : ""}`);
+    if (rest.length) add(`${strong.length ? "Also" : `What is`} ${lead} (${rest.length}): ${rest.slice(0, cap).map(says).join("; ")}${rest.length > cap ? `; and ${rest.length - cap} more` : ""}`);
+  }
+  if (f.changed_files?.length) add(`${f.id.startsWith("changed:tools:") ? "Tools" : "Files"} changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", \u2026" : ""}`);
+  if (f.packages?.length) add(`${f.packages.slice(0, long ? 200 : 8).map((x) => quote(x, 80)).join(", ")}${!long && f.packages.length > 8 ? `, and ${f.packages.length - 8} more (all of them: list --json)` : ""}`);
+  if (f.entries?.length) {
+    const n2 = long ? 60 : 4;
+    f.entries.slice(0, n2).forEach((e) => add(quote(e, 200)));
+    if (f.entries.length > n2) add(`and ${f.entries.length - n2} more (all of them: list --json)`);
+  }
+  if (f.matches?.length) {
+    const ms = [...f.matches].sort((a, b) => ["live", "config", "doc", "test"].indexOf(a.kind) - ["live", "config", "doc", "test"].indexOf(b.kind));
+    add(`Found in: ${ms.slice(0, cap).map((m) => `${quote(m.repo, 60)}/${quote(m.file, 160)}:${m.line} (${m.kind})`).join(", ")}${ms.length > cap ? `, and ${ms.length - cap} more` : ""}`);
+  }
+  if (f.scopes?.length && !f.item.includes(f.scopes[0])) add(`Where: ${f.scopes.slice(0, 8).map((x) => quote(x, 100)).join(", ")}`);
+  if (f.next) add(quote(f.next, 400));
+  if (f.confidence === "low") add("Less certain: check it before acting");
+  if (f.source_url) add(`Source: ${f.source_url}`);
+  return lines.join("\n");
+}
+function digest(s) {
+  const out = [`# MAXME Watch, ${s.at.slice(0, 10)}`, ""];
+  if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. Watch has not judged whether it is safe.", "");
+  const real2 = s.findings.filter((f) => f.outcome !== "unknown").length, unknown3 = s.findings.length - real2;
+  out.push(real2 ? `${real2} finding${real2 > 1 ? "s" : ""}${unknown3 ? `, and ${unknown3} thing${unknown3 > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown3 ? `Nothing found, but ${unknown3} thing${unknown3 > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
+  out.push(...summary(s, existsSync7(pagePath()) ? pagePath() : void 0));
+  let last;
+  s.findings.forEach((f, i) => {
+    if (f.outcome !== last) {
+      out.push(`## ${TITLES[f.outcome]}`, "");
+      last = f.outcome;
+    }
+    out.push(describe(f, i + 1), "");
+  });
+  out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));
+  if (s.ignored) out.push(`- ${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.`);
+  return out.join("\n") + "\n";
+}
+
+// src/scan.ts
+import { execFileSync as execFileSync3 } from "node:child_process";
+import { existsSync as existsSync9 } from "node:fs";
+
 // src/clis.ts
+import { execFile as execFile2 } from "node:child_process";
+import { homedir as homedir5 } from "node:os";
 var CLIS = {
   claude: "npm:@anthropic-ai/claude-code",
   codex: "npm:@openai/codex",
@@ -2044,10 +3394,10 @@ var CLIS = {
   uv: "pypi:uv"
 };
 var TOOL_SOURCE = /^(npm:(@[\w.~-]+\/)?[\w.~-]+|pypi:[\w.-]+|github:[\w.-]+\/[\w.-]+)$/;
-var run = (cmd) => new Promise((done) => execFile2(
+var run2 = (cmd) => new Promise((done) => execFile2(
   cmd,
   ["--version"],
-  { cwd: homedir4(), timeout: 15e3, encoding: "utf8", windowsHide: true, env: { ...process.env, DO_NOT_TRACK: "1", NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", CI: "1" } },
+  { cwd: homedir5(), timeout: 15e3, encoding: "utf8", windowsHide: true, env: { ...process.env, DO_NOT_TRACK: "1", NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", CI: "1" } },
   (e, out, err) => done({ found: e?.code !== "ENOENT", out: `${out}
 ${err}` })
 ));
@@ -2061,7 +3411,7 @@ async function githubInfo(repo, f = fetch) {
   });
   return versions.length ? { ok: true, value: { versions, url: `https://github.com/${repo}/releases` } } : { ok: false, error: "its release list could not be read" };
 }
-async function checkClis(cfg, f = fetch, exec = run) {
+async function checkClis(cfg, f = fetch, exec = run2) {
   const findings = [], checked = [];
   const base = (name) => ({ check: "tooling", item: `command-line tool ${name}`, checked_at: today() });
   await mapLimit(Object.entries({ ...CLIS, ...cfg.tools }), 6, async ([name, source]) => {
@@ -2099,20 +3449,20 @@ async function checkClis(cfg, f = fetch, exec = run) {
   if (node.found && major) {
     checked.push("node");
     const r = await getJson("https://raw.githubusercontent.com/nodejs/Release/main/schedule.json", {}, f), end = r.ok ? r.value[`v${major}`]?.end : void 0;
-    const item = { ...base("node"), installed: node.out.match(/v(\d+\.\d+\.\d+)/)?.[1], source_url: "https://github.com/nodejs/Release" };
-    if (!r.ok || !end) findings.push({ ...item, id: "unknown:cli:node", change: `Not checked: ${r.ok ? "its support dates are not listed" : r.error}`, outcome: "unknown", action: "review" });
-    else if (daysSince(end) > -90) findings.push({ ...item, id: "eol:cli:node", change: `Node ${major} ${daysSince(end) > 0 ? "stopped" : "stops"} getting security fixes on ${end}`, outcome: "deadline", action: "update", deadline: end, next: "Move to a supported version, and check your projects run on it." });
+    const item2 = { ...base("node"), installed: node.out.match(/v(\d+\.\d+\.\d+)/)?.[1], source_url: "https://github.com/nodejs/Release" };
+    if (!r.ok || !end) findings.push({ ...item2, id: "unknown:cli:node", change: `Not checked: ${r.ok ? "its support dates are not listed" : r.error}`, outcome: "unknown", action: "review" });
+    else if (daysSince(end) > -90) findings.push({ ...item2, id: "eol:cli:node", change: `Node ${major} ${daysSince(end) > 0 ? "stopped" : "stops"} getting security fixes on ${end}`, outcome: "deadline", action: "update", deadline: end, next: "Move to a supported version, and check your projects run on it." });
   }
   return { findings, checked: checked.sort() };
 }
 
 // src/cloud.ts
 import { execFile as execFile3 } from "node:child_process";
-import { homedir as homedir5 } from "node:os";
+import { homedir as homedir6 } from "node:os";
 var ask = (cmd, args) => new Promise((done) => execFile3(
   cmd,
   args,
-  { cwd: homedir5(), timeout: 9e4, maxBuffer: 32 << 20, encoding: "utf8", windowsHide: true, env: { ...process.env, DO_NOT_TRACK: "1", SUPABASE_TELEMETRY_DISABLED: "1", VERCEL_TELEMETRY_DISABLED: "1", NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", CI: "1" } },
+  { cwd: homedir6(), timeout: 9e4, maxBuffer: 32 << 20, encoding: "utf8", windowsHide: true, env: { ...process.env, DO_NOT_TRACK: "1", SUPABASE_TELEMETRY_DISABLED: "1", VERCEL_TELEMETRY_DISABLED: "1", NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", CI: "1" } },
   (e, out, err) => done({ found: e?.code !== "ENOENT", out, err })
 ));
 var CLOUDS = ["supabase", "vercel"];
@@ -2215,245 +3565,8 @@ async function checkClouds(clouds, exec = ask) {
 import { createHmac, randomBytes } from "node:crypto";
 import { lstatSync as lstatSync5, readdirSync as readdirSync5 } from "node:fs";
 import { open as open2, readFile } from "node:fs/promises";
-import { homedir as homedir6 } from "node:os";
-import { basename as basename4, join as join8 } from "node:path";
-
-// src/code.ts
-import { extname as extname4 } from "node:path";
-
-// src/keykinds.ts
-var KINDS = [
-  { name: "AWS access key", find: /\bAKIA[A-Z2-7]{16}\b/g },
-  { name: "GitHub token", find: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{60,})/g },
-  { name: "Anthropic key", find: /\bsk-ant-[\w-]{24,}/g },
-  { name: "OpenAI key", find: /\bsk-(?!ant-|or-v1-)(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[A-Z])(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
-  { name: "Stripe live key", find: /\b[sr]k_live_[A-Za-z0-9]{16,}/g },
-  { name: "Stripe test key", find: /\b[sr]k_test_[A-Za-z0-9]{16,}/g, test: true },
-  { name: "Slack token", find: /\bxox[abeprs]-[A-Za-z0-9-]{20,}/g },
-  { name: "Slack webhook address", find: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w{16,}/g },
-  { name: "npm token", find: /\bnpm_[A-Za-z0-9]{36}\b/g },
-  { name: "Resend key", find: /\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}\b/g },
-  { name: "SendGrid key", find: /\bSG\.[\w-]{16,}\.[\w-]{32,}/g },
-  { name: "Telegram bot token", find: /\b\d{8,10}:AA[\w-]{33}\b/g },
-  { name: "Supabase secret key", find: /\b(?:sb_secret_[\w-]{20,}|sbp_[a-f0-9]{40})\b/g },
-  { name: "Database password", find: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^:\s/@"'`]{1,100}:[^@\s"'`]{6,300}@[\w.-]+/g },
-  // AI services
-  { name: "Google API key", find: /\bAIza[\w-]{35}(?![\w-])/g, open: true },
-  { name: "Google Gemini key", find: /\bAQ\.Ab8RN6[\w-]{44}(?![\w-])/g },
-  { name: "OpenRouter key", find: /\bsk-or-v1-[0-9a-f]{64}\b/g },
-  { name: "Groq key", find: /\bgsk_[A-Za-z0-9]{52}\b/g },
-  { name: "xAI key", find: /\bxai-(?=[\w-]{0,60}[A-Z])(?=[\w-]{0,60}\d)[\w-]{70,}/g },
-  { name: "Perplexity key", find: /\bpplx-[A-Za-z0-9]{48}\b/g },
-  { name: "Hugging Face token", find: /\bhf_(?=[a-z]*[A-Z])(?=[A-Z]*[a-z])[A-Za-z]{34}\b/g },
-  { name: "Replicate token", find: /\br8_[A-Za-z0-9]{37}\b/g },
-  { name: "NVIDIA key", find: /\bnvapi-[\w-]{60,}/g },
-  { name: "Pinecone key", find: /\bpcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}\b/g },
-  { name: "LangSmith key", find: /\blsv2_(?:pt|sk)_[0-9a-f]{32}_[0-9a-f]{10}\b/g },
-  { name: "Tavily key", find: /\btvly-(?:[A-Za-z0-9]{6}-)?[A-Za-z0-9]{32,42}\b/g },
-  { name: "Firecrawl key", find: /\bfc-[a-f0-9]{32}\b/g },
-  // Hosting, databases and packages
-  { name: "GitLab token", find: /\bgl(?:pat|dt|rt|ptt|soat|ft|imt|agent|cbt|ffct|oas)-(?=[\w-]{0,40}\d)[\w-]{20,}/g },
-  { name: "Vercel token", find: /\bvc[pickar]_[\w-]{56}(?![\w-])/g },
-  { name: "Cloudflare token", find: /\bcf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8}\b/g },
-  { name: "DigitalOcean token", find: /\bdo[opr]_v1_[a-f0-9]{64}\b/g },
-  { name: "Neon key", find: /\bnapi_[A-Za-z0-9]{64}\b/g },
-  { name: "PlanetScale password", find: /\bpscale_(?:pw|tkn|oauth)_[\w=.-]{32,}/g },
-  { name: "Render key", find: /\brnd_(?=[A-Za-z]*\d)[A-Za-z0-9]{28}\b/g },
-  { name: "Fly.io token", find: /\bFlyV1 [\w=\-,/+]{100,}/g },
-  { name: "Heroku key", find: /\bHRKU-AA[\w-]{58}(?![\w-])/g },
-  { name: "Terraform token", find: /\b[A-Za-z0-9]{14}\.atlasv1\.[\w=-]{60,}/g },
-  { name: "Databricks token", find: /\bdapi[a-f0-9]{32}\b/g },
-  { name: "Docker token", find: /\bdckr_[po]at_[\w-]{27,}/g },
-  { name: "Doppler token", find: /\bdp\.(?:pt|st|ct|sa|scim|audit)\.[\w.-]{40,}/g },
-  { name: "PyPI token", find: /\bpypi-AgEIcHlwaS5vcmc[\w-]{50,}/g },
-  { name: "RubyGems key", find: /\brubygems_[a-f0-9]{48}\b/g },
-  { name: "Azure storage key", find: /\bAccountKey=[A-Za-z0-9+/]{86}==/g },
-  { name: "Tailscale key", find: /\btskey-[a-z]+-?[A-Za-z0-9]{4,}CNTRL-[A-Za-z0-9]{20,}/g },
-  // Work tools, shops and messages
-  { name: "Linear key", find: /\blin_(?:api|oauth)_[A-Za-z0-9]{40}\b/g },
-  { name: "Notion token", find: /\bntn_[0-9]{11}[A-Za-z0-9]{35}\b/g },
-  { name: "Figma token", find: /\bfig[dor]_(?=[\w-]{0,40}\d)[\w-]{38,}/g },
-  { name: "Airtable token", find: /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{64}\b/g },
-  { name: "Atlassian token", find: /\bATAT[\w=-]{100,}/g },
-  { name: "Postman key", find: /\bPMAK-[a-f0-9]{24}-[a-f0-9]{34}\b/gi },
-  { name: "Shopify token", find: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b/g },
-  { name: "Square token", find: /\bsq0(?:atp|csp)-[\w-]{22,60}(?![\w-])|(?<![\w/+-])EAAA(?=[\w-]{0,59}\d)[\w-]{60}(?![\w/+=-])/g },
-  { name: "Slack app or session token", find: /\bxapp-\d-[A-Z0-9]+-\d+-[a-z0-9]{20,}|\bxox[dc]-[\w%/+-]{40,}/g },
-  { name: "Discord webhook address", find: /\bdiscord(?:app)?\.com\/api(?:\/v\d+)?\/webhooks\/\d{17,19}\/[\w-]{68}/g },
-  { name: "Teams webhook address", find: /\.webhook\.office\.com\/webhookb2\/[\w-]{36}@[\w-]{36}\/IncomingWebhook\/\w{32}/g },
-  { name: "Brevo key", find: /\bxkeysib-[a-f0-9]{64}-[A-Za-z0-9]{16}\b/g },
-  { name: "Polar token", find: /\bpolar_(?:oat|pat|at_[ou])_[\w-]{20,}/g },
-  { name: "Mapbox secret token", find: /\bsk\.eyJ1Ijoi[\w-]{15,}\.[\w-]{22}/g },
-  { name: "1Password service token", find: /\bops_eyJ[\w+/]{250,}/g },
-  // Monitoring
-  { name: "Sentry token", find: /\bsntry(?:u_[a-f0-9]{64}|s_eyJ[\w+/=]{40,})/g },
-  { name: "PostHog personal key", find: /\bphx_[\w-]{41,}/g },
-  { name: "Grafana token", find: /\bglsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}\b|\bglc_eyJ[\w+/=]{40,}/g }
-];
-
-// src/code.ts
-var JWT = /\beyJ[\w-]{10,}\.(eyJ[\w-]{10,})\.[\w-]{20,}/g;
-var PRIVATE_KEY = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:\\[rn]|["'`,+\s])*[A-Za-z0-9+/=]{40,}/;
-var NAMED = /(?:secret|token|api_?key|passw(?:or)?d|private_?key|access_?key)\w*["']?\s*(?::\s*string\s*)?[:=]\s*(["'`])([^"'`\s]{16,})\1/gi;
-var ENV = /^\s*(?:export\s+)?(\w*(?:SECRET|TOKEN|KEY|PASSW(?:OR)?D)\w*)\s*=\s*["']?([^"'\s#]{16,})/;
-var YAML = /^\s*(?:-\s+)?["']?([\w.-]*(?:secret|token|api[_-]?key|passw(?:or)?d|private[_-]?key|access[_-]?key)\w*)["']?\s*:\s*([^"'\s#{}[\]$&*!|>][^"'\s#{}[\]$]{15,})\s*(?:#.*)?$/i;
-var FALLBACK = /\b(\w{0,60}(?:secret|token|api_?key|passw(?:or)?d|private_?key|access_?key)\w*)["'\])]*\s*(?:\|\||\?\?|,)\s*(["'`])([^"'`\s]{16,})\2/gi;
-var IN_URL = /\bhttps?:\/\/[^:\s/@"'`]{1,100}:([^@\s"'`/]{8,300})@[\w.-]+/g;
-var PUBLIC_NAME = /^(?:NEXT_PUBLIC|VITE|PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC)_|PUBLISHABLE|PUBLIC_KEY|SITE_KEY/i;
-var PLACEHOLDER = /example|placeholder|changeme|change[-_]me|replace|redacted|dummy|sample|your[-_]|my[-_]|xxx|\*\*\*|\.\.\.|<|\$\{|\{\{|%\(|123456|abcdef|user:pass|:password@|:postgres@|localhost|127\.0\.0\.1/i;
-function entropy(s) {
-  const n = /* @__PURE__ */ new Map();
-  for (const c of s) n.set(c, (n.get(c) ?? 0) + 1);
-  return -[...n.values()].reduce((sum, x) => sum + x / s.length * Math.log2(x / s.length), 0);
-}
-var fake = (s) => PLACEHOLDER.test(s) || new Set(s).size < 8;
-var random = (s) => /[a-z]/i.test(s) && /\d/.test(s) && entropy(s) >= 3.5 && !/^(?:https?:|\/|\.|#|@)|\.(?:[jt]sx?|json|css|html)$/.test(s) && !/^[a-z]+(?:[-_./:][a-z0-9]{1,12})+$/.test(s);
-function serviceRole(payload) {
-  try {
-    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).role === "service_role";
-  } catch {
-    return false;
-  }
-}
-function known(text5) {
-  const out = /* @__PURE__ */ new Map(), add = (name, test = false, open3 = false) => out.set(name, { name, sure: true, test, open: open3 });
-  for (const s of KINDS) for (const m of text5.matchAll(s.find)) if (!fake(m[0])) {
-    add(s.name, s.test, s.open);
-    break;
-  }
-  for (const m of text5.matchAll(JWT)) if (serviceRole(m[1])) {
-    add("Supabase service role key");
-    break;
-  }
-  return out;
-}
-function keysAt(text5) {
-  const out = KINDS.flatMap((s) => [...text5.matchAll(s.find)].filter((m) => !fake(m[0])).map((m) => ({ name: s.name, test: s.test ?? false, open: s.open ?? false, at: m.index, value: m[0] })));
-  for (const m of text5.matchAll(JWT)) if (serviceRole(m[1])) out.push({ name: "Supabase service role key", test: false, open: false, at: m.index, value: m[0] });
-  const p = privateKey(text5);
-  if (p) out.push({ name: "Private key", test: false, open: false, at: p.index, value: p[0].slice(0, 120) });
-  return out;
-}
-function secretsIn(line2, file2 = "") {
-  const out = known(line2);
-  if (!out.size) {
-    const maybe = (name = "Possible key or password") => out.set(name, { name, sure: false, test: false, open: false });
-    for (const m of line2.matchAll(NAMED)) if (!fake(m[2]) && random(m[2])) maybe();
-    for (const m of line2.matchAll(FALLBACK)) if (!PUBLIC_NAME.test(m[1]) && !fake(m[3]) && random(m[3])) maybe();
-    for (const m of line2.matchAll(IN_URL)) if (!fake(m[0])) maybe("Possible password in a web address");
-    const e = file2 === "env" ? line2.match(ENV) : file2 === "yaml" ? line2.match(YAML) : null;
-    if (e && !PUBLIC_NAME.test(e[1]) && !fake(e[2]) && random(e[2])) maybe();
-  }
-  return [...out.values()];
-}
-var privateKey = (body) => {
-  const m = body.match(PRIVATE_KEY);
-  return m && !/example|xxxx|\.\.\./i.test(m[0]) ? m : null;
-};
-var liveSecrets = (body) => [...known(body).values(), ...privateKey(body) ? [{ name: "Private key", sure: true, test: false, open: false }] : []];
-var OPEN_KEY = "This kind of key may be public, as for a map or Firebase, but only if it is limited";
-var OPEN_NEXT = "Look at the key in Google Cloud. Limit it to your own website or app, and to the services it needs. If it has no limits, or can use Gemini, make a new one and keep it on the server.";
-var DOCS = /* @__PURE__ */ new Set([".md", ".mdx", ".txt", ".html"]);
-function checkSecrets(repos) {
-  const out = [];
-  for (const repo of repos) {
-    const hits = /* @__PURE__ */ new Map();
-    const see = (name, sure, test, at2, open3 = false) => {
-      const k = `${at2.file}\0${name}`, h = hits.get(k) ?? { name, file: at2.file, sure, test, open: open3, matches: [] };
-      h.matches.push({ repo: repo.name, ...at2 });
-      hits.set(k, h);
-    };
-    const envFile = (f) => /(^|\/)\.env[^/]*$/.test(f);
-    scanLines(repo, { comments: true, extra: DOCS }, (line2, at2) => {
-      if (isSample(at2.file) || !repo.git && envFile(at2.file)) return;
-      const doc = DOCS.has(extname4(at2.file).toLowerCase());
-      for (const s of secretsIn(line2, envFile(at2.file) ? "env" : /\.ya?ml$/i.test(at2.file) ? "yaml" : "")) if (s.sure || !doc && at2.kind !== "test") see(s.name, s.sure && at2.kind !== "test", s.test || at2.kind === "test", at2, s.open);
-    });
-    for (const f of repo.files) {
-      if (isSample(f) || !/\.(?:pem|key|p8|json|[cm]?[jt]sx?|py|rb|go|ya?ml|toml|sh|env)$|(^|\/)(?:\.env[^/]*|id_[a-z0-9]+)$/i.test(f) || !repo.git && (envFile(f) || /\.(?:pem|key|p8)$/i.test(f))) continue;
-      const body = sourceText(repo, f), m = body && privateKey(body);
-      if (body && m) see("Private key", true, false, { file: f, line: body.slice(0, m.index).split("\n").length, kind: "config" });
-    }
-    for (const h of hits.values()) out.push({
-      id: `secret:${repo.path}:${h.file}:${h.name}`,
-      check: "code",
-      item: `${h.name} in ${repo.name}/${h.file}`,
-      outcome: h.test || h.open ? "notice" : "security",
-      action: "replace",
-      checked_at: today(),
-      confidence: h.sure ? "high" : "low",
-      matches: h.matches,
-      ...h.open && h.sure ? { change: OPEN_KEY, next: OPEN_NEXT } : {
-        change: h.sure ? "Written in the file, where anyone who can read the code can use it" : `This looks like a key or password written in ${h.matches[0].kind === "test" ? "a test, where most are made up" : "the file"}`,
-        next: `${h.sure ? "" : "Open the file to see if it is real. Some keys are meant to be public. If it is a secret: "}Make a new one, switch the old one off, and keep the new one outside the code. Deleting the line isn't enough, because git keeps the old version.`
-      }
-    });
-  }
-  return out;
-}
-var IDENTITY = /* @__PURE__ */ new Set(["admin", "session", "sess", "sid", "member", "user", "uid", "account", "customer", "role", "auth", "authenticated", "login", "loggedin"]);
-var HARMLESS = /theme|locale|lang|consent|csrf|xsrf|state|nonce|verifier|redirect|return|analytics|sidebar|banner|dismiss|preview|flash|seen|prefer|setting/;
-function isIdentity(name) {
-  const words2 = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-  return !HARMLESS.test(words2) && words2.split(/[^a-z0-9]+/).some((w) => IDENTITY.has(w));
-}
-var CHECKS = String.raw`(?:\w*(?:verif|validat|unseal|unsign|decrypt|hmac|timingsafe|authenticat|compare_digest)\w*|\w*session)`;
-var SERVER = /\.(?:[cm]?[jt]sx?|py|vue|svelte|astro)$/;
-var READ = /(?:\w*cookies?\w*(?:\(\))?\s*\)?\s*\??\.\s*get\(\s*|\bcookies\s*\[\s*|\bCOOKIES\s*\[\s*)(?:["'`]([\w.-]+)["'`]|([A-Za-z_$][\w$]*(?:\.[\w$]+)?))\s*[,)\]]|\breq(?:uest)?\.cookies\??\.(?!get\b|set\b|has\b|delete\b|getAll\b)([A-Za-z_$][\w$]*)/g;
-var escape2 = (s) => s.replace(/[$.*+?()[\]{}|^\\]/g, "\\$&");
-var uncomment = (body) => body.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " ")).replace(/^[ \t]*(?:\/\/|#).*$/gm, "");
-function unverifiedCookies(body, constants = /* @__PURE__ */ new Map()) {
-  if (/^\s*["']use client["']/m.test(body) || /from\s+["']js-cookie["']/.test(body)) return [];
-  const code = uncomment(body), out = [];
-  for (const m of code.matchAll(READ)) {
-    const ref = m[2]?.split(".").pop(), names = m[1] ? [m[1]] : m[3] ? [m[3]] : [...constants.get(ref) ?? [ref]];
-    const cookie = names.find(isIdentity);
-    if (!cookie) continue;
-    const start2 = Math.max(code.lastIndexOf(";", m.index), code.lastIndexOf("{", m.index), code.lastIndexOf("}", m.index), 0), before = code.slice(start2, m.index);
-    if (new RegExp(`\\b${CHECKS}\\s*\\([^)]*$`, "i").test(before)) continue;
-    const given = before.match(/(?:const|let|var)\s+(?:\{\s*value\s*:\s*)?([\w$]+)[^=]*=[^=]*$/)?.[1] ?? before.match(/^[;{}\s]*([\w$]+)\s*=[^=]*$/m)?.[1];
-    if (given) {
-      const rest = code.slice(m.index + m[0].length), end = rest.search(/^(?:export\s+)?(?:async\s+)?(?:function|def|class)\b|^export\s+(?:const|default)\b/m), scope = end < 0 ? rest : rest.slice(0, end), v = escape2(given);
-      if (new RegExp(`\\b${CHECKS}\\s*\\([^;]{0,200}?\\b${v}\\b`, "i").test(scope)) continue;
-      if (new RegExp(`(?:from\\s+["'\`]?\\w*sessions?\\b|\\bsessions?\\s*\\.\\s*(?:find|get|select)\\w*|from\\(\\s*["'\`]?\\w*sessions?)[\\s\\S]{0,300}?\\b${v}\\b`, "i").test(scope)) continue;
-    }
-    out.push({ cookie, line: code.slice(0, m.index).split("\n").length });
-  }
-  return out;
-}
-function checkLogins(repos) {
-  const out = [];
-  for (const repo of repos) {
-    const files = repo.files.filter((f) => SERVER.test(f) && !isSample(f)), bodies = /* @__PURE__ */ new Map(), constants = /* @__PURE__ */ new Map();
-    for (const f of files) {
-      const body = sourceText(repo, f);
-      if (!body) continue;
-      if (/cookie/i.test(body)) bodies.set(f, body);
-      for (const m of body.matchAll(/(?:^|\s)(?:const\s+)?([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?[:=]\s*["'`]([\w.-]{2,60})["'`]/g)) if (/cookie|session/i.test(m[1])) constants.set(m[1], (constants.get(m[1]) ?? /* @__PURE__ */ new Set()).add(m[2]));
-    }
-    const found = /* @__PURE__ */ new Map();
-    for (const [file2, body] of bodies) {
-      if (isTest(file2)) continue;
-      for (const x of unverifiedCookies(body, constants)) found.set(x.cookie, [...found.get(x.cookie) ?? [], { repo: repo.name, file: file2, line: x.line, kind: "live" }]);
-    }
-    for (const [cookie, matches] of found) out.push({
-      id: `login:${repo.path}:${cookie}`,
-      check: "code",
-      item: `login cookie ${cookie} in ${repo.name}`,
-      outcome: "security",
-      action: "review",
-      checked_at: today(),
-      confidence: "low",
-      matches,
-      change: `Read in ${matches.length} place${matches.length > 1 ? "s" : ""} with no sign that its value is checked. If so, anyone who types a value into that cookie could pass as someone else`,
-      next: "Read the code that uses it. It should be a signed value, or a random token looked up on the server. A name, an ID or the cookie merely being there is not enough."
-    });
-  }
-  return out;
-}
-var isTest = (f) => /(^|\/)(tests?|specs?|e2e|__tests__|__mocks__|fixtures?|mocks?|testdata)\/|[._-](test|spec|fixture|mock)s?\.|(^|\/)test_[^/]*$/i.test(f);
-
-// src/computer.ts
+import { homedir as homedir7 } from "node:os";
+import { basename as basename5, join as join11 } from "node:path";
 var STARTS = [
   ["AKIA", "[A-Z2-7]{16}"],
   ...["ghp_", "gho_", "ghu_", "ghs_", "ghr_"].map((x) => [x, "\\w{36}"]),
@@ -2542,7 +3655,7 @@ var AFTER = 4e3;
 var PART = 4 << 20;
 var LIMIT4 = 12e4;
 var plain4 = (s) => s.replace(/\\+u001[bB]\[[\d;]*m|\\+[nrt]/g, (m) => " ".repeat(m.length));
-async function keysInFile(file2, mark) {
+async function keysInFile(file2, mark2) {
   const out = /* @__PURE__ */ new Map(), f = await open2(file2, "r");
   try {
     const buf = Buffer.allocUnsafe(PART + BEFORE + AFTER);
@@ -2561,7 +3674,7 @@ async function keysInFile(file2, mark) {
             const start2 = Math.max(0, i - BEFORE), at2 = i - start2;
             for (const k of keysAt(plain4(text5.slice(start2, Math.min(size, i + AFTER))))) {
               if (k.test || k.open || k.at > at2 + m[0].length || k.at + k.value.length <= at2 || !k.at && start2) continue;
-              const id = mark(k.value);
+              const id = mark2(k.value);
               if (!out.has(id)) out.set(id, { name: k.name, at: base + i });
             }
           }
@@ -2597,7 +3710,7 @@ function filesIn(dir, want, deep = 6) {
     if (["ENOENT", "ENOTDIR"].includes(e.code ?? "")) return [];
     throw e;
   }
-  return names.flatMap((d) => d.isDirectory() ? deep ? filesIn(join8(dir, d.name), want, deep - 1) : [] : d.isFile() && want(d.name) ? one(join8(dir, d.name)) : []);
+  return names.flatMap((d) => d.isDirectory() ? deep ? filesIn(join11(dir, d.name), want, deep - 1) : [] : d.isFile() && want(d.name) ? one(join11(dir, d.name)) : []);
 }
 function one(file2) {
   try {
@@ -2607,13 +3720,13 @@ function one(file2) {
     return [];
   }
 }
-function places(home = homedir6(), env = process.env) {
-  const own2 = env.HISTFILE?.startsWith("/") ? [env.HISTFILE] : [], data = env.XDG_DATA_HOME || join8(home, ".local/share");
-  const history = [.../* @__PURE__ */ new Set([...[".zsh_history", ".bash_history", ".python_history", ".node_repl_history", ".psql_history", ".mysql_history"].map((f) => join8(home, f)), join8(data, "fish/fish_history"), ...own2])].flatMap(one);
-  const dirs = [.../* @__PURE__ */ new Set([claudeDir(), join8(home, ".claude")])];
+function places(home = homedir7(), env = process.env) {
+  const own2 = env.HISTFILE?.startsWith("/") ? [env.HISTFILE] : [], data = env.XDG_DATA_HOME || join11(home, ".local/share");
+  const history = [.../* @__PURE__ */ new Set([...[".zsh_history", ".bash_history", ".python_history", ".node_repl_history", ".psql_history", ".mysql_history"].map((f) => join11(home, f)), join11(data, "fish/fish_history"), ...own2])].flatMap(one);
+  const dirs = [.../* @__PURE__ */ new Set([claudeDir(), join11(home, ".claude")])];
   return {
-    history: [...history, ...[".zsh_sessions", ".bash_sessions"].flatMap((d) => filesIn(join8(home, d), (n) => /\.(?:history|historynew)$/.test(n), 0))],
-    chats: dirs.flatMap((dir) => [...one(join8(dir, "history.jsonl")), ...filesIn(join8(dir, "paste-cache"), () => true, 1), ...filesIn(join8(dir, "projects"), (n) => /\.(?:jsonl|txt|json|md)$|\.jsonl\./.test(n))])
+    history: [...history, ...[".zsh_sessions", ".bash_sessions"].flatMap((d) => filesIn(join11(home, d), (n) => /\.(?:history|historynew)$/.test(n), 0))],
+    chats: dirs.flatMap((dir) => [...one(join11(dir, "history.jsonl")), ...filesIn(join11(dir, "paste-cache"), () => true, 1), ...filesIn(join11(dir, "projects"), (n) => /\.(?:jsonl|txt|json|md)$|\.jsonl\./.test(n))])
   };
 }
 var HOLDERS = /* @__PURE__ */ new Set(["env", "headers", "http_headers"]);
@@ -2631,14 +3744,14 @@ function keysInSettings(json) {
   walk(json, "", false);
   return out;
 }
-var settingsFiles = (home) => [...[claudeDir(), join8(home, ".claude")].flatMap((d) => [join8(d, "settings.json"), join8(d, "settings.local.json")]), claudeJson(), join8(home, ".claude.json"), join8(home, ".cursor/mcp.json"), join8(home, ".gemini/settings.json"), join8(home, ".codex/config.toml")];
+var settingsFiles = (home) => [...[claudeDir(), join11(home, ".claude")].flatMap((d) => [join11(d, "settings.json"), join11(d, "settings.local.json")]), claudeJson(), join11(home, ".claude.json"), join11(home, ".cursor/mcp.json"), join11(home, ".gemini/settings.json"), join11(home, ".codex/config.toml")];
 function marker() {
-  const file2 = join8(stateDir(), "marks.json"), had = readJson(file2)?.salt, salt = typeof had === "string" && had.length >= 32 ? had : randomBytes(32).toString("hex");
+  const file2 = join11(stateDir(), "marks.json"), had = readJson(file2)?.salt, salt = typeof had === "string" && had.length >= 32 ? had : randomBytes(32).toString("hex");
   if (salt !== had) writeJson(file2, { salt });
   return (v) => createHmac("sha256", salt).update(v).digest("hex").slice(0, 12);
 }
 var RULES = sha(HINT.source + KINDS.map((k) => k.find.source).join()).slice(0, 12);
-var readList = () => join8(stateDir(), "read.json");
+var readList = () => join11(stateDir(), "read.json");
 function loadRead() {
   try {
     const r = readJson(readList());
@@ -2648,10 +3761,10 @@ function loadRead() {
   }
 }
 var many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
-var unread = (id, item, change) => ({ id: `unknown:left:${id}`, check: "computer", item, change: `Not checked for keys: ${change}`, outcome: "unknown", action: "review", checked_at: today() });
-async function checkComputer(home = homedir6(), limit = LIMIT4) {
-  const out = [], mark = marker(), stop2 = Date.now() + limit, before = loadRead(), now = {};
-  const look2 = async (id, item, list4, change, next) => {
+var unread = (id, item2, change) => ({ id: `unknown:left:${id}`, check: "computer", item: item2, change: `Not checked for keys: ${change}`, outcome: "unknown", action: "review", checked_at: today() });
+async function checkComputer(home = homedir7(), limit = LIMIT4) {
+  const out = [], mark2 = marker(), stop2 = Date.now() + limit, before = loadRead(), now = {};
+  const look2 = async (id, item2, list4, change, next) => {
     const kinds = /* @__PURE__ */ new Map();
     let failed = 0, late = 0;
     for (const p of [...list4].sort((a, b) => b.time - a.time)) {
@@ -2661,7 +3774,7 @@ async function checkComputer(home = homedir6(), limit = LIMIT4) {
         continue;
       }
       try {
-        now[p.file] = same ?? { time: p.time, size: p.size, hits: await keysInFile(p.file, mark) };
+        now[p.file] = same ?? { time: p.time, size: p.size, hits: await keysInFile(p.file, mark2) };
         for (const h of now[p.file].hits) {
           const keys = kinds.get(h.name) ?? /* @__PURE__ */ new Map(), had = keys.get(h.mark);
           if (had) had.files++;
@@ -2676,7 +3789,7 @@ async function checkComputer(home = homedir6(), limit = LIMIT4) {
     if (marks2.length) out.push({
       id: `left:${id}`,
       check: "computer",
-      item,
+      item: item2,
       outcome: "security",
       action: "replace",
       checked_at: today(),
@@ -2689,7 +3802,7 @@ async function checkComputer(home = homedir6(), limit = LIMIT4) {
         return `${name}${keys.size > 1 ? ` (${keys.size} different ones)` : ""}, last in ${tilde(first.file)}:${first.line}, ${new Date(first.time).toISOString().slice(0, 10)}`;
       })
     });
-    if (failed || late) out.push(unread(id, item, [failed && `${many(failed, "file")} could not be read`, late && `${late} of ${many(list4.length, "file")} left for the next check, the oldest ones, because reading took too long`].filter(Boolean).join(", and ")));
+    if (failed || late) out.push(unread(id, item2, [failed && `${many(failed, "file")} could not be read`, late && `${late} of ${many(list4.length, "file")} left for the next check, the oldest ones, because reading took too long`].filter(Boolean).join(", and ")));
   };
   const { history, chats } = places(home);
   await look2(
@@ -2714,11 +3827,11 @@ async function checkComputer(home = homedir6(), limit = LIMIT4) {
       const body = await readFile(file2, "utf8");
       const found = file2.endsWith(".toml") ? body.split("\n").flatMap((l) => /^\s*#/.test(l) ? [] : secretsIn(l).map((s) => ({ kind: s.name, as: l.match(/^\s*["']?([\w.-]+)/)?.[1] ?? "", value: l }))) : keysInSettings(parseLoose(body));
       for (const k of found) {
-        marks.add(mark(k.value));
+        marks.add(mark2(k.value));
         entries.push(`${k.kind}${k.as ? `, as ${k.as}` : ""}, in ${tilde(file2)}`);
       }
     } catch {
-      broken.push(basename4(file2));
+      broken.push(basename5(file2));
     }
   }
   if (entries.length) out.push({
@@ -2740,16 +3853,16 @@ async function checkComputer(home = homedir6(), limit = LIMIT4) {
 
 // src/cooldown.ts
 import { execFile as execFile4 } from "node:child_process";
-import { existsSync as existsSync5, readFileSync as readFileSync5 } from "node:fs";
-import { homedir as homedir7 } from "node:os";
-import { basename as basename5, dirname as dirname2, join as join9 } from "node:path";
+import { existsSync as existsSync8, readFileSync as readFileSync7 } from "node:fs";
+import { homedir as homedir8 } from "node:os";
+import { basename as basename6, dirname as dirname3, join as join12 } from "node:path";
 var LOCK = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "uv.lock": "uv", "poetry.lock": "poetry" };
-var installed = (tool) => new Promise((done) => execFile4(tool, ["--version"], { cwd: homedir7(), timeout: 15e3, encoding: "utf8", windowsHide: true, env: { ...process.env, NO_UPDATE_NOTIFIER: "1", CI: "1" } }, (e, out) => done(e ? void 0 : out.match(/\d+\.\d+\.\d+/)?.[0])));
+var installed = (tool) => new Promise((done) => execFile4(tool, ["--version"], { cwd: homedir8(), timeout: 15e3, encoding: "utf8", windowsHide: true, env: { ...process.env, NO_UPDATE_NOTIFIER: "1", CI: "1" } }, (e, out) => done(e ? void 0 : out.match(/\d+\.\d+\.\d+/)?.[0])));
 var atLeast = (v, min) => v !== void 0 && (compare(v, min) ?? -1) >= 0;
 var LOOSE = "pnpm waits a day by itself, but still installs a newer version when no older one fits";
 var text3 = (f) => {
   try {
-    return readFileSync5(f, "utf8");
+    return readFileSync7(f, "utf8");
   } catch {
     return "";
   }
@@ -2885,10 +3998,10 @@ function uv(texts) {
   return main2 === void 0 ? { gap: off } : both(judge(length(main2, DAY), off), exempt("uv", [...new Set(away)]));
 }
 async function look(tool, dir, version) {
-  const home = homedir7(), conf = process.env.XDG_CONFIG_HOME || join9(home, ".config"), support = join9(home, "Library/Application Support"), here = (f) => text3(join9(dir, f)), none = "no waiting time is set", off = "waiting is switched off";
+  const home = homedir8(), conf = process.env.XDG_CONFIG_HOME || join12(home, ".config"), support = join12(home, "Library/Application Support"), here = (f) => text3(join12(dir, f)), none = "no waiting time is set", off = "waiting is switched off";
   let named;
   try {
-    const p = readJson(join9(dir, "package.json"))?.packageManager;
+    const p = readJson(join12(dir, "package.json"))?.packageManager;
     named = typeof p === "string" && p.startsWith(`${tool}@`) ? p.match(/\d+\.\d+\.\d+/)?.[0] : void 0;
   } catch {
   }
@@ -2901,7 +4014,7 @@ async function look(tool, dir, version) {
   };
   switch (tool) {
     case "npm": {
-      const files = [here(".npmrc"), text3(join9(home, ".npmrc"))], get2 = (t, k) => {
+      const files = [here(".npmrc"), text3(join12(home, ".npmrc"))], get2 = (t, k) => {
         const v2 = rows([t], k)[0];
         return v2 === "null" ? void 0 : v2;
       };
@@ -2917,8 +4030,8 @@ async function look(tool, dir, version) {
     }
     case "pnpm": {
       const v = named ?? await version("pnpm"), eleven = atLeast(v, "11.0.0"), space = here("pnpm-workspace.yaml");
-      const yaml = [space, ...eleven || !v ? [text3(join9(conf, "pnpm/config.yaml")), text3(join9(home, "Library/Preferences/pnpm/config.yaml"))] : []];
-      const rc = eleven ? [] : [here(".npmrc"), text3(join9(home, ".npmrc")), text3(join9(conf, "pnpm/rc")), text3(join9(home, "Library/Preferences/pnpm/rc"))];
+      const yaml = [space, ...eleven || !v ? [text3(join12(conf, "pnpm/config.yaml")), text3(join12(home, "Library/Preferences/pnpm/config.yaml"))] : []];
+      const rc = eleven ? [] : [here(".npmrc"), text3(join12(home, ".npmrc")), text3(join12(conf, "pnpm/rc")), text3(join12(home, "Library/Preferences/pnpm/rc"))];
       const set = setting(yaml, /^minimumReleaseAge[ \t]*:[ \t]*([^#\n]*)/m) ?? rows(rc, "minimum-release-age")[0], strict = setting(yaml, /^minimumReleaseAgeStrict[ \t]*:[ \t]*([^#\n]*)/m);
       const away = () => {
         const y = list3(yaml, "minimumReleaseAgeExclude");
@@ -2930,7 +4043,7 @@ async function look(tool, dir, version) {
     }
     case "yarn": {
       if (!/^__metadata:/m.test(here("yarn.lock"))) return { gap: "Yarn 1 can't wait" };
-      const files = [here(".yarnrc.yml"), text3(join9(home, ".yarnrc.yml"))], set = setting(files, /^npmMinimalAgeGate[ \t]*:[ \t]*([^#\n]*)/m), v = named ?? files[0].match(/^yarnPath:.*yarn-(\d+\.\d+\.\d+)/m)?.[1];
+      const files = [here(".yarnrc.yml"), text3(join12(home, ".yarnrc.yml"))], set = setting(files, /^npmMinimalAgeGate[ \t]*:[ \t]*([^#\n]*)/m), v = named ?? files[0].match(/^yarnPath:.*yarn-(\d+\.\d+\.\d+)/m)?.[1];
       const state = set === void 0 ? atLeast(v, "4.15.0") ? {} : { gap: none } : judge(length(set, MINUTE), off);
       if (state.gap === off || state.gap === none) return state;
       if (v && !atLeast(v, "4.10.0")) return { gap: `a waiting time is set, but Yarn ${v} is too old to know it (4.10 or later does)` };
@@ -2950,14 +4063,14 @@ async function look(tool, dir, version) {
       return both(state, exempt(tool, [...list3(files, "npmPreapprovedPackages"), ...scopes]));
     }
     case "bun": {
-      const files = [here("bunfig.toml"), text3(join9(process.env.XDG_CONFIG_HOME || home, ".bunfig.toml"))].map(flat);
+      const files = [here("bunfig.toml"), text3(join12(process.env.XDG_CONFIG_HOME || home, ".bunfig.toml"))].map(flat);
       return both(judge(length(setting(files, /^install\.minimumReleaseAge[ \t]*=[ \t]*([^#\n]*)/m) ?? "", SECOND), none), exempt(tool, list3(files, "install\\.minimumReleaseAgeExcludes")));
     }
     // A uv.toml, even an empty one, makes uv ignore the settings in pyproject.toml next to it.
     case "uv":
-      return uv([existsSync5(join9(dir, "uv.toml")) ? flat(here("uv.toml")) : flat(here("pyproject.toml")).replace(/^(\[?)tool\.uv\./gm, "$1"), flat(text3(join9(conf, "uv/uv.toml")))]);
+      return uv([existsSync8(join12(dir, "uv.toml")) ? flat(here("uv.toml")) : flat(here("pyproject.toml")).replace(/^(\[?)tool\.uv\./gm, "$1"), flat(text3(join12(conf, "uv/uv.toml")))]);
     case "poetry": {
-      const files = [here("poetry.toml"), text3(join9(conf, "pypoetry/config.toml")), text3(join9(support, "pypoetry/config.toml"))].map(flat), sources = list3(files, "solver\\.min-release-age-exclude-source");
+      const files = [here("poetry.toml"), text3(join12(conf, "pypoetry/config.toml")), text3(join12(support, "pypoetry/config.toml"))].map(flat), sources = list3(files, "solver\\.min-release-age-exclude-source");
       return both(
         judge(length(setting(files, /^solver\.min-release-age[ \t]*=[ \t]*([^#\n]*)/m) ?? "", DAY), none),
         sources.some((s) => PYPI.test(s)) ? { gap: "a waiting time is set, but everything from PyPI is exempt from it" } : {},
@@ -2981,8 +4094,8 @@ async function checkCooldown(repos, ask2 = installed) {
   };
   const entries = [], notes = [], tools = /* @__PURE__ */ new Set();
   let theirs = false, loose2 = false, away = false;
-  for (const r of repos) for (const f of r.files.filter((x) => LOCKS.has(basename5(x)) && !isSample(x))) {
-    const tool = LOCK[basename5(f)], at2 = dirname2(f), state = await look(tool, join9(r.path, at2), version), where = `${r.name}${at2 === "." ? "" : `/${at2}`} (${tool})`;
+  for (const r of repos) for (const f of r.files.filter((x) => LOCKS.has(basename6(x)) && !isSample(x))) {
+    const tool = LOCK[basename6(f)], at2 = dirname3(f), state = await look(tool, join12(r.path, at2), version), where = `${r.name}${at2 === "." ? "" : `/${at2}`} (${tool})`;
     if (state.gap) {
       entries.push(`${where}: ${state.gap}`);
       tools.add(tool);
@@ -3120,218 +4233,8 @@ async function checkExposed({ host: host2, url }, f = fetch) {
   return out;
 }
 
-// src/packages.ts
-import { readFileSync as readFileSync6 } from "node:fs";
-import { homedir as homedir8 } from "node:os";
-import { join as join10 } from "node:path";
-function privateScopes(repos) {
-  const patterns = [];
-  let everything = false;
-  for (const f of [join10(homedir8(), ".npmrc"), ...repos.map((r) => join10(r, ".npmrc"))]) {
-    let body = "";
-    try {
-      body = readFileSync6(f, "utf8");
-    } catch {
-      continue;
-    }
-    for (const m of body.matchAll(/^\s*(?:(@[\w.-]+):)?registry\s*=\s*["']?(\S+)/gm)) if (!/^https:\/\/registry\.npmjs\.org/.test(m[2])) {
-      if (m[1]) patterns.push(`${m[1]}/*`);
-      else everything = true;
-    }
-  }
-  return { patterns, everything };
-}
-var pickFix = (installed2, fixes) => fixes.filter((x) => isStable(x) && (compare(x, installed2) ?? -1) > 0).sort((a, b) => compare(a, b) ?? 0)[0];
-var RANK = ["MALICIOUS", "CRITICAL", "HIGH", "MODERATE", "MEDIUM", "UNRATED", "LOW"];
-async function checkPackages(repos, cfg, f = fetch) {
-  const out = [], notes = [];
-  const own2 = privateScopes(repos.map((r) => r.path)), patterns = [...cfg.private, ...own2.patterns];
-  const open3 = (p) => !isPrivate(p.name, patterns) && !(p.ecosystem === "npm" && own2.everything);
-  const users = /* @__PURE__ */ new Map();
-  let hidden2 = 0;
-  for (const r of repos) for (const p of [...r.direct, ...r.locked]) {
-    if (!open3(p)) {
-      hidden2++;
-      continue;
-    }
-    const k = `${p.ecosystem}:${p.name}@${p.version}`, u = users.get(k) ?? { p: { ecosystem: p.ecosystem, name: p.name, version: p.version }, repos: /* @__PURE__ */ new Set(), samples: /* @__PURE__ */ new Set() };
-    (p.sample ? u.samples : u.repos).add(r.name);
-    if ("file" in p && !p.sample) u.direct ??= p;
-    users.set(k, u);
-  }
-  if (hidden2) notes.push(`${hidden2} package entries were not looked up, because they are private or use another registry.`);
-  const flagged = /* @__PURE__ */ new Set(), samples = /* @__PURE__ */ new Map();
-  if (users.size) {
-    const r = await advisories([...users.values()].map((u) => u.p), pickFix, f);
-    if (!r.ok) out.push({ id: "unknown:osv", check: "package", item: "known vulnerabilities", change: `Not checked: osv.dev: ${r.error}`, outcome: "unknown", action: "review", checked_at: today(), source_url: "https://osv.dev" });
-    else {
-      if (r.value.incomplete) out.push({ id: "unknown:osv-part", check: "package", item: "known vulnerabilities", change: `Partly checked: ${r.value.incomplete}`, outcome: "unknown", action: "review", checked_at: today(), source_url: "https://osv.dev" });
-      for (const [k, list4] of r.value.found) {
-        const u = users.get(k), worst = list4.sort((a, b) => RANK.indexOf(a.severity) - RANK.indexOf(b.severity))[0], bad = worst.severity === "MALICIOUS";
-        const fixed = list4.every((a) => a.fixed) ? list4.map((a) => a.fixed).sort((a, b) => compare(b, a) ?? 0)[0] : void 0;
-        flagged.add(k);
-        if (!u.repos.size && !bad) {
-          for (const r2 of u.samples) samples.set(r2, [...samples.get(r2) ?? [], `${u.p.name} ${u.p.version}`]);
-          continue;
-        }
-        out.push({
-          id: `security:${k}`,
-          check: "package",
-          item: `${u.p.name} ${u.p.version}`,
-          outcome: "security",
-          action: bad ? "remove" : fixed ? "update" : "review",
-          checked_at: today(),
-          confidence: u.direct && !u.direct.exact ? "low" : "high",
-          change: `${worst.severity.toLowerCase()}: ${quote(worst.summary, 140) || worst.id}${list4.length > 1 ? `, and ${list4.length - 1} more` : ""}`,
-          installed: u.p.version,
-          available: fixed,
-          scopes: [.../* @__PURE__ */ new Set([...u.repos, ...u.samples])],
-          source_url: `https://osv.dev/vulnerability/${encodeURIComponent(worst.id)}`,
-          next: `${u.direct ? `Listed in ${u.direct.file}.` : "Brought in by another package."} ${bad ? "Remove it now, and treat keys on that machine as exposed." : fixed ? `Fixed in ${fixed}. Security fixes skip the waiting period, but still need your approval.` : "No single version fixes everything reported."}`
-        });
-      }
-    }
-  }
-  const direct = [...users.entries()].filter(([, u]) => u.direct), names = [...new Map(direct.map(([, u]) => [`${u.p.ecosystem}:${u.p.name}`, u.p])).values()];
-  const infos = new Map(await mapLimit(names, 6, async (p) => [`${p.ecosystem}:${p.name}`, await (p.ecosystem === "npm" ? npmInfo(p.name, f) : pypiInfo(p.name, f))]));
-  let small = 0;
-  const majors = /* @__PURE__ */ new Map();
-  const failed = [];
-  for (const p of names) if (!infos.get(`${p.ecosystem}:${p.name}`).ok) failed.push(p.name);
-  if (failed.length) out.push({ id: "unknown:packages", check: "package", item: `${failed.length} packages`, change: `Not checked for updates: ${failed.slice(0, 8).map((x) => quote(x, 50)).join(", ")}${failed.length > 8 ? ` and ${failed.length - 8} more` : ""}`, outcome: "unknown", action: "review", checked_at: today(), next: "If they are private, add them with: watch private <name>" });
-  for (const [k, u] of direct) {
-    const info = infos.get(`${u.p.ecosystem}:${u.p.name}`);
-    if (!info.ok) continue;
-    const base = { check: "package", item: `${u.p.name} ${u.p.version}`, checked_at: today(), installed: u.p.version, scopes: [...u.repos], source_url: info.value.url };
-    const mine = info.value.versions.find((v) => v.version === u.p.version), { latest, settled } = pickVersions(info.value, cfg.waitDays);
-    if (mine?.deprecated) {
-      out.push({ ...base, id: `deprecated:${k}`, change: `Deprecated: ${quote(mine.deprecated, 160)}`, outcome: "broken", action: "replace", available: settled });
-      continue;
-    }
-    if (flagged.has(k) || !latest || (compare(u.p.version, latest) ?? 0) >= 0) continue;
-    if (!settled || !isMajor(u.p.version, settled)) {
-      small++;
-      continue;
-    }
-    for (const r of u.repos) majors.set(r, [...majors.get(r) ?? [], `${u.p.name} ${u.p.version} \u2192 ${settled}`]);
-  }
-  for (const [r, list4] of samples) out.push({ id: `samples:${r}`, check: "package", item: `sample files in ${r}`, change: `${list4.length} package${list4.length > 1 ? "s" : ""} with known vulnerabilities, listed only in sample files`, outcome: "notice", action: "review", checked_at: today(), packages: [...list4].sort(), next: "These files are examples in an agent skill, or test fixtures. Your project doesn't install them, so nothing needs updating unless you use them for real." });
-  for (const [r, list4] of majors) out.push({ id: `major:${r}`, check: "package", item: r, change: `${list4.length} direct package${list4.length > 1 ? "s are" : " is"} a major version behind`, outcome: "update", action: "review", checked_at: today(), available: [...list4].sort().join(", "), packages: [...list4].sort(), next: "Read the breaking changes before you plan any of these." });
-  if (small) notes.push(`${small} direct packages have smaller updates, left out to keep this short.`);
-  return { findings: out, notes };
-}
-
-// src/routes.ts
-var uncomment2 = (body) => body.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " ")).replace(/^[ \t]*\/\/.*$/gm, "").replace(/([;{}),]\s*)\/\/.*$/gm, "$1");
-var CHECKED = new RegExp([
-  String.raw`\b(?!\w*(?:configured|enabled|available|turnstile|captcha|bot)\w*\s*\()(?:get|require|verify|check|assert|validate|with|ensure|is|has|can|current|resolve)\w*(?:auth|session|user(?!By|Input|Agent)|admin|member|owner|login|signed|signature|jwt|token|permission|role|access|api_?key|secret|webhook)\w*\s*[(<]`,
-  String.raw`\b(?:auth|guard|protect|authenticate|authorize|currentUser|protectedProcedure|constructEvent\w*|timingSafeEqual|safeCompare)\w*\s*\(`,
-  String.raw`\.auth\.(?:getUser|getSession|getClaims|protect|api)\b`,
-  String.raw`\bcreateHmac\s*\(`,
-  String.raw`\b(?:webhooks?|wh)\.(?:verify|unwrap|constructEvent)\w*\s*\(`,
-  String.raw`["'\x60](?:x-)?(?:authorization|[\w-]*(?:signature|api-key|secret|token))["'\x60]\s*[)\]]`,
-  String.raw`[!=]==?\s*(?:\x60Bearer |process\.env\.\w*(?:SECRET|TOKEN|KEY|PASSWORD))|process\.env\.\w*(?:SECRET|TOKEN|KEY|PASSWORD)\w*\s*[!=]==?`
-].join("|"), "i");
-var ACTS = new RegExp([
-  String.raw`\.(?:insert|upsert|update|delete|deleteMany|updateMany|createMany|insertOne|updateOne|deleteOne|rpc)\s*\(`,
-  String.raw`\b(?:prisma|db|tx|client)\.\w+\.create\s*\(`,
-  String.raw`\b(?:insert\s+into|update\s+["\w.]+\s+set|delete\s+from|INSERT\s+INTO|UPDATE\s+["\w.]+\s+SET|DELETE\s+FROM)\b`,
-  String.raw`\bmethod\s*:\s*["\x27\x60](?:POST|PUT|PATCH|DELETE)\b`,
-  String.raw`\b(?:save|delete|remove|update|insert|upsert|send|charge|refund|publish|approve|cancel|resend|post|book|notify|email)[A-Z]\w*\s*\(`,
-  String.raw`\b(?:writeFile|unlink|rm)(?:Sync)?\s*\(`,
-  String.raw`\.(?:emails|messages|chat\.completions|completions|responses|images|embeddings|refunds|charges|payouts|transfers|sessions|paymentIntents|subscriptions)\.(?:send|create|stream|generate|parse)\s*\(`,
-  String.raw`\b(?:generateText|streamText|generateObject|streamObject)\s*\(`
-].join("|"));
-var OPEN = /(?:^|[/_-])(?:log-?in|log-?out|sign-?(?:in|up|out)|register|auth|oauth|callback|contact|newsletter|subscribe|unsubscribe|waitlist|feedback|health|csp-report|otp|(?:forgot|reset)-password|magic-link|checkout)(?=[/_-]|$)/i;
-var TEST = /(^|\/)(tests?|specs?|e2e|__tests__|__mocks__|mocks?)\/|[._-](test|spec|mock)s?\./i;
-var ROUTE = /^(?:.*\/)?(?:src\/)?app\/(.*\/)?route\.[cm]?[jt]sx?$/;
-var PAGES2 = /^(?:.*\/)?(?:src\/)?pages\/(api\/.+)\.[cm]?[jt]sx?$/;
-var FUNCTION = /^(.*\/)?supabase\/functions\/([\w-]+)\/index\.[jt]s$/;
-var folderOf = (f) => f.replace(/(?:src\/)?(?:app|pages)\/.*$/, "");
-function address(file2) {
-  const m = file2.match(ROUTE)?.[1] ?? (ROUTE.test(file2) ? "" : file2.match(PAGES2)?.[1]);
-  return m === void 0 ? null : `/${m.split("/").filter((p) => p && !/^\(.*\)$|^@/.test(p) && p !== "index").join("/")}`;
-}
-function guards(code, path) {
-  if (!/pathname\s*\??\.\s*(?:startsWith|match|includes|endsWith)|pathname\s*[!=]==?|\(\s*[\w.]*pathname\s*\)|createRouteMatcher/.test(code)) return true;
-  const hits = (text5) => [...text5.matchAll(/["'`/^](\\?\/api[\w/\\-]*)/g)].some(([, p]) => {
-    const at2 = p.replaceAll("\\", "").replace(/\/$/, "");
-    return path === at2 || path.startsWith(`${at2}/`);
-  });
-  const open3 = [], rest = code.replace(/\bconst\s+\w*(?:public|open|allow|skip|ignore|unprotected|anonymous)\w*[^=]*=([\s\S]*?)(?:;|\n(?=\S)(?![\])}]))/gi, (_, paths) => {
-    open3.push(paths);
-    return "";
-  });
-  const named = /pathname\s*\??\.\s*(?:startsWith|match|includes)\(\s*["'`/]|pathname\s*[!=]==?\s*["'`]/.test(rest);
-  return open3.length && !named ? !open3.some(hits) : hits(rest);
-}
-function covers(body, path) {
-  const code = uncomment2(body);
-  if (!CHECKED.test(code)) return false;
-  const at2 = code.search(/\bmatcher\s*:/);
-  if (!guards(at2 < 0 ? code : code.slice(0, at2), path)) return false;
-  if (at2 < 0) return true;
-  const rest = code.slice(at2), list4 = rest.match(/^matcher\s*:\s*\[([\s\S]*?)\]\s*,?\s*[}\n]/)?.[1] ?? rest.match(/^matcher\s*:\s*(["'`][^\n]*)/)?.[1] ?? "";
-  return [...list4.matchAll(/(["'`])(\/.*?)\1/g)].some(([, , p]) => {
-    try {
-      return new RegExp(`^${p.replaceAll("\\\\", "\\").replace(/\/:\w+\*/g, "(?:/.*)?").replace(/\/:\w+\+?/g, "/[^/]+")}/?$`).test(path);
-    } catch {
-      return false;
-    }
-  });
-}
-function handlers(code, pages) {
-  const line2 = (i) => code.slice(0, i).split("\n").length;
-  if (pages) {
-    const i = code.search(/export\s+default\b/);
-    return i < 0 ? [] : [{ name: "", line: line2(i) }];
-  }
-  return [...code.matchAll(/export\s+(?:async\s+)?(?:function|const)\s+(POST|PUT|PATCH|DELETE)\b/g)].map((m) => ({ name: m[1], line: line2(m.index) }));
-}
-function openRoutes(repo) {
-  const out = [], gates = repo.files.filter((f) => /^(?:.*\/)?(?:middleware|proxy)\.[cm]?[jt]s$/.test(f) && !isSample(f)).map((f) => ({ at: f.replace(/(?:src\/)?[^/]+$/, ""), body: sourceText(repo, f) ?? "" }));
-  const open3 = /* @__PURE__ */ new Map();
-  for (const f of repo.files.filter((x) => /(^|\/)supabase\/config\.toml$/.test(x))) {
-    const names = [...(sourceText(repo, f) ?? "").matchAll(/^\[functions\.["']?([\w-]+)["']?\]([\s\S]*?)(?=^\[|(?![\s\S]))/gm)].filter((m) => /^\s*verify_jwt\s*=\s*false/m.test(m[2])).map((m) => m[1]);
-    open3.set(f.replace(/supabase\/config\.toml$/, ""), new Set(names));
-  }
-  for (const file2 of repo.files) {
-    if (isSample(file2) || TEST.test(file2)) continue;
-    const fn = file2.match(FUNCTION), path = fn ? null : address(file2);
-    if (fn ? !open3.get(fn[1] ?? "")?.has(fn[2]) || OPEN.test(fn[2]) : !path || OPEN.test(path)) continue;
-    const code = uncomment2(sourceText(repo, file2) ?? "");
-    if (!code || !ACTS.test(code) || CHECKED.test(code)) continue;
-    if (fn) {
-      out.push({ path: `Supabase function ${fn[2]}`, file: file2, line: 1 });
-      continue;
-    }
-    if (gates.some((g) => g.at === folderOf(file2) && covers(g.body, path))) continue;
-    for (const h of handlers(code, PAGES2.test(file2) && !ROUTE.test(file2))) out.push({ path: `${h.name} ${path}`.trim(), file: file2, line: h.line });
-  }
-  return out;
-}
-function checkRoutes(repos) {
-  return repos.flatMap((repo) => {
-    const found = openRoutes(repo), n = found.length;
-    if (!n) return [];
-    return [{
-      id: `route:${repo.path}:open`,
-      check: "code",
-      item: `API addresses in ${repo.name}`,
-      outcome: "notice",
-      action: "review",
-      checked_at: today(),
-      confidence: "low",
-      change: `${n} address${n > 1 ? "es change" : " changes"} data, send${n > 1 ? "" : "s"} something or cost${n > 1 ? "" : "s"} money, with no sign that the caller is checked`,
-      entries: found.map((x) => x.path).sort(),
-      matches: found.map((x) => ({ repo: repo.name, file: x.file, line: x.line, kind: "live" })),
-      next: "Read each one. It is fine if anyone may call it, if a function it uses checks the caller, or if the database itself refuses strangers. Otherwise check who is calling before it does anything."
-    }];
-  });
-}
-
 // src/sitekeys.ts
-var FILES = 150;
+var FILES2 = 150;
 async function checkKeys({ host: host2, url }, pages, f = fetch) {
   const origin = new URL(url).origin, common = { check: "site", item: `website ${host2}`, checked_at: today(), action: "replace" };
   const found = /* @__PURE__ */ new Map(), files = /* @__PURE__ */ new Set();
@@ -3347,8 +4250,8 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
     for (const s of ownScripts(p.html, p.url)) files.add(s);
   }
   const all2 = [...files];
-  let unread2 = Math.max(0, all2.length - FILES), inARow = 0;
-  await mapLimit(all2.slice(0, FILES), 4, async (file2) => {
+  let unread2 = Math.max(0, all2.length - FILES2), inARow = 0;
+  await mapLimit(all2.slice(0, FILES2), 4, async (file2) => {
     if (inARow >= 4) {
       unread2++;
       return;
@@ -3415,141 +4318,27 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
   return out;
 }
 
-// src/workflows.ts
-import { execFileSync as execFileSync2 } from "node:child_process";
-var FILES2 = /^\.github\/workflows\/[^/]+\.ya?ml$|^\.github\/actions\/(?:.+\/)?action\.ya?ml$|^action\.ya?ml$/;
-var OUTSIDE = /\b(?:pull_request_target|issues|issue_comment|discussion|discussion_comment|workflow_run)\b/g;
-var THEIRS = /github\.(?:head_ref|event\.(?:(?:issue|pull_request|discussion|comment|review|review_comment)\.(?:title|body)|pull_request\.head\.(?:ref|label|repo\.default_branch)|workflow_run\.(?:head_branch|display_title|head_commit\.(?:message|author\.(?:name|email)))|(?:head_commit|commits\b[^}]*)\.(?:message|author\.(?:name|email))|pages\b[^}]*\.page_name))/;
-var THEIR_CODE = /\bhead[._-](?:sha|ref|branch)\b|refs\/pull\/|github\.event\.pull_request\.(?:number|merge_commit_sha)|github\.event\.(?:issue\.)?number/;
-var GATED = /author_association|\.label\.name|labels\.\*\.name|\.user\.login\s*[=!]=|github\.(?:actor|triggering_actor)\s*[=!]=|head\.repo\.(?:full_name|fork)|head_repository\.|workflow_run\.event\s*==|permission-level|^\s+environment:/m;
-var indent = (l) => l.match(/^\s*/)[0].length;
-var blank = (l) => !l.trim() || /^\s*#/.test(l);
-function triggers(body) {
-  const lines = body.split(/\r?\n/), i = lines.findIndex((l) => /^(["']?)on\1\s*:/.test(l));
-  if (i < 0) return [];
-  const same = lines[i].replace(/^(["']?)on\1\s*:/, "").replace(/\s#.*$/, "").trim();
-  if (same) return same.replace(/[[\]{}"']/g, " ").split(/[\s,:]+/).filter(Boolean);
-  const out = [];
-  let level;
-  for (const l of lines.slice(i + 1)) {
-    if (blank(l)) continue;
-    const item = l.match(/^(\s*)(?:-\s*)?["']?([\w]+)["']?\s*:?/);
-    if (!item || indent(l) === 0 && !/^-/.test(l)) break;
-    level ??= indent(l);
-    if (indent(l) === level) out.push(item[2]);
-  }
-  return out;
-}
-function parts(body) {
-  const lines = body.split(/\r?\n/), uses = [], scripts = [];
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i], m = l.match(/^(\s*)(-\s+)?["']?(uses|run|script)["']?\s*:\s*(.*)$/);
-    if (!m || blank(l)) continue;
-    const at2 = m[1].length + (m[2]?.length ?? 0), value = m[4];
-    if (m[3] === "uses") {
-      const u = value.match(/^["']?([^\s"'@#]+)(?:@([^\s"'#]+))?["']?\s*(?:#\s*(.*))?$/);
-      if (!u) continue;
-      let from = i, to = i + 1;
-      if (!m[2]) while (from > 0 && (blank(lines[from]) || indent(lines[from]) >= at2)) {
-        from--;
-        if (!blank(lines[from]) && /^\s*-\s/.test(lines[from]) && lines[from].match(/^\s*-\s+/)[0].length === at2) break;
-      }
-      while (to < lines.length && (blank(lines[to]) || indent(lines[to]) >= at2)) to++;
-      uses.push({ name: u[1], ref: u[2] ?? "", note: u[3] ?? "", line: i + 1, with: lines.slice(from, to).filter((x) => !blank(x)).join("\n") });
-    } else if (/^[|>]/.test(value)) {
-      let to = i + 1;
-      while (to < lines.length && (!lines[to].trim() || indent(lines[to]) > at2)) {
-        scripts.push({ line: to + 1, text: lines[to] });
-        to++;
-      }
-      i = to - 1;
-    } else if (value) scripts.push({ line: i + 1, text: value });
-  }
-  return { uses, scripts };
-}
-function loose(u, own2) {
-  if (u.name.startsWith("./") || u.name.startsWith("../") || u.name.startsWith("$/")) return null;
-  if (u.name.startsWith("docker://")) return u.ref.startsWith("sha256:") ? null : `${u.name}${u.ref ? `@${u.ref}` : ""}`;
-  const owner2 = u.name.split("/")[0].toLowerCase();
-  if (["actions", "github", own2].includes(owner2) || /^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(u.ref)) return null;
-  return `${u.name}@${u.ref || "?"}`;
-}
-var refuses = (u) => u.name === "actions/checkout" && !/allow-unsafe-pr-checkout:\s*["']?true/i.test(u.with) && Number(u.ref.match(/^v(\d+)/)?.[1] ?? u.note.match(/\bv?(\d+)(?:\.|\b)/)?.[1] ?? 0) >= 7;
-function risks(file2, body) {
-  const on = triggers(body).join(" ").match(OUTSIDE) ?? [], { uses, scripts } = parts(body), gated = GATED.test(body), out = [];
-  const code = on.some((x) => ["pull_request_target", "issue_comment", "workflow_run"].includes(x));
-  if (code) {
-    for (const u of uses) if (/(?:^|\/)checkout$/.test(u.name)) {
-      const ref = u.with.match(/^\s*(?:-\s+)?ref:\s*(.+)$/m)?.[1];
-      if (ref && THEIR_CODE.test(ref) && !(refuses(u) && !on.includes("issue_comment"))) out.push({ file: file2, line: u.line, what: "code", sure: !gated });
-    }
-    for (const s of scripts) if (/\bgh\s+pr\s+checkout\b|\bgit\s+fetch\b.*\bpull\//.test(s.text) && !/^\s*#/.test(s.text)) out.push({ file: file2, line: s.line, what: "code", sure: !gated });
-  }
-  const renamed = new Set([...body.matchAll(/^[ \t]*(?:-[ \t]+)?([\w-]+)[ \t]*:.*?\$\{\{(.*?)\}\}/gm)].filter((m) => THEIRS.test(m[2])).map((m) => m[1]));
-  const theirs = (x) => THEIRS.test(x) || [...x.matchAll(/\benv\.([\w-]+)/g)].some((m) => renamed.has(m[1]));
-  for (const s of scripts) for (const m of s.text.matchAll(/\$\{\{(.*?)\}\}/g)) if (theirs(m[1])) {
-    out.push({ file: file2, line: s.line, what: "text", sure: on.length > 0 && !gated });
-    break;
-  }
-  return out;
-}
-function owner(root) {
-  try {
-    return execFileSync2("git", ["-C", root, "config", "--get", "remote.origin.url"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).match(/github\.com[:/]([\w.-]+)\//i)?.[1].toLowerCase() ?? "";
-  } catch {
-    return "";
-  }
-}
-function checkWorkflows(repos) {
-  return repos.flatMap((repo) => {
-    const files = repo.files.filter((f) => FILES2.test(f) && !isSample(f));
-    if (!files.length) return [];
-    const own2 = owner(repo.path), open3 = [], unpinned = /* @__PURE__ */ new Map(), out = [];
-    for (const file2 of files) {
-      const body = sourceText(repo, file2);
-      if (body === void 0) {
-        out.push({ id: `unknown:workflow:${repo.path}:${file2}`, check: "code", item: `${repo.name}/${file2}`, change: "Not checked: it could not be read", outcome: "unknown", action: "review", checked_at: today() });
-        continue;
-      }
-      open3.push(...risks(file2, body));
-      for (const u of parts(body).uses) {
-        const x = loose(u, own2);
-        if (x) unpinned.set(x, [...unpinned.get(x) ?? [], { repo: repo.name, file: file2, line: u.line, kind: "config" }]);
-      }
-    }
-    const matches = (xs) => xs.map((x) => ({ repo: repo.name, file: x.file, line: x.line, kind: "config" }));
-    for (const [what, change, next] of [
-      ["code", "It fetches the code of a pull request while your keys are there, so a stranger's pull request could run with them", "Build outside pull requests with the pull_request trigger, which gets no keys. Matters most in a public project; in a private one, only people you invited can do this."],
-      ["text", "It puts text that others write, such as a title or a branch name, straight into a command, so that text can run as a command", 'Put the text in an env: value first and use it as "$NAME" in the command. Matters most in a public project; in a private one, only people you invited can do this.']
-    ]) for (const sure of [true, false]) {
-      const xs = open3.filter((x) => x.what === what && x.sure === sure);
-      if (xs.length) out.push({ id: `workflow:${repo.path}:${what}${sure ? "" : "-maybe"}`, check: "code", item: `GitHub Actions in ${repo.name}`, change: sure ? change : `${change}. Something in the workflow limits who can start it, or keeps your keys out`, outcome: sure ? "security" : "notice", action: "review", checked_at: today(), confidence: "low", matches: matches(xs), next, source_url: "https://docs.github.com/en/actions/reference/security/secure-use" });
-    }
-    if (unpinned.size) out.push({
-      id: `workflow:${repo.path}:unpinned`,
-      check: "code",
-      item: `GitHub Actions in ${repo.name}`,
-      outcome: "notice",
-      action: "review",
-      checked_at: today(),
-      confidence: "high",
-      change: `${unpinned.size} outside action${unpinned.size > 1 ? "s have" : " has"} no fixed version, so ${unpinned.size > 1 ? "their owners" : "its owner"}, or someone who breaks in there, can change what runs`,
-      entries: [...unpinned.keys()].sort(),
-      matches: [...unpinned.values()].flat(),
-      next: "Replace the version with the full commit it stands for now, and keep the version behind it as a comment. Actions from GitHub itself are left out.",
-      source_url: "https://docs.github.com/en/actions/reference/security/secure-use"
-    });
-    return out;
-  });
-}
-
 // src/scan.ts
 var ORDER = ["security", "changed", "deadline", "affects", "broken", "update", "notice", "wait", "unknown", "ignore"];
 var toBaseline = (s, by) => ({ hash: s.hash, label: s.label, version: s.version, powers: s.powers, files: s.files, ...s.does ? { does: tally(s.does()) } : {}, approved_at: (/* @__PURE__ */ new Date()).toISOString(), approved_by: by });
 var serious = (f) => Boolean(f.new_behaviour?.some((d) => d.strong));
 function sortFindings(fs) {
-  return [...fs].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || Number(serious(b)) - Number(serious(a)) || Number(Boolean(b.new_powers?.length)) - Number(Boolean(a.new_powers?.length)) || a.item.localeCompare(b.item));
+  return [...fs].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || (b.rating?.score ?? 0) - (a.rating?.score ?? 0) || Number(serious(b)) - Number(serious(a)) || Number(Boolean(b.new_powers?.length)) - Number(Boolean(a.new_powers?.length)) || a.item.localeCompare(b.item));
 }
+var hostOf = (site) => {
+  try {
+    return new URL(site.includes("://") ? site : `https://${site}`).hostname;
+  } catch {
+    return site;
+  }
+};
+var originOf = (path) => {
+  try {
+    return execFileSync3("git", ["-c", "core.fsmonitor=false", "-C", path, "remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return void 0;
+  }
+};
 async function guarded(name, check2, job) {
   try {
     return await job();
@@ -3559,7 +4348,7 @@ async function guarded(name, check2, job) {
 }
 async function scan(cfg = loadConfig(), save2 = true) {
   const notes = [], findings = [];
-  const present = cfg.repos.filter((r) => existsSync6(r));
+  const present = cfg.repos.filter((r) => existsSync9(r));
   for (const r of cfg.repos.filter((x) => !present.includes(x))) findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder is missing", outcome: "unknown", action: "review", checked_at: today(), next: `Stop watching it with: watch remove ${tilde(r)}` });
   const inv = inventory(present), now = snapshot(inv), was = loadBaseline(), firstRun = !was;
   const start2 = Object.fromEntries(now.items.map((s) => [s.key, toBaseline(s, "first run")])), more = adopt(was ?? start2, now.items), base = more ?? was;
@@ -3640,8 +4429,17 @@ async function scan(cfg = loadConfig(), save2 = true) {
   notes.push(`Looked at ${inv.plugins.length} plugins, ${inv.skills.length} skills, ${inv.mcp.length} MCP servers and ${repos.length} project${repos.length === 1 ? "" : "s"}.`);
   const decisions = loadDecisions(), seen = /* @__PURE__ */ new Set(), unique = findings.filter((f) => !seen.has(f.id) && seen.add(f.id));
   const shown2 = unique.filter((f) => f.outcome !== "ignore" && !isHidden(f, decisions));
+  const open3 = /* @__PURE__ */ new Map();
+  await Promise.all(repos.filter((r) => shown2.some((f) => f.outcome === "security" && f.id.startsWith(`secret:${r.path}:`))).map(async (r) => {
+    const x = await isOpen(originOf(r.path));
+    if (x !== void 0) open3.set(r.path, x);
+  }));
+  for (const f of shown2) f.rating = rate(f, { sites: cfg.sites.map(hostOf), open: open3 });
   const result = { at: (/* @__PURE__ */ new Date()).toISOString(), findings: sortFindings(shown2), notes, firstRun, ignored: unique.length - shown2.length };
-  if (save2) saveScan(result);
+  if (save2) {
+    saveScan(result);
+    savePage(result);
+  }
   return result;
 }
 
@@ -3650,7 +4448,7 @@ function refusal(env = process.env, tty = Boolean(process.stdin.isTTY && process
   if (env.CLAUDECODE) return "Only you can approve. Type /maxme-watch:approve in Claude Code, which asks you in a form, or run this in your own terminal.";
   return tty ? null : "Only a person can approve. Run this in a terminal window.";
 }
-function pick(s, args) {
+function pick2(s, args) {
   if (!s) throw new Error("Nothing has been checked yet. Run a check first.");
   if (!args.length) throw new Error("Say which finding, by its number in the last check.");
   return args.map((a) => {
@@ -3659,14 +4457,14 @@ function pick(s, args) {
     return f;
   });
 }
-var claude = (args, cwd) => spawnSync("claude", args, { cwd, stdio: "inherit", shell: process.platform === "win32" }).status === 0;
-var drop = (done) => {
+var claude = (args, cwd) => spawnSync2("claude", args, { cwd, stdio: "inherit", shell: process.platform === "win32" }).status === 0;
+var drop2 = (done) => {
   const s = loadScan();
   if (s) saveScan({ ...s, findings: s.findings.map((f) => f.id === done.id ? { ...f, outcome: "ignore", change: "Done", new_powers: [], new_behaviour: void 0, changed_files: [], plugin: void 0, baselineKeys: void 0 } : f) });
 };
 async function applyPlugin(f, run3 = claude, say2 = console.log) {
   const cfg = loadConfig(), want = f.plugin, market = want.id.slice(want.id.lastIndexOf("@") + 1);
-  const repos = cfg.repos.filter((r) => existsSync7(r));
+  const repos = cfg.repos.filter((r) => existsSync10(r));
   say2("Checking that the update is still the one you reviewed\u2026");
   const before = inventory(repos), only = { ...before, plugins: before.plugins.filter((p) => p.id === want.id) };
   const again = (await checkPlugins(only, cfg)).find((x) => x.plugin?.id === want.id);
@@ -3680,7 +4478,7 @@ async function applyPlugin(f, run3 = claude, say2 = console.log) {
   }
   let ok = true;
   for (const i of want.installs) {
-    if (i.projectPath && !existsSync7(i.projectPath)) {
+    if (i.projectPath && !existsSync10(i.projectPath)) {
       say2(`Skipped ${tilde(i.projectPath)}: the folder is missing.`);
       ok = false;
       continue;
@@ -3708,7 +4506,7 @@ async function accept(f, tools = toolSnapshots) {
     allow(key3.slice("scripts:".length), f.scripts, start2 ? "you" : loadBaseline()?.[key3]?.approved_by ?? "you");
     return null;
   }
-  const inv = inventory(loadConfig().repos.filter((r) => existsSync7(r))), keys = f.baselineKeys ?? [], remote = new Set(keys.filter((k) => k.startsWith("tools:")));
+  const inv = inventory(loadConfig().repos.filter((r) => existsSync10(r))), keys = f.baselineKeys ?? [], remote = new Set(keys.filter((k) => k.startsWith("tools:")));
   const items = [...snapshot(inv).items, ...remote.size ? (await tools(inv, remote)).items : []], now = keys.map((k) => items.find((x) => x.key === k));
   if (now.some((s, i) => !s || f.seen && s.hash !== f.seen[keys[i]])) return "Stopped: it has changed again, or can't be read now. Run a check again and review the new state.";
   const base = loadBaseline() ?? {};
@@ -3722,7 +4520,7 @@ async function approve(args) {
     console.error(no);
     return 2;
   }
-  const chosen = pick(loadScan(), args), rl = createInterface({ input: process.stdin, output: process.stdout });
+  const chosen = pick2(loadScan(), args), rl = createInterface({ input: process.stdin, output: process.stdout });
   let failed = 0;
   try {
     for (const [n, f] of chosen.entries()) {
@@ -3738,7 +4536,7 @@ ${describe(f, Number(args[n]), true)}
         }
         if (await applyPlugin(f)) {
           console.log("Updated. Restart Claude Code, or run /reload-plugins, to load it.");
-          drop(f);
+          drop2(f);
         } else failed++;
       } else if (f.baselineKeys) {
         if ((await rl.question("Type yes to accept what is there now, or press Enter to skip: ")).trim().toLowerCase() !== "yes") {
@@ -3750,7 +4548,7 @@ ${describe(f, Number(args[n]), true)}
           console.log(left);
           failed++;
         } else {
-          drop(f);
+          drop2(f);
           console.log("Accepted.");
         }
       } else console.log("Watch can't make this change itself. In Claude Code, run /maxme-watch:fix with its number.");
@@ -3777,558 +4575,8 @@ function hide(action, args) {
     console.error("Snooze takes a finding number and a number of days, up to 365.");
     return 2;
   }
-  for (const f of pick(loadScan(), action === "snooze" ? args.slice(0, 1) : args)) console.log(hideFinding(f, days));
+  for (const f of pick2(loadScan(), action === "snooze" ? args.slice(0, 1) : args)) console.log(hideFinding(f, days));
   return 0;
-}
-
-// src/fix.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
-import { existsSync as existsSync8, mkdirSync as mkdirSync3, readFileSync as readFileSync7, realpathSync as realpathSync3, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { basename as basename6, dirname as dirname3, join as join11 } from "node:path";
-var MINUTES = 15;
-var run2 = (cmd, args, cwd, input, shell) => {
-  const env = { ...process.env, CI: "true", GIT_TERMINAL_PROMPT: "0" };
-  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
-  const r = spawnSync2(cmd, args, { cwd, env, input: input ?? "", shell: shell ?? false, encoding: "utf8", timeout: MINUTES * 6e4, killSignal: "SIGKILL", maxBuffer: 64 << 20 });
-  const code = r.error?.code;
-  return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "", missing: code === "ENOENT", timedOut: code === "ETIMEDOUT" };
-};
-var Stop = class extends Error {
-};
-var stop = (why) => {
-  throw new Stop(why);
-};
-var all = (r) => `${r.out}${r.err ? `
-${r.err}` : ""}`;
-var lastLines = (r, n = 12) => all(r).trim().split("\n").slice(-n).map((l) => `     ${quote(redact(l), 200)}`).join("\n");
-var NAME = /^(?:@[\w-][\w.-]*\/)?\w[\w.-]*$/;
-function route(f) {
-  if (f.outcome === "unknown") return { kind: "no", why: "Nothing to fix: this could not be checked. Run the check again." };
-  if (f.id.startsWith("samples:")) return { kind: "no", why: "Nothing to fix: these packages are only in sample files, which the project doesn't install." };
-  if (f.id.startsWith("left:")) return { kind: "no", why: "This is not in a project. The user makes a new key, switches the old one off, and clears the place the finding names." };
-  if (f.id === "waiting:exceptions") return { kind: "no", why: "These are choices in your settings, not a problem to fix. The finding says what to look at." };
-  if (f.id === "waiting:packages") return { kind: "no", why: "This is one line in your own settings, not a change in a project. The finding names it." };
-  if (f.outcome === "wait") return { kind: "no", why: "Too new. Wait until Watch lists it as an update." };
-  if (f.check === "tooling") return { kind: "no", why: "This is part of your Claude setup or a command-line tool, not a project. Plugin updates and changed items go through approve, in your own terminal." };
-  const m = f.id.match(/^security:(npm|PyPI):(.+)@([^@]+)$/);
-  if (m) {
-    const r = { ecosystem: m[1], name: m[2], from: m[3], to: f.available };
-    if (f.action === "remove") return { ...r, kind: "hand", why: "This package is malicious. Remove it, don't update it, and replace the keys on any computer that installed it." };
-    if (!f.available || !parseVersion(f.available)) return { ...r, kind: "hand", why: "No single version fixes everything reported." };
-    if (!NAME.test(m[2])) return { ...r, kind: "hand", why: "Watch can't update a package with this name by itself." };
-    if (isMajor(m[3], f.available)) return { ...r, kind: "hand", why: `${m[3]} to ${f.available} is a major update, so it can break code that uses it. Read its breaking changes first.` };
-    return { ...r, kind: "package", why: "A small update. Watch can prepare it by itself." };
-  }
-  if (f.id.startsWith("secret:")) return { kind: "hand", why: "The user has to make a new key and switch the old one off. Only then move the code to an environment variable. Git keeps the old key." };
-  if (f.id.startsWith("login:")) return { kind: "hand", why: "Login code. A mistake can lock people out or let them in, so it needs a close review." };
-  if (f.id.startsWith("route:")) return { kind: "hand", why: "Pick one address. Who may call it is the user's decision, and a wrong check can lock people out." };
-  if (f.id.startsWith("workflow:")) return { kind: "hand", why: f.id.endsWith(":unpinned") ? "Look up the commit that each version stands for in the action's own repository, and check that it belongs to that version. Never guess one." : "A workflow can hold keys and publish things. Agree first who should be able to start it." };
-  if (f.check === "cloud") return { kind: "no", why: "This is a setting in your cloud account, not a file in a project. Change it there, or in a database migration, and check again." };
-  if (/^scripts(?:-start)?:/.test(f.id)) return { kind: "hand", why: "First ask the user whether they added this code. If they did, they can accept it with approve. If not, the site was probably broken into, and taking the code out is only the first step: find out how it got in." };
-  if (f.id.startsWith("files:")) return { kind: "hand", why: "The user takes the file off the live site and replaces the keys in it. In the project, only stop it from being published again." };
-  if (/^keys(?:-test)?:/.test(f.id)) return { kind: "hand", why: "The user makes a new key and switches the old one off, because it has been public. In the project, move the call that needs it to the server, so that the new key never reaches the browser." };
-  if (f.check === "site") return { kind: "hand", why: "Headers can stop parts of a site from working. Start with a CSP that only reports." };
-  if (f.id.startsWith("major:")) return { kind: "hand", why: "Pick one package. Each major update is a fix of its own." };
-  return { kind: "hand", why: "This changes code, so the change has to be agreed first." };
-}
-var sensitive = (f) => /^(?:workflow:(?!.*:unpinned$)|(?:secret|login|route|files|keys|keys-test|scripts|scripts-start):)/.test(f.id);
-function projects(f, repos, only) {
-  if (only) return repos.filter((r) => r === only);
-  const at2 = f.id.match(/^(?:secret|login|route|workflow):(.+)$/)?.[1];
-  if (at2) return repos.filter((r) => at2.startsWith(`${r}:`));
-  const names = /* @__PURE__ */ new Set([...f.scopes ?? [], ...(f.matches ?? []).map((m) => m.repo), ...f.id.startsWith("major:") ? [f.item] : []]);
-  return repos.filter((r) => names.has(basename6(r)));
-}
-var WANTED = ["test", "lint", "typecheck", "type-check", "check-types", "build"];
-var RISKY = /migrat|deploy|publish|\brelease\b|db[: ]push|db[: ]seed|db[: ]reset|--prod\b/i;
-function scriptText(scripts, name, seen = /* @__PURE__ */ new Set()) {
-  if (seen.has(name)) return "";
-  seen.add(name);
-  const own2 = ["pre" + name, name, "post" + name].map((n) => scripts[n]).filter((x) => typeof x === "string").join("\n");
-  return [own2, ...Object.keys(scripts).filter((n) => new RegExp(`(?:run|run-s|run-p|npm|pnpm|yarn|bun|npm-run-all|concurrently)\\b[^\\n]*(?<![\\w:-])${n.replace(/[$.*+?()[\]{}|^\\]/g, "\\$&")}(?![\\w:-])`).test(own2)).map((n) => scriptText(scripts, n, seen))].join("\n");
-}
-var MANAGER = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "uv.lock": "uv", "poetry.lock": "poetry" };
-var folderOf2 = (f) => dirname3(f) === "." ? "" : dirname3(f);
-function nearest(files, from, want) {
-  for (let d = from; ; d = folderOf2(d)) {
-    const hit = files.find((f) => folderOf2(f) === d && want(basename6(f)));
-    if (hit || !d) return hit;
-  }
-}
-var install = (root, lock) => {
-  switch (MANAGER[basename6(lock)]) {
-    case "npm":
-      return ["npm", "ci", "--no-audit", "--no-fund"];
-    case "pnpm":
-      return ["pnpm", "install", "--frozen-lockfile"];
-    case "yarn":
-      return ["yarn", "install", readFileSync7(join11(root, lock), "utf8").includes("__metadata:") ? "--immutable" : "--frozen-lockfile"];
-    case "bun":
-      return ["bun", "install", "--frozen-lockfile"];
-    case "uv":
-      return ["uv", "sync", "--frozen"];
-    default:
-      return ["poetry", "install"];
-  }
-};
-function findChecks(root, files, near) {
-  const real2 = files.filter((f) => !isSample(f)), locks = /* @__PURE__ */ new Set(), manifests = /* @__PURE__ */ new Set(), skipped = [], checks = [];
-  for (const f of near.length ? near : [""]) {
-    const at2 = f ? folderOf2(f) : "", lock = LOCKS.has(basename6(f)) ? f : nearest(real2, at2, (b) => LOCKS.has(b)), manifest = nearest(real2, at2, (b) => b === "package.json");
-    if (manifest) manifests.add(manifest);
-    if (lock) {
-      locks.add(lock);
-      const top = nearest(real2, folderOf2(lock), (b) => b === "package.json");
-      if (top) manifests.add(top);
-    }
-  }
-  for (const m of manifests) {
-    const scripts = (readJson(join11(root, m)) ?? {}).scripts, lock = nearest(real2, folderOf2(m), (b) => LOCKS.has(b) && !["uv", "poetry"].includes(MANAGER[b])), pm = lock ? MANAGER[basename6(lock)] : "npm";
-    if (!isObject(scripts)) continue;
-    for (const s of WANTED) {
-      if (typeof scripts[s] !== "string" || /no test specified/.test(scripts[s])) continue;
-      const label = `${folderOf2(m) ? `${folderOf2(m)}: ` : ""}${s}`;
-      if (RISKY.test(scriptText(scripts, s))) {
-        skipped.push(`${label} (it may deploy, publish or change a database)`);
-        continue;
-      }
-      checks.push({ dir: folderOf2(m), label, cmd: [pm, "run", s] });
-    }
-  }
-  const python = [...locks].find((l) => MANAGER[basename6(l)] === "uv");
-  if (python && real2.some((f) => /(^|\/)(?:test_[^/]+|[^/]+_test)\.py$/.test(f))) checks.push({ dir: folderOf2(python), label: "pytest", cmd: ["uv", "run", "--frozen", "pytest"] });
-  return { installs: [...locks].map((l) => ({ dir: folderOf2(l), label: `install (${l})`, cmd: install(root, l) })), checks, skipped };
-}
-var SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
-function setVersion(body, name, to) {
-  let out = body;
-  for (const s of SECTIONS) {
-    const open3 = out.search(new RegExp(`"${s}"\\s*:\\s*\\{`));
-    if (open3 < 0) continue;
-    const from = out.indexOf("{", open3), end = out.indexOf("}", from);
-    const part = out.slice(from, end).replace(new RegExp(`("${name.replace(/[.]/g, "\\.")}"\\s*:\\s*")([^"]*)(")`), (all2, a, range, z) => {
-      const v = to(range);
-      return v === null ? all2 : `${a}${v}${z}`;
-    });
-    out = out.slice(0, from) + part + out.slice(end);
-  }
-  return out;
-}
-var PLAIN = /^([~^=v]?)(\d+\.\d+\.\d+[\w.+-]*)$/;
-var has = (root, lock, r, version = r.from) => parseLock(lock, readFileSync7(join11(root, lock), "utf8")).all.some((p) => p.name.toLowerCase() === r.name.toLowerCase() && p.version === version);
-function wantedBy(root, lock, name) {
-  const packages = readJson(join11(root, lock))?.packages;
-  if (!isObject(packages)) return [];
-  return Object.entries(packages).flatMap(([p, v]) => {
-    const range = isObject(v) && isObject(v.dependencies) ? v.dependencies[name] : void 0;
-    return p && typeof range === "string" && isObject(v) ? [`${p.slice(p.lastIndexOf("node_modules/") + 13)} ${v.version} wants ${range}`] : [];
-  });
-}
-function applyPackage(root, files, r, go) {
-  const real2 = files.filter((f) => !isSample(f)), locks = real2.filter((f) => LOCKS.has(basename6(f)) && r.ecosystem === "PyPI" === ["uv", "poetry"].includes(MANAGER[basename6(f)]) && has(root, f, r));
-  const write = (f, body) => writeFileSync2(join11(root, f), body), read4 = (f) => readFileSync7(join11(root, f), "utf8");
-  let done = 0;
-  if (r.ecosystem === "PyPI") for (const f of real2.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) {
-    const old = read4(f), now = old.replace(new RegExp(`^(\\s*${r.name.replace(/[-_.]+/g, "[-_.]+")}(?:\\[[^\\]]*\\])?\\s*==\\s*)${r.from.replace(/[.+]/g, "\\$&")}(?![\\w.+!-])`, "gim"), `$1${r.to}`);
-    if (old === now) continue;
-    if (/--hash=/.test(old)) return `${f} pins file hashes, so it has to be made again with the tool that wrote it`;
-    write(f, now);
-    done++;
-  }
-  for (const lock of locks) {
-    const pm = MANAGER[basename6(lock)], cwd = join11(root, folderOf2(lock));
-    const tool = (args) => {
-      const x = go(pm, args, cwd);
-      return x.missing ? `${pm} is not installed here` : x.code === 0 ? null : `${pm} ${args[0]} stopped with an error:
-${lastLines(x)}`;
-    };
-    if (pm === "uv") {
-      const e = tool(["lock", "--upgrade-package", `${r.name}==${r.to}`]);
-      if (e) return e;
-    } else if (pm === "npm" || pm === "pnpm") {
-      const relock = () => tool(pm === "npm" ? ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] : ["install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"]);
-      const manifests = real2.filter((f) => basename6(f) === "package.json" && nearest(real2, folderOf2(f), (b) => LOCKS.has(b)) === lock), before = /* @__PURE__ */ new Map();
-      for (const f of manifests) {
-        const ranges = [], old = read4(f);
-        setVersion(old, r.name, (x) => {
-          ranges.push(x);
-          return null;
-        });
-        if (!ranges.length) continue;
-        const odd = ranges.find((x) => {
-          const m = x.match(PLAIN);
-          return !m || isMajor(m[2], r.to) && compare(m[2], r.to) < 0;
-        });
-        if (odd) return `${f} asks for ${r.name} as "${quote(odd, 60)}", which Watch won't change by itself`;
-        if (ranges.some((x) => compare(x.match(PLAIN)[2], r.to) < 0)) before.set(f, old);
-      }
-      if (before.size) {
-        const older = (x) => compare(x.match(PLAIN)[2], r.to) < 0;
-        for (const [f, old] of before) write(f, setVersion(old, r.name, (x) => older(x) ? r.to : null));
-        let e = relock();
-        if (e) return e;
-        for (const [f, old] of before) write(f, setVersion(old, r.name, (x) => older(x) ? `${x.match(PLAIN)[1]}${r.to}` : null));
-        e = relock();
-        if (e) return e;
-      }
-      if (has(root, lock, r) && pm === "npm") {
-        const e = tool(["update", r.name, "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"]);
-        if (e) return e;
-      }
-    } else return `Watch can't update ${lock} by itself`;
-    if (has(root, lock, r)) {
-      const by = pm === "npm" ? wantedBy(root, lock, r.name) : [];
-      return `other packages still hold ${r.name} at ${r.from}${by.length ? `: ${by.slice(0, 6).map((x) => quote(x, 120)).join("; ")}` : ""}`;
-    }
-    done++;
-  }
-  return done ? null : "it isn't pinned in a file Watch can change";
-}
-var store = () => join11(stateDir(), "fixes.json");
-var load = () => {
-  const x = readJson(store());
-  return Array.isArray(x) ? x : [];
-};
-var save = (f) => writeJson(store(), [...load().filter((x) => x.name !== f.name), f]);
-var slug = (s) => s.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/\.{2,}/g, ".").replace(/^[-.]+|[-.]+$/g, "").slice(0, 50).replace(/[-.]+$/, "");
-var key = (p) => `${p.ecosystem}:${p.name}@${p.version}`;
-var real = (ps) => ps.filter((p) => !p.sample).map(key);
-var nowAt = (root, r) => [...new Set(readRepo(root).locked.filter((p) => !p.sample && p.ecosystem === r.ecosystem && p.name.toLowerCase() === r.name.toLowerCase() && (compare(p.version, r.to) ?? 0) >= 0).map((p) => p.version))].join(", ") || r.to;
-function installScripts(root, files) {
-  return files.filter((f) => MANAGER[basename6(f)] === "npm" && !isSample(f)).flatMap((f) => {
-    const ps = readJson(join11(root, f))?.packages;
-    return isObject(ps) ? Object.entries(ps).filter(([p, v]) => p && isObject(v) && v.hasInstallScript).map(([p, v]) => `${p.slice(p.lastIndexOf("node_modules/") + 13)}@${v.version}`) : [];
-  });
-}
-function gitIn(go, cwd) {
-  const maybe = (...args) => {
-    const r = go("git", args, cwd);
-    return r.code === 0 ? r.out.trim() : null;
-  };
-  return { maybe, must: (...args) => {
-    const r = go("git", args, cwd);
-    return r.code === 0 ? r.out.trim() : stop(`git ${args[0]} failed:
-${lastLines(r)}`);
-  } };
-}
-function runChecks(fix2, when, go, say2) {
-  const out = {}, logs = join11(stateDir(), "fixes", `${fix2.name}-logs`);
-  mkdirSync3(logs, { recursive: true, mode: 448 });
-  let ready = true;
-  for (const c of [...fix2.installs, ...fix2.checks]) {
-    const setup = fix2.installs.includes(c), at2 = join11(fix2.dir, fix2.prefix, c.dir);
-    if (!setup && !ready) {
-      out[c.label] = "not run";
-      continue;
-    }
-    const r = c.shell ? go(c.cmd[0], [], at2, void 0, true) : go(c.cmd[0], c.cmd.slice(1), at2);
-    out[c.label] = r.missing ? "not run" : r.timedOut ? "timed out" : r.code === 0 ? "passed" : "failed";
-    const log = join11(logs, `${when}-${slug(c.label)}.log`);
-    writeFileSync2(log, all(r), { mode: 384 });
-    say2(`  ${c.label}: ${r.missing ? `not run, ${c.cmd[0]} is not installed here` : out[c.label]}${["failed", "timed out"].includes(out[c.label]) ? `. Log: ${tilde(log)}` : ""}`);
-    if (setup && out[c.label] !== "passed") ready = false;
-  }
-  return out;
-}
-function own(fix2, go) {
-  const g = gitIn(go, fix2.dir), top = existsSync8(join11(fix2.dir, ".git")) ? g.maybe("rev-parse", "--show-toplevel") : null;
-  if (!top || realpathSync3(top) !== realpathSync3(fix2.dir) || dirname3(fix2.dir) !== join11(stateDir(), "fixes")) stop(`Watch's copy in ${tilde(fix2.dir)} is missing or damaged. Look at it, then remove it.`);
-  return g;
-}
-function tidy(fix2, go) {
-  const g = own(fix2, go);
-  g.must("checkout-index", "-a", "-f");
-  g.must("clean", "-fdq");
-}
-var worse = (before, after) => Object.keys(after).filter((k) => after[k] !== "passed" && before[k] === "passed");
-function pick2(n) {
-  const s = loadScan();
-  if (!s) return stop("Nothing has been checked yet. Run a check first.");
-  return (/^\d+$/.test(n) ? s.findings[Number(n) - 1] : void 0) ?? stop(`No finding ${quote(n, 20)} in the last check. See: list`);
-}
-function target(f, only) {
-  const repos = loadConfig().repos, found = projects(f, repos, only);
-  if (found.length === 1) return found[0];
-  return stop(only ? `Not a watched project: ${tilde(only)}` : `Say which project, with --in <folder>:
-${(found.length ? found : repos).map((r) => `  ${tilde(r)}`).join("\n")}`);
-}
-async function goodVersion(f, get2) {
-  const r = route(f);
-  if (r.kind !== "package") return { finding: f };
-  const info = await (r.ecosystem === "npm" ? npmInfo(r.name, get2) : pypiInfo(r.name, get2));
-  if (!info.ok) return stop(`Could not look up the versions of ${r.name}: ${info.error}. Try again later.`);
-  const list4 = info.value.versions.filter((v) => isStable(v.version) && !isMajor(r.from, v.version) && (compare(v.version, r.to) ?? -1) >= 0).sort((a2, b) => compare(a2.version, b.version) ?? 0), usable = list4.filter((v) => !v.deprecated).slice(0, 100);
-  const a = usable.length ? await advisories(usable.map((v) => ({ ecosystem: r.ecosystem, name: r.name, version: v.version })), pickFix, get2) : null;
-  if (a && !a.ok) return stop(`Could not look up the versions of ${r.name}: osv.dev: ${a.error}. Try again later.`);
-  if (a?.ok && a.value.incomplete) stop(`Could not look up the versions of ${r.name}: ${a.value.incomplete}. Try again later.`);
-  const good = usable.find((v) => !(a?.ok && a.value.found.has(`${r.ecosystem}:${r.name}@${v.version}`)))?.version;
-  if (!good) return { finding: { ...f, available: void 0 }, why: `Every version of ${r.name} from ${r.to} on, up to the next major one, is withdrawn or has a known vulnerability.` };
-  return { finding: { ...f, available: good }, why: good === r.to ? void 0 : `Not ${r.to}, where the reported problem is fixed: ${list4.find((v) => v.version === r.to)?.deprecated ? "that release is marked as withdrawn or deprecated" : "that release is not available or has a known vulnerability of its own"}.` };
-}
-async function plan(n, only, get2, say2) {
-  const { finding: f, why } = await goodVersion(pick2(n), get2), r = route(f);
-  say2(`${quote(f.item, 140)}: ${quote(f.change, 400)}`);
-  if (r.kind === "no") {
-    say2(r.why);
-    return;
-  }
-  say2(`Project: ${tilde(target(f, only))}`);
-  if (r.kind === "package") say2(`Change: ${r.name} ${r.from} to ${r.to}`);
-  if (why) say2(why);
-  say2(r.why);
-  if (f.source_url) say2(`Source: ${f.source_url}`);
-  say2(r.kind === "package" ? "Go ahead: fix start" : "Ask first: agree the change with the user before fix start.");
-}
-async function start(n, only, extra, go, get2, say2) {
-  const { finding: f, why: chosen } = await goodVersion(pick2(n), get2), r = route(f);
-  if (chosen) say2(chosen);
-  if (r.kind === "no") stop(r.why);
-  const project = target(f, only), here = gitIn(go, project), top = here.maybe("rev-parse", "--show-toplevel");
-  if (!top) return stop(`${tilde(project)} is not in git, so there is no branch to put a fix on.`);
-  const prefix = here.must("rev-parse", "--show-prefix").replace(/\/$/, ""), id = slug(r.kind === "package" ? `${r.name}-${r.to}` : f.item) || "fix", name = `${slug(basename6(project))}-${id}`, branch = `watch/${id}`, dir = join11(stateDir(), "fixes", name);
-  const open3 = load().find((x) => x.name === name);
-  if (open3) stop(`Already started: ${name}, in ${tilde(open3.dir)}${open3.pr ? `. Pull request: ${open3.pr}` : ""}. To start over: fix drop ${name}`);
-  if (existsSync8(dir)) stop(`${tilde(dir)} is in the way. Look at it, then move it.`);
-  if (here.maybe("rev-parse", "--verify", "-q", `refs/heads/${branch}`)) stop(`The branch ${branch} exists already. Look at it first.`);
-  const url = here.maybe("remote", "get-url", "origin");
-  let base, baseBranch;
-  if (url) {
-    const refs = here.maybe("ls-remote", "--symref", "origin", "HEAD", `refs/heads/${branch}`);
-    if (refs === null) return stop("Could not reach the project's origin, so its newest version is unknown.");
-    if (refs.includes(`refs/heads/${branch}
-`) || refs.endsWith(`refs/heads/${branch}`)) stop(`${branch} is on origin already. Someone may have prepared this fix.`);
-    baseBranch = refs.match(/^ref: refs\/heads\/(\S+)\s+HEAD/m)?.[1] ?? stop("Could not tell which branch of origin is the main one.");
-    here.must("fetch", "--no-tags", "origin", `+refs/heads/${baseBranch}:refs/remotes/origin/${baseBranch}`);
-    base = here.must("rev-parse", `refs/remotes/origin/${baseBranch}`);
-  } else {
-    base = here.must("rev-parse", "HEAD");
-    baseBranch = here.maybe("symbolic-ref", "--short", "HEAD") ?? "HEAD";
-    say2("This project has no origin, so the fix starts from its last commit and can't become a pull request.");
-  }
-  const github = url?.match(/^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
-  if (github && r.name) {
-    const prs = go("gh", ["pr", "list", "--repo", github, "--state", "open", "--search", `${r.name} in:title`, "--json", "url,title", "--limit", "5"], project);
-    let list4 = null;
-    try {
-      list4 = prs.code === 0 ? JSON.parse(prs.out) : null;
-    } catch {
-    }
-    say2(list4 === null ? "Could not look for an open pull request about this package." : list4.length ? `Open pull requests that may already fix this: ${list4.map((p) => `${p.url} (${quote(p.title, 80)})`).join(", ")}` : "No open pull request names this package.");
-  }
-  mkdirSync3(dirname3(dir), { recursive: true, mode: 448 });
-  here.must("worktree", "add", "-q", "-b", branch, dir, base);
-  const root = join11(dir, prefix), undo = () => {
-    here.maybe("worktree", "remove", "--force", dir);
-    here.maybe("branch", "-D", branch);
-  };
-  try {
-    if (!existsSync8(root)) stop(`${baseBranch} on origin has no ${prefix}, so there is nothing to fix there.`);
-    const repo = readRepo(root), end = f.id.match(/^(?:secret|login|route|workflow):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
-    const there = r.name ? real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`) : end ? [...checkSecrets([repo]), ...checkLogins([repo]), ...checkRoutes([repo]), ...checkWorkflows([repo])].some((x) => x.id.endsWith(`${root}${end}`)) : true;
-    if (!there) stop(repo.problems.length ? `Could not tell whether ${baseBranch} still has this: ${repo.problems.join(", ")}.` : `The newest ${baseBranch} doesn't have this problem. Your folder may be behind it, or the change isn't shared yet.`);
-    const near = r.name ? repo.files.filter((x) => LOCKS.has(basename6(x)) && !isSample(x) && has(root, x, r) || r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x)) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename6(project)).map((m) => m.file))];
-    const found = findChecks(root, repo.files, near);
-    const fix2 = { name, finding: f, project, dir, prefix, branch, base, baseBranch, github, auto: false, installs: found.installs, checks: [...found.checks, ...extra.map((c) => ({ dir: "", label: c, cmd: [c], shell: true }))], skipped: found.skipped, before: {}, locked: real(repo.locked), scripts: installScripts(root, repo.files), started: (/* @__PURE__ */ new Date()).toISOString() };
-    say2(`Working in ${tilde(root)}, on ${branch}, from ${baseBranch} at ${base.slice(0, 7)}.
-The project's checks before the fix:`);
-    if (f.action === "remove") {
-      say2("  Not run, because installing this package could run it.");
-      fix2.before = {};
-    } else fix2.before = runChecks(fix2, "before", go, say2);
-    for (const s of fix2.skipped) say2(`  Skipped: ${s}`);
-    if (!fix2.checks.length) say2("  None found. Without tests, nobody knows whether the fix breaks something.");
-    tidy(fix2, go);
-    if (r.kind === "package") {
-      const why = applyPackage(root, repo.files, r, go);
-      if (why) {
-        gitIn(go, dir).must("reset", "-q", "--hard", base);
-        say2(`Not changed by itself: ${why}.
-Make the change by hand in that folder, after agreeing it with the user. Then: fix test ${name}`);
-      } else {
-        fix2.auto = true;
-        fix2.now = nowAt(root, r);
-        say2(`Updated ${r.name} to ${fix2.now}. Next: fix test ${name}`);
-      }
-    } else say2(`${r.why}
-Make the change in that folder. Then: fix test ${name}`);
-    save(fix2);
-  } catch (e) {
-    undo();
-    throw e;
-  }
-}
-function current(name) {
-  const open3 = load();
-  if (!name && open3.length === 1) return open3[0];
-  return open3.find((x) => x.name === name) ?? stop(open3.length ? `Which fix?
-${open3.map((x) => `  ${x.name}`).join("\n")}` : "No fix has been started.");
-}
-async function check(fix2, go, f, say2) {
-  const g = own(fix2, go), root = join11(fix2.dir, fix2.prefix), notes = [], r = route(fix2.finding);
-  delete fix2.tested;
-  save(fix2);
-  g.must("add", "-A");
-  const tree = g.must("write-tree");
-  if (tree === g.must("rev-parse", `${fix2.base}^{tree}`)) stop("Nothing has been changed yet.");
-  say2(`Files changed:
-${g.must("diff", "--cached", "--stat", fix2.base)}`);
-  const repo = readRepo(root), old = new Set(fix2.locked), added = repo.locked.filter((p) => !p.sample && !old.has(key(p)));
-  if (repo.problems.length) stop(`Could not read: ${repo.problems.join(", ")}`);
-  let clean = true;
-  if (added.length) {
-    const own2 = privateScopes([fix2.project]), hidden2 = (p) => isPrivate(p.name, [...loadConfig().private, ...own2.patterns]) || p.ecosystem === "npm" && own2.everything, ask2 = added.filter((p) => !hidden2(p));
-    if (ask2.length < added.length) {
-      clean = false;
-      notes.push(`${added.length - ask2.length} new package versions are private, so they were not looked up.`);
-    }
-    const a = ask2.length ? await advisories(ask2, pickFix, f) : null;
-    if (a && !a.ok) return stop(`Nothing was installed: osv.dev could not be asked about the new versions (${a.error}). Try again later.`);
-    if (a?.ok) {
-      if (a.value.incomplete) stop(`Nothing was installed: ${a.value.incomplete}. Try again later.`);
-      for (const [k, list4] of a.value.found) {
-        if (list4.some((x) => x.severity === "MALICIOUS")) stop(`Nothing was installed: ${quote(k, 120)} is reported as malicious.`);
-        clean = false;
-        notes.push(`${quote(k, 120)} has known vulnerabilities of its own: ${list4.map((x) => x.id).join(", ")}.`);
-      }
-    }
-    const scripts = installScripts(root, repo.files).filter((x) => !fix2.scripts.includes(x) && added.some((p) => key(p) === `npm:${x}`));
-    if (scripts.length) notes.push(`These new versions run a script when installed: ${scripts.map((x) => quote(x, 80)).join(", ")}.`);
-  }
-  if (r.name && real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`)) stop(`${r.name} ${r.from} is still there.`);
-  say2("The project's checks after the fix:");
-  const after = runChecks(fix2, "after", go, say2), bad = worse(fix2.before, after);
-  tidy(fix2, go);
-  for (const n of notes) say2(n);
-  fix2.tested = { tree, after, notes, clean };
-  save(fix2);
-  if (bad.length) {
-    say2(`Worked before the fix and doesn't now: ${bad.join(", ")}. Correct the fix and test again, or stop. No pull request can be opened like this.`);
-    return 1;
-  }
-  say2(`Nothing that worked before is broken.${clean ? "" : " Because of the notes above, the pull request will be a draft. Tell the user about them first."} Next: fix pr ${fix2.name}`);
-  return 0;
-}
-function prBody(fix2, note, files, added, removed) {
-  const f = fix2.finding, t = fix2.tested, repo = basename6(fix2.project), out = ["## What this fixes", "", `${quote(f.item, 140)}: ${quote(f.change, 400)}`];
-  if (f.source_url) out.push("", `Source: ${f.source_url}`);
-  const where = (f.matches ?? []).filter((m) => m.repo === repo).slice(0, 10);
-  if (where.length) out.push("", `Found in: ${where.map((m) => `${quote(m.file, 160)}:${m.line}`).join(", ")}`);
-  if (note) out.push("", note.trim());
-  if (added.length || removed.length) {
-    const some = (xs) => xs.slice(0, 30).map((x) => quote(x.replace(/^\w+:/, ""), 100)).join(", ") + (xs.length > 30 ? `, and ${xs.length - 30} more` : "");
-    out.push("", "## Package versions", "", ...removed.length ? [`- Gone: ${some(removed)}`] : [], ...added.length ? [`- New: ${some(added)}`] : []);
-  }
-  out.push("", "## Checks", "");
-  const labels = [...fix2.installs, ...fix2.checks].map((c) => c.label);
-  if (labels.length) out.push("| Check | Before | After |", "| --- | --- | --- |", ...labels.map((l) => `| ${quote(l, 80)} | ${fix2.before[l] ?? "not run"} | ${t.after[l] ?? "not run"} |`));
-  if (!fix2.checks.length) out.push(`${labels.length ? "\n" : ""}No tests, lint or build were found, so nothing shows whether this breaks something.`);
-  else if (!tested(fix2)) out.push("", "No test of this project passed on this change, so check by hand that it works.");
-  for (const s of fix2.skipped) out.push("", `Not run: ${quote(s, 200)}`);
-  const tests = files.filter((x) => /(^|\/)(tests?|specs?|__tests__|e2e)\/|[._-](test|spec)\.|(^|\/)test_[^/]*$/i.test(x));
-  if (tests.length) out.push("", `This also changes tests: ${tests.slice(0, 10).map((x) => quote(x, 120)).join(", ")}`);
-  for (const n of t.notes) out.push("", quote(n, 400));
-  out.push("", "---", "Prepared with [MAXME Watch](https://github.com/maxme-dev/maxme-watch). Read it before you merge.");
-  return out.join("\n") + "\n";
-}
-var tested = (fix2) => fix2.checks.some((c) => /(^|: )test$|^pytest$/.test(c.label) && fix2.tested?.after[c.label] === "passed");
-function pullRequest(fix2, title, note, go, say2) {
-  if (fix2.pr) stop(`It has a pull request already: ${fix2.pr}`);
-  const g = own(fix2, go), r = route(fix2.finding), t = fix2.tested ?? stop(`Test it first: fix test ${fix2.name}`);
-  const head2 = title ?? (fix2.auto ? `Update ${r.name} from ${r.from} to ${fix2.now ?? r.to}` : stop('Give it a title: --title "..."'));
-  if (worse(fix2.before, t.after).length) stop(`Worked before the fix and doesn't now: ${worse(fix2.before, t.after).join(", ")}. Nothing was pushed.`);
-  if (g.must("symbolic-ref", "--short", "HEAD") !== fix2.branch) stop(`The folder is no longer on ${fix2.branch}.`);
-  if (g.maybe("diff", "--quiet") === null || g.must("ls-files", "--others", "--exclude-standard") || g.must("write-tree") !== t.tree) stop(`Something changed after the test. Run it again: fix test ${fix2.name}`);
-  const diff = g.must("diff", "--cached", "--no-ext-diff", "--no-textconv", fix2.base), lines = [...diff.split("\n").filter((l) => l.startsWith("+")), head2, note ?? ""];
-  if (lines.some((l) => secretsIn(l).some((s) => s.sure))) stop("The change or its text holds what looks like a real key. Nothing was committed or pushed.");
-  const seen = fix2.github ? go("gh", ["repo", "view", fix2.github, "--json", "visibility", "--jq", ".visibility"], fix2.dir) : void 0;
-  const hidden2 = seen?.code === 0 && /^(?:PRIVATE|INTERNAL)$/.test(seen.out.trim()), as = [];
-  const shown2 = (email) => /@users\.noreply\.github\.com$/.test(email) || (g.maybe("log", "--format=%ae%n%ce", fix2.base) ?? "").split("\n").includes(email);
-  if (seen?.code === 0 && !hidden2 && !shown2(g.maybe("config", "user.email") ?? "")) {
-    const me = go("gh", ["api", "user", "--jq", '"\\(.id)+\\(.login)@users.noreply.github.com"'], fix2.dir).out.trim();
-    if (!/^\d+\+[\w-]+(?:\[bot\])?@users\.noreply\.github\.com$/.test(me)) stop("This project is public and your git address isn't in it yet. Watch could not get your GitHub no-reply address, so it committed nothing. Set one for this project: git config user.email <address>");
-    as.push("-c", `user.email=${me}`);
-    say2("The project is public, so the commit uses your GitHub no-reply address.");
-  }
-  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) g.must(...as, "commit", "-q", "-m", head2, "-m", "Prepared with MAXME Watch.");
-  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) stop(`A commit hook changed the files. Test again: fix test ${fix2.name}`);
-  const kept = `The fix is committed on ${fix2.branch}, on this computer only.`;
-  if (!fix2.github) return say2(`${kept} This project has no origin on github.com, so Watch can't open a pull request.`);
-  if (seen.code !== 0) stop(`${kept} ${seen.missing ? "GitHub's command-line tool, gh, is not installed." : `GitHub could not be asked about the project:
-${lastLines(seen)}`}`);
-  if (!hidden2 && g.must("log", "--format=%ae%n%ce", `${fix2.base}..HEAD`).split("\n").some((e) => !shown2(e))) stop(`${kept} It was not pushed: a commit on it shows an email address that this public project doesn't have yet.`);
-  if (sensitive(fix2.finding) && !hidden2) return say2(`${kept} It was not pushed: the project is public, and a pull request would show everyone the problem before it is fixed. Merge it yourself, or use a private security advisory on GitHub.`);
-  const repo = readRepo(join11(fix2.dir, fix2.prefix)), now = real(repo.locked), files = g.must("diff", "--name-only", fix2.base, "HEAD").split("\n");
-  const body = prBody(fix2, note, files, now.filter((x) => !fix2.locked.includes(x)), fix2.locked.filter((x) => !now.includes(x)));
-  const draft = !fix2.auto || !t.clean || !tested(fix2) || Object.values(t.after).some((x) => x !== "passed");
-  g.must("push", "origin", `refs/heads/${fix2.branch}:refs/heads/${fix2.branch}`);
-  const made = go("gh", ["pr", "create", "--repo", fix2.github, "--base", fix2.baseBranch, "--head", fix2.branch, "--title", head2, "--body-file", "-", ...draft ? ["--draft"] : []], fix2.dir, body);
-  const link = made.out.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0];
-  if (made.code !== 0 || !link) return stop(`The branch ${fix2.branch} was pushed, but the pull request could not be opened:
-${lastLines(made)}`);
-  fix2.pr = link;
-  save(fix2);
-  say2(`${draft ? "Draft pull request" : "Pull request"}: ${link}
-Merging is up to the user. Afterwards: fix drop ${fix2.name}`);
-}
-function drop2(fix2, go, say2) {
-  const g = gitIn(go, fix2.project);
-  if (existsSync8(fix2.dir)) {
-    const inner = own(fix2, go);
-    if (inner.must("status", "--porcelain")) stop(`It has changes that aren't committed. To throw them away, in your own terminal: git -C ${tilde(fix2.project)} worktree remove --force ${tilde(fix2.dir)}`);
-    g.must("worktree", "remove", fix2.dir);
-  } else g.maybe("worktree", "prune");
-  const empty = g.maybe("rev-parse", `refs/heads/${fix2.branch}`) === fix2.base;
-  if (empty) g.maybe("branch", "-D", fix2.branch);
-  rmSync2(`${fix2.dir}-logs`, { recursive: true, force: true });
-  writeJson(store(), load().filter((x) => x.name !== fix2.name));
-  say2(`Removed Watch's copy.${empty ? "" : ` The branch ${fix2.branch} is still in the project.`}`);
-}
-async function fix(args, tools = {}) {
-  const go = tools.run ?? run2, say2 = tools.say ?? ((s) => console.log(s)), extra = [], rest = [];
-  let only, title, note;
-  try {
-    for (let i = 0; i < args.length; i++) {
-      if (!args[i].startsWith("--")) {
-        rest.push(args[i]);
-        continue;
-      }
-      const v = args[++i] ?? stop(`${args[i - 1]} needs a value.`);
-      if (args[i - 1] === "--in") only = v;
-      else if (args[i - 1] === "--run") extra.push(v);
-      else if (args[i - 1] === "--title") title = v;
-      else if (args[i - 1] === "--note") note = v;
-      else stop(`Unknown option: ${args[i - 1]}`);
-    }
-    const [what, id] = rest;
-    if ((what === "plan" || what === "start") && !id) stop(`Which finding? fix ${what} <number>`);
-    switch (what) {
-      case "plan":
-        await plan(id, only, tools.fetch ?? fetch, say2);
-        return 0;
-      case "start":
-        await start(id, only, extra, go, tools.fetch ?? fetch, say2);
-        return 0;
-      case "test":
-        return await check(current(id), go, tools.fetch ?? fetch, say2);
-      case "pr":
-        pullRequest(current(id), title, note, go, say2);
-        return 0;
-      case "drop":
-        drop2(current(id), go, say2);
-        return 0;
-      case "list": {
-        const open3 = load();
-        say2(open3.length ? open3.map((x) => `${x.name}: ${x.pr ?? (x.tested ? "tested" : "started")}, in ${tilde(x.dir)}`).join("\n") : "No fix has been started.");
-        return 0;
-      }
-      default:
-        return stop("Use: fix plan <number>, fix start <number>, fix test, fix pr, fix drop or fix list");
-    }
-  } catch (e) {
-    if (!(e instanceof Stop)) throw e;
-    console.error(e.message);
-    return 1;
-  }
 }
 
 // src/serve.ts
@@ -4402,7 +4650,7 @@ function quietly(said) {
 async function approveInForms(args, ask2, install2 = applyPlugin, take = accept) {
   const scan2 = loadScan(), numbers = args.length ? [...new Set(args)] : (scan2?.findings ?? []).flatMap((f, i) => canApprove(f) ? [String(i + 1)] : []);
   if (!args.length && scan2 && !numbers.length) return "Nothing in the last check waits for your approval.";
-  const items = (numbers.length ? pick(scan2, numbers) : pick(scan2, [])).map((f, i) => ({ n: Number(numbers[i]), f, text: about(f, Number(numbers[i])) }));
+  const items = (numbers.length ? pick2(scan2, numbers) : pick2(scan2, [])).map((f, i) => ({ n: Number(numbers[i]), f, text: about(f, Number(numbers[i])) }));
   const said = [], missing2 = [];
   let done = 0, left = items.length, closed = false;
   const act = async ({ n, f }, a) => {
@@ -4437,7 +4685,7 @@ async function approveInForms(args, ask2, install2 = applyPlugin, take = accept)
     }
     said.push(`${n}. ${quote(f.item, 100)}: ${ok ? a === INSTALL ? "updated. Restart Claude Code, or run /reload-plugins, to load it." : "accepted." : `not done. ${why.join(" ")}`}`);
     if (ok) {
-      drop(f);
+      drop2(f);
       left--;
       done++;
     }
@@ -4600,8 +4848,8 @@ import { readFileSync as readFileSync8 } from "node:fs";
 import { resolve as resolve4 } from "node:path";
 
 // src/daily.ts
-import { mkdirSync as mkdirSync4, rmSync as rmSync3, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join12 } from "node:path";
+import { mkdirSync as mkdirSync5, rmSync as rmSync3, statSync as statSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join13 } from "node:path";
 var key2 = (f) => f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}${f.new_behaviour?.some((d) => d.strong) ? "\0serious" : ""}` : `${f.id}\0${fingerprint(f)}`;
 var keysOf = (f) => f.marks?.map((m) => `${f.id}\0${m}`) ?? [key2(f)];
 var isNews = (f) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:") || f.id.startsWith("scripts-start:");
@@ -4621,15 +4869,15 @@ function isDue(now = /* @__PURE__ */ new Date()) {
   return ![loadDaily()?.at, loadScan()?.at].some((at2) => at2 && sameDay(at2, now));
 }
 function claim(now = Date.now()) {
-  const lock = join12(stateDir(), "daily.lock");
+  const lock = join13(stateDir(), "daily.lock");
   try {
     if (now - statSync3(lock).mtimeMs < 36e5) return false;
     rmSync3(lock, { force: true });
   } catch {
   }
   try {
-    mkdirSync4(stateDir(), { recursive: true, mode: 448 });
-    writeFileSync3(lock, "", { flag: "wx", mode: 384 });
+    mkdirSync5(stateDir(), { recursive: true, mode: 448 });
+    writeFileSync4(lock, "", { flag: "wx", mode: 384 });
     return true;
   } catch {
     return false;
@@ -4726,6 +4974,7 @@ var HELP = `MAXME Watch: what changed under your Claude setup and projects.
 
   check                    look everything up and list what needs you
   list                     show the last check again
+  report [--open]          write the last check as a page on this computer, with scores
   add <folder>...          watch a project
   repos                    list watched projects
   private <name>...        never send these package names anywhere (@scope/* works)
@@ -4768,7 +5017,7 @@ Its own files are in ${tilde(stateDir())}.
 async function main([cmd, ...args]) {
   const cfg = loadConfig(), json = args.includes("--json"), folder = (p) => {
     const full = resolve5(p.replace(/^~(?=\/|$)/, homedir9()));
-    return existsSync9(full) ? realpathSync4(full) : full;
+    return existsSync11(full) ? realpathSync4(full) : full;
   };
   switch (cmd) {
     case "check": {
@@ -4785,6 +5034,23 @@ async function main([cmd, ...args]) {
       process.stdout.write(json ? JSON.stringify(s, null, 2) + "\n" : digest(s));
       return 0;
     }
+    case "report": {
+      const s = loadScan();
+      if (!s) {
+        console.error("Nothing has been checked yet. Run a check first.");
+        return 1;
+      }
+      const to = savePage(s);
+      console.log(to);
+      if (args.includes("--open")) {
+        const [tool, ...first] = process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["cmd", "/c", "start", ""] : ["xdg-open"], r = spawnSync4(tool, [...first, to], { stdio: "ignore", timeout: 1e4 });
+        if (r.status !== 0) {
+          console.error("Could not open it. Open that file in your browser.");
+          return 1;
+        }
+      }
+      return 0;
+    }
     case "add":
     case "exclude": {
       if (!args.length) {
@@ -4793,7 +5059,7 @@ async function main([cmd, ...args]) {
       }
       for (const a of args) {
         const f = folder(a);
-        if (!existsSync9(f) || !statSync4(f).isDirectory()) {
+        if (!existsSync11(f) || !statSync4(f).isDirectory()) {
           console.error(`Not a folder: ${a}`);
           return 2;
         }

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { tally } from "./behaviour.js";
 import { checkModels, checkVendors, retirements } from "./api.js";
@@ -12,8 +13,10 @@ import { toolSnapshots } from "./remote.js";
 import { checkPackages } from "./packages.js";
 import { checkScripts, readPages } from "./pages.js";
 import { readRepo, type Repo } from "./repos.js";
+import { savePage } from "./page.js";
 import { checkRoutes } from "./routes.js";
 import { checkKeys } from "./sitekeys.js";
+import { isOpen, rate } from "./score.js";
 import { checkSites } from "./sites.js";
 import { adopt, startingPoint } from "./startup.js";
 import { isHidden, loadBaseline, loadConfig, loadDecisions, saveBaseline, saveScan, type Config, type Scan } from "./state.js";
@@ -28,8 +31,11 @@ export const toBaseline = (s: Snapshot, by: BaselineEntry["approved_by"]): Basel
 
 const serious = (f: Finding) => Boolean(f.new_behaviour?.some((d) => d.strong));
 export function sortFindings(fs: Finding[]): Finding[] {
-  return [...fs].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || Number(serious(b)) - Number(serious(a)) || Number(Boolean(b.new_powers?.length)) - Number(Boolean(a.new_powers?.length)) || a.item.localeCompare(b.item));
+  return [...fs].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || (b.rating?.score ?? 0) - (a.rating?.score ?? 0) || Number(serious(b)) - Number(serious(a)) || Number(Boolean(b.new_powers?.length)) - Number(Boolean(a.new_powers?.length)) || a.item.localeCompare(b.item));
 }
+
+const hostOf = (site: string) => { try { return new URL(site.includes("://") ? site : `https://${site}`).hostname; } catch { return site; } };
+const originOf = (path: string) => { try { return execFileSync("git", ["-c", "core.fsmonitor=false", "-C", path, "remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return undefined; } };
 
 /** Keeps one check's crash from hiding the others. */
 async function guarded(name: string, check: Finding["check"], job: () => Promise<Finding[]>): Promise<Finding[]> {
@@ -99,7 +105,10 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
 
   const decisions = loadDecisions(), seen = new Set<string>(), unique = findings.filter((f) => !seen.has(f.id) && seen.add(f.id));
   const shown = unique.filter((f) => f.outcome !== "ignore" && !isHidden(f, decisions));
+  const open = new Map<string, boolean>();
+  await Promise.all(repos.filter((r) => shown.some((f) => f.outcome === "security" && f.id.startsWith(`secret:${r.path}:`))).map(async (r) => { const x = await isOpen(originOf(r.path)); if (x !== undefined) open.set(r.path, x); }));
+  for (const f of shown) f.rating = rate(f, { sites: cfg.sites.map(hostOf), open });
   const result: Scan = { at: new Date().toISOString(), findings: sortFindings(shown), notes, firstRun, ignored: unique.length - shown.length };
-  if (save) saveScan(result);
+  if (save) { saveScan(result); savePage(result); }
   return result;
 }

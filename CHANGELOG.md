@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0
+
+- Every finding about your projects, websites, accounts and computer now has a score from 0 to 100, with the reasons. It says how soon to look, not that something can be attacked. What couldn't be checked has no score
+- The report is also saved as a page on your computer, grouped by project, with the recommended fix and who does it. It loads nothing. Open it with `report --open`
+- Findings of one kind are now sorted by score instead of by name
+- A package that attackers already use goes to the top. Watch downloads the US government's public list for this, only when a vulnerable package was found
+- For a key in your code, Watch asks GitHub whether the project is public, without your sign-in
+
 ## 0.11.0
 
 - Watch now also looks for keys left on your computer, outside your projects: in command history, in Claude Code's saved chats, and in the settings of Claude Code, Cursor, Codex and Gemini. Claude Code saves what you paste and what a command shows, so a key can stay in a chat long after you used it

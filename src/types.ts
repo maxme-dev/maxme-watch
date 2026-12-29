@@ -5,6 +5,11 @@ export interface Power { type: "hook" | "permission" | "mcp" | "network" | "scri
 export interface Does { kind: "download" | "hidden" | "secret" | "startup" | "unread" | "run" | "eval" | "write" | "connect"; detail: string; file: string; line?: number; times?: number; strong?: boolean }
 export interface Match { repo: string; file: string; line: number; kind: "live" | "config" | "doc" | "test" }
 
+/** How soon to look, from 0 to 100, and why. */
+export interface Rating { score: number; why: string[] }
+/** What is known about a vulnerable package. `listed`: your project names it itself. `dev`: the lock file says nothing but development needs it. */
+export interface AdvisoryFacts { severity: string; listed: boolean; dev?: boolean; exploited?: boolean }
+
 export interface Finding {
   id: string;
   check: "tooling" | "api" | "package" | "code" | "site" | "cloud" | "computer";
@@ -32,6 +37,8 @@ export interface Finding {
   deadline?: string;
   /** What to do about it, in one sentence. */
   next?: string;
+  rating?: Rating;
+  advisory?: AdvisoryFacts;
   /** For plugin updates: the exact content that was reviewed. */
   plugin?: { id: string; hash: string; installs: { scope: string; projectPath?: string }[] };
   /** For changed items: the baseline entries that accepting would replace. */

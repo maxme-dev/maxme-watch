@@ -35,14 +35,14 @@ export interface Repo { path: string; name: string; /** Whether git says which f
 
 export function parseLock(file: string, body: string): { all: Locked[]; direct: Map<string, string> } {
   const all: Locked[] = [], direct = new Map<string, string>(), name = basename(file);
-  const npm = (n: string, v: string) => all.push({ ecosystem: "npm", name: n, version: v });
+  const npm = (n: string, v: string, devOnly = false) => all.push({ ecosystem: "npm", name: n, version: v, ...(devOnly ? { devOnly } : {}) });
   if (name === "package-lock.json" || name === "npm-shrinkwrap.json") {
     const j = JSON.parse(body) as Record<string, unknown>;
     if (isObject(j.packages)) for (const [path, p] of Object.entries(j.packages)) {
       const i = path.lastIndexOf("node_modules/");
       if (i < 0 || !isObject(p) || typeof p.version !== "string" || p.link) continue;
       const n = typeof p.name === "string" ? p.name : path.slice(i + 13);
-      npm(n, p.version);
+      npm(n, p.version, p.dev === true);
       if (i === 0) direct.set(path.slice(13), p.version);
     }
     else if (isObject(j.dependencies)) { const walk = (d: Record<string, unknown>, top: boolean) => { for (const [n, p] of Object.entries(d)) if (isObject(p) && typeof p.version === "string") { npm(n, p.version); if (top) direct.set(n, p.version); if (isObject(p.dependencies)) walk(p.dependencies, false); } }; walk(j.dependencies, true); }
@@ -73,8 +73,10 @@ export function parseLock(file: string, body: string): { all: Locked[]; direct: 
       if (n && v && !/^source = \{ (?:virtual|editable|directory)/m.test(block)) { all.push({ ecosystem: "PyPI", name: n, version: v }); direct.set(n.toLowerCase().replace(/[_.]+/g, "-"), v); }
     }
   }
-  const seen = new Set<string>();
-  return { all: all.filter((p) => { const k = `${p.name}@${p.version}`; return !seen.has(k) && seen.add(k); }), direct };
+  // The same version can be there twice. It is only for development when every copy is.
+  const seen = new Map<string, Locked>();
+  for (const p of all) { const k = `${p.name}@${p.version}`, had = seen.get(k); if (!had) seen.set(k, p); else if (!p.devOnly) delete had.devOnly; }
+  return { all: [...seen.values()], direct };
 }
 
 export function readRepo(path: string): Repo {
@@ -118,7 +120,7 @@ export function readRepo(path: string): Repo {
     for (const name of names) { const v = lockedVersion(f, name, true); if (v) { if (!isSample(f)) repo.names.add(name); repo.direct.push(mark({ ecosystem: "PyPI", name, version: v, file: f, dev: false, exact: true }, f)); } }
   }
   // Real use comes first, so a package that is also in a sample still counts.
-  const once = <T extends Locked>(xs: T[]) => { const seen = new Set<string>(); return [...xs.filter((p) => !p.sample), ...xs.filter((p) => p.sample)].filter((p) => { const k = `${p.ecosystem}:${p.name}@${p.version}`; return !seen.has(k) && seen.add(k); }); };
+  const once = <T extends Locked>(xs: T[]) => { const seen = new Map<string, T>(); for (const p of [...xs.filter((x) => !x.sample), ...xs.filter((x) => x.sample)]) { const k = `${p.ecosystem}:${p.name}@${p.version}`, had = seen.get(k); if (!had) seen.set(k, p); else if (!p.sample && !p.devOnly) delete had.devOnly; } return [...seen.values()]; };
   repo.locked = once(repo.locked);
   repo.direct = once(repo.direct);
   return repo;

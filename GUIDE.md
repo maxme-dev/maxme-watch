@@ -131,6 +131,36 @@ A changelog has to be RSS, Atom or Markdown with dated entries. Watch reads it o
 
 To approve updates before they arrive, turn auto-update off for each marketplace: `/plugin`, Marketplaces. While it is on, Watch can only tell you afterwards.
 
+## The score
+
+Every finding about your projects, websites, accounts and computer gets a score from 0 to 100. It says **how soon to look**, not how likely an attack is. The report always gives the reasons.
+
+| Score | Meaning |
+| --- | --- |
+| 80 to 100 | Look now |
+| 60 to 79 | This week |
+| 30 to 59 | With the next update |
+| Under 30 | Low |
+
+A vulnerable package starts from its published severity: critical 70, high 50, moderate 30, low 10. Without a published severity it starts from 50. Then:
+
+| What Watch knows | Change |
+| --- | --- |
+| Your project lists the package itself | +10 |
+| Another package brings it in | −10 |
+| The project's folder is named like a website you added, such as `acme.com` or `acme` | +10 |
+| Only development needs it, according to `package-lock.json` | −30 |
+| It is on the US government's [list of problems attackers already use](https://github.com/cisagov/kev-data) | At least 90 |
+| The package itself is malicious | 100 |
+
+Other findings start from a fixed value. For example, a secret key on a website is 95, a key in the code of a public project 90, of a private one 60, a login that is easy to fake 70, and an AI model that is already shut down 60. These numbers are our own choice, not a standard.
+
+What could not be checked gets no score, and neither do new or changed parts of your Claude setup. Those wait for your approval.
+
+### The report as a page
+
+Each check you run also saves the report as `~/.maxme-watch/report.html`. It is grouped by project, and says for each finding what to do and who does it. It loads nothing from the internet, and only your user account can read it. Ask Claude to "open the Watch report", or run `node <path>/watch.mjs report --open`.
+
 ## How you get notified
 
 Watch has no server, so it sends no email or push message. There are four ways to hear from it:
