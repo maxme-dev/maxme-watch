@@ -37,7 +37,7 @@ export const saveDaily = (d: Daily) => writeJson(file("daily.json"), d);
 export const saveScan = (s: Scan) => writeJson(file("latest.json"), s);
 
 /** Changes when the thing you decided about changes, so an old "ignore" never hides something new. */
-export const fingerprint = (f: Finding) => JSON.stringify([f.outcome === "wait" ? "update" : f.outcome, f.available ?? "", f.deadline ?? "", f.plugin?.hash ?? "", f.outcome === "security" || f.outcome === "changed" ? f.change : "", (f.new_powers ?? []).length, ...(f.check === "cloud" || f.id.startsWith("route:") ? [f.change, f.entries ?? []] : [])]);
+export const fingerprint = (f: Finding) => JSON.stringify([f.outcome === "wait" ? "update" : f.outcome, f.available ?? "", f.deadline ?? "", f.plugin?.hash ?? "", f.outcome === "security" || f.outcome === "changed" ? f.change : "", (f.new_powers ?? []).length, ...(f.check === "cloud" || f.id.startsWith("route:") ? [f.change, f.entries ?? []] : []), ...(f.scripts ? [[...f.scripts].sort()] : []), ...(f.id.startsWith("files:") ? [f.entries ?? []] : [])]);
 export function isHidden(f: Finding, d: Record<string, Decision>, now = Date.now()): boolean {
   const x = d[f.id];
   if (!x || x.fingerprint !== fingerprint(f)) return false;

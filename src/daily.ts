@@ -10,7 +10,7 @@ import { join } from "node:path";
 /** Which findings are news. An update counts once, not again for every later version, unless its powers change. */
 const key = (f: Finding) => (f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}` : `${f.id}\0${fingerprint(f)}`);
 // Local changes are left out: the session notice already sees those without a full check.
-const isNews = (f: Finding) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:");
+const isNews = (f: Finding) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:") || f.id.startsWith("scripts-start:");
 
 /** What the daily check found that you haven't been told, in a report or a notice. */
 export function news(): Finding[] {
@@ -48,6 +48,12 @@ export async function daily(cwd: string, look: { online: () => Promise<boolean>;
   const cloudless = s.findings.filter((f) => f.id.startsWith("unknown:cloud:")).map((f) => f.id.slice("unknown:".length));
   if (cloudless.length) {
     const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && cloudless.some((c) => f.id.startsWith(`${c}:`))) ?? [];
+    s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
+  }
+  // The same for a website that didn't answer, or only in part.
+  const silent = s.findings.flatMap((f) => { const [, kind, host] = f.id.match(/^unknown:(site|scripts|files):(.+)$/) ?? []; return !kind ? [] : kind === "site" ? [`scripts:${host}`, `files:${host}`] : [`${kind}:${host}`]; });
+  if (silent.length) {
+    const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && silent.includes(f.id)) ?? [];
     s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
   }
   const keys = new Set(s.findings.map(key));

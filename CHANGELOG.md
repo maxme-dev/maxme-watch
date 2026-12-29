@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- For websites you added, Watch now also reads up to 20 pages and tells you when they load code from a place they didn't use before, as after a break-in. The first check shows where they load code from today: look for one you don't know, then accept the list
+- It asks those websites for about 40 file names that should never be public, such as `.env`, `.git` and database copies. It never keeps or shows what is in them
+- This means more visits per check than the one before. A firewall may take them for an attack, and then the report says what could not be checked. `/maxme-watch:stop` stops watching a website
+
 ## 0.6.2
 
 - Approving takes one short form: one list for each kind of finding, with "Accept all" first. Hooks, scripts and permissions have a list of their own. "Choose one by one" shows everything about each finding

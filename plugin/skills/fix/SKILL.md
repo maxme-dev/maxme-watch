@@ -18,6 +18,8 @@ Typing this command is the user's go-ahead to prepare the fix and open a pull re
    - Login code: explain how the login works now, and how it will.
    - An API address with no check: read the whole file and what it calls first. Say whether it is really open, and ask who may call it.
    - A website's protections: find where the project sets its headers. Start a CSP in report-only mode.
+   - New code on a website: ask first whether the user added it. If not, treat it as a break-in, say that taking the code out is only the first step, and look for how it got in. Never open or download the address.
+   - A public file on a website: the user takes it offline and replaces the keys in it. You only change what gets published. Never download the file.
    - A major update: list the breaking changes that touch this project's code.
 3. **Start.** Run `W fix start <number>`. It makes a separate copy of the project's newest shared version, on a branch named `watch/…`, runs the checks once, and does a small package update by itself. If the project has other checks, add each with `--run "<command>"`, never one that deploys or changes a database. If it names an open pull request that already does this, tell the user and stop.
 4. **Change by hand, only if it says so.** If this is a package it could not update by itself, agree the change with the user first. Work only in the copy it names, never in the user's own folder. Change only what this finding needs. For packages, use the version from the finding, not "latest".

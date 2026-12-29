@@ -3,9 +3,11 @@ import { checkModels, checkVendors, retirements } from "./api.js";
 import { checkClis } from "./clis.js";
 import { checkClouds } from "./cloud.js";
 import { checkLogins, checkSecrets } from "./code.js";
+import { checkExposed } from "./exposed.js";
 import { inventory } from "./inventory.js";
 import { toolSnapshots } from "./remote.js";
 import { checkPackages } from "./packages.js";
+import { checkScripts } from "./pages.js";
 import { readRepo, type Repo } from "./repos.js";
 import { checkRoutes } from "./routes.js";
 import { checkSites } from "./sites.js";
@@ -64,7 +66,7 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
     guarded("keys and passwords in code", "code", async () => checkSecrets(repos)),
     guarded("login cookies", "code", async () => checkLogins(repos)),
     guarded("API addresses", "code", async () => checkRoutes(repos)),
-    guarded("websites", "site", () => checkSites(cfg.sites)),
+    guarded("websites", "site", () => checkSites(cfg.sites, fetch, async (home) => [...(await checkScripts(home)), ...(await checkExposed(home))])),
     guarded("cloud accounts", "cloud", () => checkClouds(cfg.clouds)),
   ]);
   findings.push(...parts.flat());
@@ -73,6 +75,7 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
   if (repos.length) notes.push("The key, login and API address checks look for known patterns in the current files. They can miss things, and they don't read git history.");
   if (!cfg.sites.length) notes.push("No websites are being watched. Add one of yours with: site add <address>.");
+  else notes.push("On your websites, Watch reads up to 20 pages each and asks for a short list of file names. It misses code that other code adds later, code hidden from checks like this one, and files with other names.");
   if (!cfg.clouds.length) notes.push("No cloud accounts are being watched. Add one with: cloud add supabase <project>, or cloud add vercel <team>.");
   if (!repos.length) notes.push("No projects are being watched, so packages, AI models and code were not checked.");
   notes.push(`Looked at ${inv.plugins.length} plugins, ${inv.skills.length} skills, ${inv.mcp.length} MCP servers and ${repos.length} project${repos.length === 1 ? "" : "s"}.`);
