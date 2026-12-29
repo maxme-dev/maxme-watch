@@ -7,7 +7,7 @@ export interface Match { repo: string; file: string; line: number; kind: "live" 
 
 export interface Finding {
   id: string;
-  check: "tooling" | "api" | "package" | "code" | "site" | "cloud";
+  check: "tooling" | "api" | "package" | "code" | "site" | "cloud" | "computer";
   item: string;
   change: string;
   outcome: Outcome;
@@ -38,6 +38,8 @@ export interface Finding {
   baselineKeys?: string[];
   /** For websites: the places their pages load code from. Accepting allows exactly these. */
   scripts?: string[];
+  /** For keys left on the computer: one meaningless code per key, to tell a new one from one you have seen. */
+  marks?: string[];
   /** What each of those items looked like when it was reviewed. */
   seen?: Record<string, string>;
 }

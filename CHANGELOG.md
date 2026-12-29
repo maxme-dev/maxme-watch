@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- Watch now also looks for keys left on your computer, outside your projects: in command history, in Claude Code's saved chats, and in the settings of Claude Code, Cursor, Codex and Gemini. Claude Code saves what you paste and what a command shows, so a key can stay in a chat long after you used it
+- You get the kind of key, the file and the line, never the key. Nothing is sent and nothing is deleted
+- If you hide such a finding, it stays hidden until a key turns up that you haven't seen
+- The first check reads all saved chats, which can take up to two minutes. If that is not enough, the next one goes on where it stopped. Later checks read only what is new
+- AWS and xAI keys are now told apart better from file names and made-up values that look like them
+
 ## 0.10.1
 
 - The check for a waiting time on new packages now reports a wait of less than a day. Before, one minute was enough to pass

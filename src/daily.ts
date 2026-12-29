@@ -9,6 +9,8 @@ import { join } from "node:path";
 
 /** Which findings are news. An update counts once, not again for every later version, unless its powers change. */
 const key = (f: Finding) => (f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}${f.new_behaviour?.some((d) => d.strong) ? "\0serious" : ""}` : `${f.id}\0${fingerprint(f)}`);
+/** Keys left on the computer count one by one, so that only a new one is news. */
+const keysOf = (f: Finding) => f.marks?.map((m) => `${f.id}\0${m}`) ?? [key(f)];
 // Local changes are left out: the session notice already sees those without a full check.
 const isNews = (f: Finding) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:") || f.id.startsWith("scripts-start:");
 
@@ -16,10 +18,10 @@ const isNews = (f: Finding) => ["security", "deadline", "affects", "broken", "up
 export function news(): Finding[] {
   const d = loadDaily(), last = loadScan();
   if (!d || (last && last.at >= d.at)) return [];
-  const known = new Set([...(last?.findings ?? []).map(key), ...d.told]);
-  return d.findings.filter((f) => isNews(f) && !known.has(key(f)));
+  const known = new Set([...(last?.findings ?? []).flatMap(keysOf), ...d.told]);
+  return d.findings.filter((f) => isNews(f) && keysOf(f).some((k) => !known.has(k)));
 }
-export function markTold(fs: Finding[]): void { const d = loadDaily(); if (d && fs.length) saveDaily({ ...d, told: [...new Set([...d.told, ...fs.map(key)])] }); }
+export function markTold(fs: Finding[]): void { const d = loadDaily(); if (d && fs.length) saveDaily({ ...d, told: [...new Set([...d.told, ...fs.flatMap(keysOf)])] }); }
 
 const sameDay = (a: string, b: Date) => new Date(a).toDateString() === b.toDateString();
 export function isDue(now = new Date()): boolean {
@@ -56,7 +58,7 @@ export async function daily(cwd: string, look: { online: () => Promise<boolean>;
     const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && silent.includes(f.id)) ?? [];
     s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
   }
-  const keys = new Set(s.findings.map(key));
+  const keys = new Set(s.findings.flatMap(keysOf));
   saveDaily({ at: s.at, findings: s.findings, told: (before?.told ?? []).filter((k) => keys.has(k)) });
   if (loadConfig().exclude.some((x) => appliesTo(x, cwd))) return null;
   const fresh = news(), urgent = fresh.filter((f) => f.outcome === "security").length, failed = s.findings.filter((f) => f.outcome === "unknown").length;

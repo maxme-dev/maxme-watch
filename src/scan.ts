@@ -3,6 +3,7 @@ import { tally } from "./behaviour.js";
 import { checkModels, checkVendors, retirements } from "./api.js";
 import { checkClis } from "./clis.js";
 import { checkClouds } from "./cloud.js";
+import { checkComputer } from "./computer.js";
 import { checkCooldown } from "./cooldown.js";
 import { checkLogins, checkSecrets } from "./code.js";
 import { checkExposed } from "./exposed.js";
@@ -75,6 +76,7 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
     }),
     guarded("packages", "package", async () => { const r = await checkPackages(repos, cfg); notes.push(...r.notes); return r.findings; }),
     guarded("keys and passwords in code", "code", async () => checkSecrets(repos)),
+    guarded("keys left on this computer", "computer", () => checkComputer()),
     guarded("login cookies", "code", async () => checkLogins(repos)),
     guarded("API addresses", "code", async () => checkRoutes(repos)),
     guarded("GitHub Actions", "code", async () => checkWorkflows(repos)),
@@ -88,6 +90,7 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
   notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
   if (repos.length) notes.push("The key, login, API address and GitHub Actions checks look for known patterns in the current files. They can miss things, and they don't read git history.");
+  notes.push("Keys left on this computer were looked for in command history, Claude Code's saved chats and the settings of a few AI tools, not on the whole disk.");
   if (!cfg.sites.length) notes.push("No websites are being watched. Add one of yours with: site add <address>.");
   else notes.push("On your websites, Watch reads up to 20 pages each and their own script files, and asks for a short list of file names. It misses code that other code adds later, code hidden from checks like this one, and files with other names.");
   if (!cfg.clouds.length) notes.push("No cloud accounts are being watched. Add one with: cloud add supabase <project>, or cloud add vercel <team>.");

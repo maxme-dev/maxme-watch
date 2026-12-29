@@ -1,6 +1,6 @@
 // src/cli.ts
 import { existsSync as existsSync9, realpathSync as realpathSync4, statSync as statSync4 } from "node:fs";
-import { homedir as homedir8 } from "node:os";
+import { homedir as homedir9 } from "node:os";
 import { resolve as resolve5 } from "node:path";
 
 // src/net.ts
@@ -92,7 +92,7 @@ var loadDaily = () => {
 };
 var saveDaily = (d) => writeJson(file("daily.json"), d);
 var saveScan = (s) => writeJson(file("latest.json"), s);
-var fingerprint = (f) => JSON.stringify([
+var fingerprint = (f) => f.marks ? JSON.stringify({ marks: f.marks }) : JSON.stringify([
   f.outcome === "wait" ? "update" : f.outcome,
   f.available ?? "",
   f.deadline ?? "",
@@ -107,9 +107,20 @@ var fingerprint = (f) => JSON.stringify([
   // A script gets a new name with every release, so only that it is in a script counts.
   .../^keys(?:-test)?:/.test(f.id) ? [(f.entries ?? []).map((e) => e.replace(/ and \d+ more$/, "").replace(/, in \/.*$/, ", in a script"))] : []
 ]);
+var marksOf = (print) => {
+  try {
+    return strings(JSON.parse(print).marks);
+  } catch {
+    return [];
+  }
+};
 function isHidden(f, d, now = Date.now()) {
   const x = d[f.id];
-  if (!x || x.fingerprint !== fingerprint(f)) return false;
+  if (!x) return false;
+  if (f.marks) {
+    const seen = new Set(marksOf(x.fingerprint));
+    if (f.marks.some((m) => !seen.has(m))) return false;
+  } else if (x.fingerprint !== fingerprint(f)) return false;
   return x.action === "ignore" || Boolean(x.until && Date.parse(x.until) > now);
 }
 var isPrivate = (name, patterns) => patterns.some((p) => p.endsWith("*") ? name.startsWith(p.slice(0, -1)) : name === p);
@@ -689,8 +700,8 @@ function inventory(repos) {
       return void 0;
     }
   };
-  const settingsFiles = [.../* @__PURE__ */ new Set([join4(dir, "settings.json"), ...repos.flatMap((r) => [join4(r, ".claude/settings.json"), join4(r, ".claude/settings.local.json")])])];
-  const settings = settingsFiles.map((file2) => ({ file: file2, json: read4(file2) }));
+  const settingsFiles2 = [.../* @__PURE__ */ new Set([join4(dir, "settings.json"), ...repos.flatMap((r) => [join4(r, ".claude/settings.json"), join4(r, ".claude/settings.local.json")])])];
+  const settings = settingsFiles2.map((file2) => ({ file: file2, json: read4(file2) }));
   for (const { file: file2, json } of settings) if (json && isObject(json.hooks) && Object.keys(json.hooks).length) inv.hookFiles.push({ file: file2, hooks: json.hooks });
   const installed2 = read4(join4(pluginDir, "installed_plugins.json"));
   for (const [id, entries] of Object.entries(isObject(installed2?.plugins) ? installed2.plugins : {})) {
@@ -946,8 +957,8 @@ async function sitemap(origin, f) {
   return (await mapLimit(children, 2, async (x) => locs(await open(x, f)))).flat();
 }
 var scriptsKey = (host2) => `scripts:${host2}`;
-function allow(host2, places, by) {
-  const base = loadBaseline() ?? {}, was = base[scriptsKey(host2)], files = { ...was?.files, ...Object.fromEntries(places.map((p) => [p, "loads code"])) };
+function allow(host2, places2, by) {
+  const base = loadBaseline() ?? {}, was = base[scriptsKey(host2)], files = { ...was?.files, ...Object.fromEntries(places2.map((p) => [p, "loads code"])) };
   base[scriptsKey(host2)] = { hash: sha(Object.keys(files).sort().join("\n")), label: `website ${host2}`, powers: [], files, approved_at: (/* @__PURE__ */ new Date()).toISOString(), approved_by: by };
   saveBaseline(base);
 }
@@ -1008,7 +1019,7 @@ async function checkScripts(home, f = fetch, read4) {
 // src/mcp.ts
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
-var CLIENT = { name: "maxme-watch", version: "0.10.1" };
+var CLIENT = { name: "maxme-watch", version: "0.11.0" };
 var LIMIT2 = 8 * 1024 * 1024;
 var canon = (x) => Array.isArray(x) ? x.map(canon) : isObject(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x;
 async function read(r, id) {
@@ -1383,7 +1394,7 @@ var SKIP3 = /* @__PURE__ */ new Set([".git", "node_modules", ".in_use", ".orphan
 var SCRIPT = /* @__PURE__ */ new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".py", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".rb", ".pl", ".php", ".lua", ".exe", ".dll", ".so", ".dylib", ".jar", ".wasm"]);
 var MAX_READ = 5 * 1024 * 1024;
 function readTree(root) {
-  const files = /* @__PURE__ */ new Map(), unread = [];
+  const files = /* @__PURE__ */ new Map(), unread2 = [];
   const top = realpathSync2(root);
   let packages = false;
   const walk = (dir, prefix, depth) => {
@@ -1396,12 +1407,12 @@ function readTree(root) {
         try {
           const to = realpathSync2(full);
           if (!to.startsWith(top + sep3) || depth > 20) {
-            unread.push(rel);
+            unread2.push(rel);
             continue;
           }
           st = statSync(full);
         } catch {
-          unread.push(rel);
+          unread2.push(rel);
           continue;
         }
       }
@@ -1418,7 +1429,7 @@ function readTree(root) {
     }
   };
   walk(top, "", 0);
-  return { files, unread, packages, hash: sha([...files].map(([p, f]) => `${p}\0${f.hash}`).join("\n")) };
+  return { files, unread: unread2, packages, hash: sha([...files].map(([p, f]) => `${p}\0${f.hash}`).join("\n")) };
 }
 function hookPowers(hooks) {
   const out = [];
@@ -1574,7 +1585,7 @@ function settingPowers(json) {
   return { raw: raw.length ? JSON.stringify(raw) : "", powers: found };
 }
 function projectSkills(repo) {
-  const files = {}, found = /* @__PURE__ */ new Map(), unread = [];
+  const files = {}, found = /* @__PURE__ */ new Map(), unread2 = [];
   for (const dir of [".claude/skills", ".claude/agents", ".claude/commands", ".agents/skills"]) {
     if (!existsSync3(join6(repo, dir))) continue;
     const t = readTree(join6(repo, dir));
@@ -1583,11 +1594,11 @@ function projectSkills(repo) {
       const main2 = dir.endsWith("/skills") ? /(^|\/)SKILL\.md$/i.test(path) : /\.md$/i.test(path);
       if (f.script || main2) files[`${dir}/${path}`] = f.script ? f.hash : "text";
     }
-    unread.push(...t.unread.map((x) => `${dir}/${x}`));
+    unread2.push(...t.unread.map((x) => `${dir}/${x}`));
   }
-  if (!Object.keys(files).length && !unread.length) return null;
+  if (!Object.keys(files).length && !unread2.length) return null;
   const list4 = [...found.values()];
-  return { key: `project-skills:${repo}`, label: `skills in ${tilde(repo)}`, files, powers: list4, hash: sha(JSON.stringify([Object.entries(files).sort(), list4.map((p) => `${p.type} ${p.detail}`).sort(), unread.sort()])) };
+  return { key: `project-skills:${repo}`, label: `skills in ${tilde(repo)}`, files, powers: list4, hash: sha(JSON.stringify([Object.entries(files).sort(), list4.map((p) => `${p.type} ${p.detail}`).sort(), unread2.sort()])) };
 }
 function cursorRules(repo) {
   const root = join6(repo, ".cursor/rules"), files = {};
@@ -2200,293 +2211,19 @@ async function checkClouds(clouds, exec = ask) {
   })).flat();
 }
 
-// src/cooldown.ts
-import { execFile as execFile4 } from "node:child_process";
-import { existsSync as existsSync5, readFileSync as readFileSync5 } from "node:fs";
+// src/computer.ts
+import { createHmac, randomBytes } from "node:crypto";
+import { lstatSync as lstatSync5, readdirSync as readdirSync5 } from "node:fs";
+import { open as open2, readFile } from "node:fs/promises";
 import { homedir as homedir6 } from "node:os";
-import { basename as basename4, dirname as dirname2, join as join8 } from "node:path";
-var LOCK = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "uv.lock": "uv", "poetry.lock": "poetry" };
-var installed = (tool) => new Promise((done) => execFile4(tool, ["--version"], { cwd: homedir6(), timeout: 15e3, encoding: "utf8", windowsHide: true, env: { ...process.env, NO_UPDATE_NOTIFIER: "1", CI: "1" } }, (e, out) => done(e ? void 0 : out.match(/\d+\.\d+\.\d+/)?.[0])));
-var atLeast = (v, min) => v !== void 0 && (compare(v, min) ?? -1) >= 0;
-var LOOSE = "pnpm waits a day by itself, but still installs a newer version when no older one fits";
-var text3 = (f) => {
-  try {
-    return readFileSync5(f, "utf8");
-  } catch {
-    return "";
-  }
-};
-var plain4 = (v) => v.trim().replace(/^["']|["']$/g, "");
-function setting(texts, find) {
-  for (const t of texts) {
-    const m = t.match(find);
-    if (m) return plain4(m[1]);
-  }
-  return void 0;
-}
-function flat(toml) {
-  let table = "";
-  return toml.split(/\r?\n/).map((l) => {
-    const t = l.match(/^\s*\[{1,2}\s*([^[\]=,]+?)\s*\]{1,2}\s*(?:#.*)?$/);
-    if (t) {
-      table = `${t[1]}.`;
-      return `[${t[1]}]`;
-    }
-    return /^\s*(?:"[^"=]*"|[\w.-]+)\s*=/.test(l) ? table + l.trim() : l;
-  }).join("\n");
-}
-function list3(texts, key3) {
-  const at2 = new RegExp(`^${key3}[ \\t]*[:=][ \\t]*`, "m");
-  for (const t of texts) {
-    const clean = t.replace(/(^|[ \t])#.*$/gm, ""), m = clean.match(at2);
-    if (!m) continue;
-    const rest = clean.slice(m.index + m[0].length), line2 = rest.split(/\r?\n/, 1)[0].trim();
-    if (rest.startsWith("[")) return [...rest.slice(1, rest.includes("]") ? rest.indexOf("]") : void 0).matchAll(/"([^"\n]*)"|'([^'\n]*)'|([^\s,'"]+)/g)].map((x) => x[1] ?? x[2] ?? x[3]).filter(Boolean);
-    if (line2) return [plain4(line2)];
-    const out = [];
-    for (const l of rest.split(/\r?\n/).slice(1)) {
-      const i = l.match(/^[ \t]*-[ \t]+(.*)$/);
-      if (i) out.push(plain4(i[1]));
-      else if (l.trim()) break;
-    }
-    return out;
-  }
-  return [];
-}
-var SECOND = 1e3;
-var MINUTE = 60 * SECOND;
-var HOUR = 60 * MINUTE;
-var DAY = 24 * HOUR;
-var UNITS = [[/^(?:ms|millis.*)$/, 1], [/^s(?:ecs?|econds?)?$/, SECOND], [/^m(?:ins?|inutes?)?$/, MINUTE], [/^h(?:rs?|ours?)?$/, HOUR], [/^d(?:ays?)?$/, DAY], [/^w(?:ks?|eeks?)?$/, 7 * DAY]];
-function length(value, unit) {
-  const v = value.trim().toLowerCase();
-  if (/^(?:false|null|)$/.test(v)) return 0;
-  if (/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(v)) return Number(v) * unit;
-  const iso = v.match(/^p(?:(\d+)w)?(?:(\d+)d)?(?:t(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?)?$/);
-  if (iso) return Number(iso[1] ?? 0) * 7 * DAY + Number(iso[2] ?? 0) * DAY + Number(iso[3] ?? 0) * HOUR + Number(iso[4] ?? 0) * MINUTE + Number(iso[5] ?? 0) * SECOND;
-  if (/^\d{4}-\d\d-\d\d/.test(v)) {
-    const at2 = Date.parse(value.trim());
-    return Number.isNaN(at2) ? void 0 : Date.now() - at2;
-  }
-  const parts3 = [...v.replace(/^-/, "").replace(/\s+ago$/, "").matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)[\s,]*/g)];
-  if (!parts3.length || parts3.map((p) => p[0]).join("") !== v.replace(/^-/, "").replace(/\s+ago$/, "")) return void 0;
-  let sum = 0;
-  for (const p of parts3) {
-    const u = UNITS.find(([r]) => r.test(p[2]));
-    if (!u) return void 0;
-    sum += Number(p[1]) * u[1];
-  }
-  return sum;
-}
-var say = (ms) => {
-  const [n, unit] = ms >= HOUR ? [ms / HOUR, "hour"] : ms >= MINUTE ? [ms / MINUTE, "minute"] : [ms / SECOND, "second"], r = Math.floor(n * 10) / 10;
-  return `${r} ${unit}${r === 1 ? "" : "s"}`;
-};
-var UNREAD = "a waiting time is set, but Watch can't read how long it is";
-var judge = (ms, off) => ms === void 0 ? { notes: [UNREAD] } : ms <= 0 ? { gap: off } : ms < DAY ? { gap: `it waits only ${say(ms)}, less than a day` } : {};
-var BARE = ["q0z", "k7-w", "lodash"];
-var SCOPED = ["@q0/z", "@k7/w-x", "@types/node"];
-function matcher(pattern, slash) {
-  const p = pattern.replace(/\*{3,}/g, "**");
-  if (p.length > 200 || (p.match(/\*+/g)?.length ?? 0) > 6) return () => false;
-  const r = new RegExp(`^${p.split(/(\*\*\/|\*+|\?)/).map((x) => x === "**/" ? "(?:.*/)?" : x === "**" || x === "*" && slash ? ".*" : x === "*" ? "[^/]*" : x === "?" ? "[^/]" : x.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("")}$`);
-  return (name) => r.test(name);
-}
-var shown = (p) => {
-  const own2 = p.match(/^@([^/*?]+)\/\*+$/);
-  return own2 ? `all of @${own2[1]}` : quote(p.replace(/\*+/g, "\u2026"), 60);
-};
-function exempt(tool, items) {
-  const names = items.map((i) => {
-    const at2 = i.lastIndexOf("@");
-    return tool === "yarn" && at2 > 0 ? { name: i.slice(0, at2), text: /^\*?$/.test(i.slice(at2 + 1)) ? i.slice(0, at2) : i } : { name: i, text: i };
-  });
-  let bare = false, scoped = false;
-  const narrow = [];
-  for (const { name, text: t } of names) {
-    if (tool === "npm" && name.startsWith("!")) continue;
-    if (name.startsWith("!")) {
-      bare = scoped = true;
-      continue;
-    }
-    if (!/[*?]/.test(name)) {
-      narrow.push(quote(t, 60));
-      continue;
-    }
-    if (tool === "bun" || tool === "poetry") continue;
-    const m = matcher(name, tool === "pnpm"), b = BARE.every(m), s = SCOPED.every(m);
-    bare ||= b;
-    scoped ||= s;
-    if (!b && !s) narrow.push(shown(t));
-  }
-  if (bare || scoped) return { gap: `a waiting time is set, but ${bare && scoped ? "every package" : bare ? "every package without a scope such as @name" : "every package with a scope such as @name"} is exempt from it` };
-  return narrow.length ? { notes: [`not waiting: ${narrow.slice(0, 5).join(", ")}${narrow.length > 5 ? ` and ${narrow.length - 5} more` : ""}`] } : {};
-}
-var both = (...s) => {
-  const g = s.find((x) => x.gap);
-  return g ? { gap: g.gap } : { notes: s.flatMap((x) => x.notes ?? []) };
-};
-var PYPI = /^(?:pypi|https?:\/\/(?:www\.)?pypi\.org(?:\/.*)?)$/i;
-function uv(texts) {
-  const env = process.env.UV_EXCLUDE_NEWER, off = "no waiting time is set", away = [];
-  const own2 = (body, key3) => {
-    const inline = body.match(new RegExp(`^${key3}[ \\t]*=[ \\t]*\\{([^}]*)\\}`, "m"))?.[1] ?? "", rows = [...body.matchAll(new RegExp(`^${key3}\\.([^=\\n]+)=([^#\\n]*)`, "gm"))].map((m) => [m[1], m[2]]);
-    for (const [name, value] of [...[...inline.matchAll(/([\w."'-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s,]+)/g)].map((m) => [m[1], m[2]]), ...rows]) if ((length(plain4(value), DAY) ?? DAY) < DAY) away.push(plain4(name));
-  };
-  let main2 = env || setting(texts, /^exclude-newer[ \t]*=[ \t]*([^#\n]*)/m);
-  for (const t of texts) {
-    own2(t, "exclude-newer-package");
-    for (const part of t.split(/^(?=\[)/m).filter((x) => x.startsWith("[index]"))) {
-      const get2 = (k) => setting([part], new RegExp(`^index\\.${k}[ \\t]*=[ \\t]*([^#\\n]*)`, "m")), wait = get2("exclude-newer"), name = get2("name") ?? get2("url") ?? "";
-      own2(part, "index\\.exclude-newer-package");
-      if (wait === void 0) continue;
-      if (get2("default") === "true" || PYPI.test(get2("url") ?? "")) main2 = wait;
-      else if ((length(wait, DAY) ?? DAY) < DAY) away.push(`everything from ${redact(name)}`);
-    }
-  }
-  return main2 === void 0 ? { gap: off } : both(judge(length(main2, DAY), off), exempt("uv", [...new Set(away)]));
-}
-async function look(tool, dir, version) {
-  const home = homedir6(), conf = process.env.XDG_CONFIG_HOME || join8(home, ".config"), support = join8(home, "Library/Application Support"), here = (f) => text3(join8(dir, f)), none = "no waiting time is set", off = "waiting is switched off";
-  let named;
-  try {
-    const p = readJson(join8(dir, "package.json"))?.packageManager;
-    named = typeof p === "string" && p.startsWith(`${tool}@`) ? p.match(/\d+\.\d+\.\d+/)?.[0] : void 0;
-  } catch {
-  }
-  const rows = (texts, key3) => {
-    for (const t of texts) {
-      const all2 = [...t.matchAll(new RegExp(`^[ \\t]*${key3}(?:\\[\\])?[ \\t]*=[ \\t]*(.*)$`, "gm"))];
-      if (all2.length) return all2.map((m) => plain4(m[1].replace(/\s[;#].*$/, ""))).filter(Boolean);
-    }
-    return [];
-  };
-  switch (tool) {
-    case "npm": {
-      const files = [here(".npmrc"), text3(join8(home, ".npmrc"))], get2 = (t, k) => {
-        const v2 = rows([t], k)[0];
-        return v2 === "null" ? void 0 : v2;
-      };
-      const from = files.find((t) => get2(t, "before") ?? get2(t, "min-release-age")) ?? "", before = get2(from, "before"), age = get2(from, "min-release-age");
-      if (before) {
-        const at2 = Date.parse(before);
-        return both(judge(Number.isNaN(at2) ? void 0 : Date.now() - at2, none), exempt(tool, rows(files, "min-release-age-exclude")));
-      }
-      const state = judge(length(age ?? "", DAY), none);
-      if (state.gap === none) return state;
-      const v = await version("npm");
-      return v && !atLeast(v, "11.10.0") ? { gap: `a waiting time is set, but npm ${v} is too old to know it (11.10 or later does)` } : both(state, exempt(tool, rows(files, "min-release-age-exclude")));
-    }
-    case "pnpm": {
-      const v = named ?? await version("pnpm"), eleven = atLeast(v, "11.0.0"), space = here("pnpm-workspace.yaml");
-      const yaml = [space, ...eleven || !v ? [text3(join8(conf, "pnpm/config.yaml")), text3(join8(home, "Library/Preferences/pnpm/config.yaml"))] : []];
-      const rc = eleven ? [] : [here(".npmrc"), text3(join8(home, ".npmrc")), text3(join8(conf, "pnpm/rc")), text3(join8(home, "Library/Preferences/pnpm/rc"))];
-      const set = setting(yaml, /^minimumReleaseAge[ \t]*:[ \t]*([^#\n]*)/m) ?? rows(rc, "minimum-release-age")[0], strict = setting(yaml, /^minimumReleaseAgeStrict[ \t]*:[ \t]*([^#\n]*)/m);
-      const away = () => {
-        const y = list3(yaml, "minimumReleaseAgeExclude");
-        return exempt(tool, y.length ? y : rows(rc, "minimum-release-age-exclude"));
-      };
-      if (set === void 0) return eleven ? both(away(), strict === "true" ? {} : { notes: [LOOSE] }) : { gap: v ? `pnpm ${v} has no waiting time of its own before version 11` : "no waiting time is set, and Watch could not tell the version of pnpm" };
-      const state = judge(length(set, MINUTE), off);
-      return state.gap === off ? state : v && !atLeast(v, "10.16.0") ? { gap: `a waiting time is set, but pnpm ${v} is too old to know it (10.16 or later does)` } : both(state, away(), strict === "false" ? { notes: ["minimumReleaseAgeStrict is false, so pnpm still installs a newer version when no older one fits"] } : {});
-    }
-    case "yarn": {
-      if (!/^__metadata:/m.test(here("yarn.lock"))) return { gap: "Yarn 1 can't wait" };
-      const files = [here(".yarnrc.yml"), text3(join8(home, ".yarnrc.yml"))], set = setting(files, /^npmMinimalAgeGate[ \t]*:[ \t]*([^#\n]*)/m), v = named ?? files[0].match(/^yarnPath:.*yarn-(\d+\.\d+\.\d+)/m)?.[1];
-      const state = set === void 0 ? atLeast(v, "4.15.0") ? {} : { gap: none } : judge(length(set, MINUTE), off);
-      if (state.gap === off || state.gap === none) return state;
-      if (v && !atLeast(v, "4.10.0")) return { gap: `a waiting time is set, but Yarn ${v} is too old to know it (4.10 or later does)` };
-      const scopes = [];
-      for (const t of files) {
-        let inside2 = false, scope = "";
-        for (const l of t.split(/\r?\n/)) {
-          if (/^\S/.test(l)) {
-            if (!l.startsWith("#")) inside2 = /^npmScopes:/.test(l);
-            continue;
-          }
-          const head2 = l.match(/^\s+["']?([\w.-]+)["']?:\s*(?:#.*)?$/), gate = l.match(/^\s+npmMinimalAgeGate:\s*([^#]*)/);
-          if (inside2 && head2) scope = head2[1];
-          if (inside2 && scope && gate && (length(plain4(gate[1]), MINUTE) ?? DAY) < DAY) scopes.push(`@${scope}/*`);
-        }
-      }
-      return both(state, exempt(tool, [...list3(files, "npmPreapprovedPackages"), ...scopes]));
-    }
-    case "bun": {
-      const files = [here("bunfig.toml"), text3(join8(process.env.XDG_CONFIG_HOME || home, ".bunfig.toml"))].map(flat);
-      return both(judge(length(setting(files, /^install\.minimumReleaseAge[ \t]*=[ \t]*([^#\n]*)/m) ?? "", SECOND), none), exempt(tool, list3(files, "install\\.minimumReleaseAgeExcludes")));
-    }
-    // A uv.toml, even an empty one, makes uv ignore the settings in pyproject.toml next to it.
-    case "uv":
-      return uv([existsSync5(join8(dir, "uv.toml")) ? flat(here("uv.toml")) : flat(here("pyproject.toml")).replace(/^(\[?)tool\.uv\./gm, "$1"), flat(text3(join8(conf, "uv/uv.toml")))]);
-    case "poetry": {
-      const files = [here("poetry.toml"), text3(join8(conf, "pypoetry/config.toml")), text3(join8(support, "pypoetry/config.toml"))].map(flat), sources = list3(files, "solver\\.min-release-age-exclude-source");
-      return both(
-        judge(length(setting(files, /^solver\.min-release-age[ \t]*=[ \t]*([^#\n]*)/m) ?? "", DAY), none),
-        sources.some((s) => PYPI.test(s)) ? { gap: "a waiting time is set, but everything from PyPI is exempt from it" } : {},
-        exempt(tool, [...list3(files, "solver\\.min-release-age-exclude"), ...sources.map((s) => `everything from ${redact(s)}`)])
-      );
-    }
-  }
-}
-var HOW = {
-  npm: "npm: min-release-age=7 in ~/.npmrc",
-  pnpm: "pnpm: minimumReleaseAge: 10080 in pnpm-workspace.yaml",
-  yarn: "Yarn 4: npmMinimalAgeGate: 7d in ~/.yarnrc.yml",
-  bun: "Bun: minimumReleaseAge = 604800 under [install] in ~/.bunfig.toml",
-  uv: 'uv: exclude-newer = "7 days" in ~/.config/uv/uv.toml',
-  poetry: "Poetry: poetry config solver.min-release-age 7"
-};
-async function checkCooldown(repos, ask2 = installed) {
-  const known2 = /* @__PURE__ */ new Map(), version = (t) => {
-    if (!known2.has(t)) known2.set(t, ask2(t));
-    return known2.get(t);
-  };
-  const entries = [], notes = [], tools = /* @__PURE__ */ new Set();
-  let theirs = false, loose2 = false, away = false;
-  for (const r of repos) for (const f of r.files.filter((x) => LOCKS.has(basename4(x)) && !isSample(x))) {
-    const tool = LOCK[basename4(f)], at2 = dirname2(f), state = await look(tool, join8(r.path, at2), version), where = `${r.name}${at2 === "." ? "" : `/${at2}`} (${tool})`;
-    if (state.gap) {
-      entries.push(`${where}: ${state.gap}`);
-      tools.add(tool);
-      theirs ||= /less than a day|is exempt|switched off/.test(state.gap);
-    }
-    for (const n of state.notes ?? []) {
-      notes.push(`${where}: ${n}`);
-      loose2 ||= n === LOOSE;
-      away ||= n.startsWith("not waiting: ");
-    }
-  }
-  const out = [], base = { check: "package", outcome: "notice", action: "review", checked_at: today(), confidence: "high" };
-  const how = async (t) => {
-    const v = t === "npm" ? await version("npm") : void 0;
-    return HOW[t] + (t !== "npm" || atLeast(v, "11.10.0") ? "" : v ? `, after updating npm: yours is ${v}, and only 11.10 or later knows this setting` : ", which needs npm 11.10 or later");
-  };
-  if (entries.length) out.push({
-    ...base,
-    id: "waiting:packages",
-    item: "brand-new package versions",
-    entries: [...new Set(entries)].sort(),
-    change: `${entries.length} project folder${entries.length > 1 ? "s" : ""} would install a version less than a day old, when a stolen package is most often still online`,
-    next: `${theirs ? "A project's own setting wins over yours, so change a line that is too weak there first. " : ""}One line in your own settings makes every ${theirs ? "other " : ""}project wait. ${(await Promise.all([...tools].map(how))).join(". ")}. An urgent security fix then waits too, unless you exempt that package.`
-  });
-  if (notes.length) out.push({
-    ...base,
-    id: "waiting:exceptions",
-    item: "exceptions to the waiting time",
-    entries: [...new Set(notes)].sort(),
-    change: "New package versions wait in these projects, with exceptions. That can be on purpose",
-    next: [away ? "Check that you know the names that don't wait." : "", loose2 ? "To make pnpm's wait strict, set it yourself: minimumReleaseAge: 1440 in pnpm-workspace.yaml. It then stops with an error instead of installing a newer version." : ""].filter(Boolean).join(" ") || "Look at the setting named above.",
-    ...loose2 ? { source_url: "https://pnpm.io/settings/dependency-resolution" } : {}
-  });
-  return out;
-}
+import { basename as basename4, join as join8 } from "node:path";
 
 // src/code.ts
 import { extname as extname4 } from "node:path";
 
 // src/keykinds.ts
 var KINDS = [
-  { name: "AWS access key", find: /\bAKIA[A-Z0-9]{16}\b/g },
+  { name: "AWS access key", find: /\bAKIA[A-Z2-7]{16}\b/g },
   { name: "GitHub token", find: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{60,})/g },
   { name: "Anthropic key", find: /\bsk-ant-[\w-]{24,}/g },
   { name: "OpenAI key", find: /\bsk-(?!ant-|or-v1-)(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[A-Z])(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
@@ -2505,7 +2242,7 @@ var KINDS = [
   { name: "Google Gemini key", find: /\bAQ\.Ab8RN6[\w-]{44}(?![\w-])/g },
   { name: "OpenRouter key", find: /\bsk-or-v1-[0-9a-f]{64}\b/g },
   { name: "Groq key", find: /\bgsk_[A-Za-z0-9]{52}\b/g },
-  { name: "xAI key", find: /\bxai-[\w-]{70,}/g },
+  { name: "xAI key", find: /\bxai-(?=[\w-]{0,60}[A-Z])(?=[\w-]{0,60}\d)[\w-]{70,}/g },
   { name: "Perplexity key", find: /\bpplx-[A-Za-z0-9]{48}\b/g },
   { name: "Hugging Face token", find: /\bhf_(?=[a-z]*[A-Z])(?=[A-Z]*[a-z])[A-Za-z]{34}\b/g },
   { name: "Replicate token", find: /\br8_[A-Za-z0-9]{37}\b/g },
@@ -2579,7 +2316,7 @@ function serviceRole(payload) {
   }
 }
 function known(text5) {
-  const out = /* @__PURE__ */ new Map(), add = (name, test = false, open2 = false) => out.set(name, { name, sure: true, test, open: open2 });
+  const out = /* @__PURE__ */ new Map(), add = (name, test = false, open3 = false) => out.set(name, { name, sure: true, test, open: open3 });
   for (const s of KINDS) for (const m of text5.matchAll(s.find)) if (!fake(m[0])) {
     add(s.name, s.test, s.open);
     break;
@@ -2588,6 +2325,13 @@ function known(text5) {
     add("Supabase service role key");
     break;
   }
+  return out;
+}
+function keysAt(text5) {
+  const out = KINDS.flatMap((s) => [...text5.matchAll(s.find)].filter((m) => !fake(m[0])).map((m) => ({ name: s.name, test: s.test ?? false, open: s.open ?? false, at: m.index, value: m[0] })));
+  for (const m of text5.matchAll(JWT)) if (serviceRole(m[1])) out.push({ name: "Supabase service role key", test: false, open: false, at: m.index, value: m[0] });
+  const p = privateKey(text5);
+  if (p) out.push({ name: "Private key", test: false, open: false, at: p.index, value: p[0].slice(0, 120) });
   return out;
 }
 function secretsIn(line2, file2 = "") {
@@ -2614,8 +2358,8 @@ function checkSecrets(repos) {
   const out = [];
   for (const repo of repos) {
     const hits = /* @__PURE__ */ new Map();
-    const see = (name, sure, test, at2, open2 = false) => {
-      const k = `${at2.file}\0${name}`, h = hits.get(k) ?? { name, file: at2.file, sure, test, open: open2, matches: [] };
+    const see = (name, sure, test, at2, open3 = false) => {
+      const k = `${at2.file}\0${name}`, h = hits.get(k) ?? { name, file: at2.file, sure, test, open: open3, matches: [] };
       h.matches.push({ repo: repo.name, ...at2 });
       hits.set(k, h);
     };
@@ -2709,6 +2453,572 @@ function checkLogins(repos) {
 }
 var isTest = (f) => /(^|\/)(tests?|specs?|e2e|__tests__|__mocks__|fixtures?|mocks?|testdata)\/|[._-](test|spec|fixture|mock)s?\.|(^|\/)test_[^/]*$/i.test(f);
 
+// src/computer.ts
+var STARTS = [
+  ["AKIA", "[A-Z2-7]{16}"],
+  ...["ghp_", "gho_", "ghu_", "ghs_", "ghr_"].map((x) => [x, "\\w{36}"]),
+  ["github_pat_", ""],
+  ["sk-", "[\\w-]{24}"],
+  ["sk_live_", ""],
+  ["rk_live_", ""],
+  ["xox", "[a-z]-"],
+  ["xapp-", "\\d"],
+  ["hooks.slack.com/", ""],
+  ["npm_", "\\w{36}"],
+  ["re_", "[A-Za-z0-9]{8,40}_[A-Za-z0-9]{16}"],
+  ["SG.", "[\\w-]{16}"],
+  [":AA", "[\\w-]{33}"],
+  ["sb_secret_", ""],
+  ["sbp_", "[a-f0-9]{40}"],
+  ...["postgres", "mysql", "mongodb", "redis", "amqp"].map((x) => [x, "[a-z+]{0,5}://"]),
+  ["AQ.A", "b8"],
+  ["gsk_", "\\w{52}"],
+  ["xai-", "[\\w-]{60}"],
+  ["pplx-", ""],
+  ["hf_", "[A-Za-z]{34}"],
+  ["r8_", "\\w{37}"],
+  ["nvapi-", ""],
+  ["pcsk_", ""],
+  ["lsv2_", ""],
+  ["tvly-", ""],
+  ["fc-", "[a-f0-9]{32}"],
+  ...["glpat-", "gldt-", "glrt-", "glptt-", "glsoat-", "glft-", "glimt-", "glagent-", "glcbt-", "glffct-", "gloas-"].map((x) => [x, "[\\w-]{20}"]),
+  ...[..."pickar"].map((x) => [`vc${x}_`, "[\\w-]{56}"]),
+  ["cfut_", ""],
+  ["cfat_", ""],
+  ["doo_v1_", ""],
+  ["dop_v1_", ""],
+  ["dor_v1_", ""],
+  ["napi_", "\\w{64}"],
+  ["pscale_", ""],
+  ["rnd_", "\\w{28}"],
+  ["FlyV1 ", ""],
+  ["HRKU-", ""],
+  [".atlasv1.", ""],
+  ["dapi", "[a-f0-9]{32}"],
+  ["dckr_", ""],
+  ...["dp.pt.", "dp.st.", "dp.ct.", "dp.sa.", "dp.scim.", "dp.audit."].map((x) => [x, ""]),
+  ["pypi-AgE", ""],
+  ["rubygems_", ""],
+  ["AccountKey=", ""],
+  ["tskey-", ""],
+  ["lin_api_", ""],
+  ["lin_oauth_", ""],
+  ["ntn_", "\\d"],
+  ["figd_", ""],
+  ["figo_", ""],
+  ["figr_", ""],
+  ["pat", "[A-Za-z0-9]{14}\\.[a-f0-9]{64}"],
+  ["ATAT", "[\\w=-]{100}"],
+  ["PMAK-", ""],
+  ["pmak-", ""],
+  ["shpat_", ""],
+  ["shpca_", ""],
+  ["shppa_", ""],
+  ["shpss_", ""],
+  ["sq0atp-", ""],
+  ["sq0csp-", ""],
+  ["EAAA", "[\\w-]{60}(?![\\w/+=-])"],
+  ["discord", "(?:app)?\\.com/api"],
+  ["webhook.office.com/", ""],
+  ["xkeysib-", ""],
+  ["polar_", ""],
+  ["sk.eyJ1", ""],
+  ["ops_eyJ", ""],
+  ["sntryu_", ""],
+  ["sntrys_", ""],
+  ["phx_", ""],
+  ["glsa_", ""],
+  ["glc_", ""],
+  ["eyJ", "[\\w-]{10,400}\\.eyJ"],
+  ["-----BEGIN ", "[A-Z ]{0,20}PRIVATE KEY"]
+];
+var HINT = new RegExp(STARTS.map(([a, b]) => a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + b).join("|"), "y");
+var FIRST = new Uint8Array(1 << 21);
+var three2 = (a, b, c) => (a & 127) << 14 | (b & 127) << 7 | c & 127;
+for (const [s] of STARTS) FIRST[three2(s.charCodeAt(0), s.charCodeAt(1), s.charCodeAt(2))] = 1;
+var BEFORE = 120;
+var AFTER = 4e3;
+var PART = 4 << 20;
+var LIMIT4 = 12e4;
+var plain4 = (s) => s.replace(/\\+u001[bB]\[[\d;]*m|\\+[nrt]/g, (m) => " ".repeat(m.length));
+async function keysInFile(file2, mark) {
+  const out = /* @__PURE__ */ new Map(), f = await open2(file2, "r");
+  try {
+    const buf = Buffer.allocUnsafe(PART + BEFORE + AFTER);
+    let kept = 0, base = 0;
+    for (; ; ) {
+      const { bytesRead } = await f.read(buf, kept, PART), last = !bytesRead, size = kept + bytesRead;
+      const end = last ? size - 2 : size - AFTER;
+      let i = base ? BEFORE : 0, text5;
+      for (let a = buf[i], b = buf[i + 1]; i < end; i++) {
+        const c = buf[i + 2];
+        if (FIRST[(a & 127) << 14 | (b & 127) << 7 | c & 127]) {
+          text5 ??= buf.toString("latin1", 0, size);
+          HINT.lastIndex = i;
+          const m = HINT.exec(text5);
+          if (m) {
+            const start2 = Math.max(0, i - BEFORE), at2 = i - start2;
+            for (const k of keysAt(plain4(text5.slice(start2, Math.min(size, i + AFTER))))) {
+              if (k.test || k.open || k.at > at2 + m[0].length || k.at + k.value.length <= at2 || !k.at && start2) continue;
+              const id = mark(k.value);
+              if (!out.has(id)) out.set(id, { name: k.name, at: base + i });
+            }
+          }
+        }
+        a = b;
+        b = c;
+      }
+      if (last) break;
+      const cut2 = Math.max(0, end - BEFORE);
+      buf.copyWithin(0, cut2, size);
+      kept = size - cut2;
+      base += cut2;
+    }
+    if (!out.size) return [];
+    const found = [...out].map(([id, x]) => ({ name: x.name, mark: id, at: x.at, line: 1 })), far = Math.max(...found.map((x) => x.at));
+    for (let from = 0; from < far; ) {
+      const { bytesRead } = await f.read(buf, 0, Math.min(PART, far - from), from);
+      if (!bytesRead) break;
+      const part = buf.subarray(0, bytesRead);
+      for (let n = part.indexOf(10); n >= 0; n = part.indexOf(10, n + 1)) for (const x of found) if (from + n < x.at) x.line++;
+      from += bytesRead;
+    }
+    return found.map(({ name, mark: id, line: line2 }) => ({ name, mark: id, line: line2 }));
+  } finally {
+    await f.close();
+  }
+}
+function filesIn(dir, want, deep = 6) {
+  let names;
+  try {
+    names = readdirSync5(dir, { withFileTypes: true });
+  } catch (e) {
+    if (["ENOENT", "ENOTDIR"].includes(e.code ?? "")) return [];
+    throw e;
+  }
+  return names.flatMap((d) => d.isDirectory() ? deep ? filesIn(join8(dir, d.name), want, deep - 1) : [] : d.isFile() && want(d.name) ? one(join8(dir, d.name)) : []);
+}
+function one(file2) {
+  try {
+    const s = lstatSync5(file2);
+    return s.isFile() && s.size ? [{ file: file2, time: s.mtimeMs, size: s.size }] : [];
+  } catch {
+    return [];
+  }
+}
+function places(home = homedir6(), env = process.env) {
+  const own2 = env.HISTFILE?.startsWith("/") ? [env.HISTFILE] : [], data = env.XDG_DATA_HOME || join8(home, ".local/share");
+  const history = [.../* @__PURE__ */ new Set([...[".zsh_history", ".bash_history", ".python_history", ".node_repl_history", ".psql_history", ".mysql_history"].map((f) => join8(home, f)), join8(data, "fish/fish_history"), ...own2])].flatMap(one);
+  const dirs = [.../* @__PURE__ */ new Set([claudeDir(), join8(home, ".claude")])];
+  return {
+    history: [...history, ...[".zsh_sessions", ".bash_sessions"].flatMap((d) => filesIn(join8(home, d), (n) => /\.(?:history|historynew)$/.test(n), 0))],
+    chats: dirs.flatMap((dir) => [...one(join8(dir, "history.jsonl")), ...filesIn(join8(dir, "paste-cache"), () => true, 1), ...filesIn(join8(dir, "projects"), (n) => /\.(?:jsonl|txt|json|md)$|\.jsonl\./.test(n))])
+  };
+}
+var HOLDERS = /* @__PURE__ */ new Set(["env", "headers", "http_headers"]);
+function keysInSettings(json) {
+  const out = [];
+  const see = (as, value, named) => {
+    const bare = value.replace(/^(?:Bearer|Basic|token)\s+/i, ""), name = /^authorization$/i.test(as) ? "auth_token" : as.replace(/\W/g, "_");
+    for (const s of secretsIn(named ? `${name}: "${bare}"` : value)) if (s.sure || named) out.push({ kind: s.name, as, value: bare });
+  };
+  const walk = (x, as, holder) => {
+    if (typeof x === "string") return see(as, x, holder);
+    if (Array.isArray(x)) return x.forEach((v) => walk(v, as, false));
+    if (isObject(x)) for (const [k, v] of Object.entries(x)) walk(v, k, HOLDERS.has(as));
+  };
+  walk(json, "", false);
+  return out;
+}
+var settingsFiles = (home) => [...[claudeDir(), join8(home, ".claude")].flatMap((d) => [join8(d, "settings.json"), join8(d, "settings.local.json")]), claudeJson(), join8(home, ".claude.json"), join8(home, ".cursor/mcp.json"), join8(home, ".gemini/settings.json"), join8(home, ".codex/config.toml")];
+function marker() {
+  const file2 = join8(stateDir(), "marks.json"), had = readJson(file2)?.salt, salt = typeof had === "string" && had.length >= 32 ? had : randomBytes(32).toString("hex");
+  if (salt !== had) writeJson(file2, { salt });
+  return (v) => createHmac("sha256", salt).update(v).digest("hex").slice(0, 12);
+}
+var RULES = sha(HINT.source + KINDS.map((k) => k.find.source).join()).slice(0, 12);
+var readList = () => join8(stateDir(), "read.json");
+function loadRead() {
+  try {
+    const r = readJson(readList());
+    return r?.rules === RULES && isObject(r.files) ? r.files : {};
+  } catch {
+    return {};
+  }
+}
+var many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+var unread = (id, item, change) => ({ id: `unknown:left:${id}`, check: "computer", item, change: `Not checked for keys: ${change}`, outcome: "unknown", action: "review", checked_at: today() });
+async function checkComputer(home = homedir6(), limit = LIMIT4) {
+  const out = [], mark = marker(), stop2 = Date.now() + limit, before = loadRead(), now = {};
+  const look2 = async (id, item, list4, change, next) => {
+    const kinds = /* @__PURE__ */ new Map();
+    let failed = 0, late = 0;
+    for (const p of [...list4].sort((a, b) => b.time - a.time)) {
+      const same = before[p.file]?.size === p.size && before[p.file].time === p.time ? before[p.file] : void 0;
+      if (!same && Date.now() > stop2) {
+        late++;
+        continue;
+      }
+      try {
+        now[p.file] = same ?? { time: p.time, size: p.size, hits: await keysInFile(p.file, mark) };
+        for (const h of now[p.file].hits) {
+          const keys = kinds.get(h.name) ?? /* @__PURE__ */ new Map(), had = keys.get(h.mark);
+          if (had) had.files++;
+          else keys.set(h.mark, { file: p.file, line: h.line, time: p.time, files: 1 });
+          kinds.set(h.name, keys);
+        }
+      } catch (e) {
+        if (e.code !== "ENOENT") failed++;
+      }
+    }
+    const marks2 = [...kinds.values()].flatMap((k) => [...k.keys()]).sort();
+    if (marks2.length) out.push({
+      id: `left:${id}`,
+      check: "computer",
+      item,
+      outcome: "security",
+      action: "replace",
+      checked_at: today(),
+      confidence: "high",
+      marks: marks2,
+      change: change(marks2.length),
+      next,
+      entries: [...kinds].sort(([a], [b]) => a.localeCompare(b)).map(([name, keys]) => {
+        const [first] = keys.values();
+        return `${name}${keys.size > 1 ? ` (${keys.size} different ones)` : ""}, last in ${tilde(first.file)}:${first.line}, ${new Date(first.time).toISOString().slice(0, 10)}`;
+      })
+    });
+    if (failed || late) out.push(unread(id, item, [failed && `${many(failed, "file")} could not be read`, late && `${late} of ${many(list4.length, "file")} left for the next check, the oldest ones, because reading took too long`].filter(Boolean).join(", and ")));
+  };
+  const { history, chats } = places(home);
+  await look2(
+    "history",
+    "command history",
+    history,
+    (n) => `Holds ${n === 1 ? "a key" : `${n} different keys`} in plain text, where any program you run can read ${n === 1 ? "it" : "them"}`,
+    "If a key is real and still works, make a new one and switch the old one off. Then close your other terminals and delete the line from the file."
+  );
+  await look2(
+    "chats",
+    "Claude Code's saved chats",
+    chats,
+    (n) => `Hold ${n === 1 ? "a key" : `${n} different keys`} in plain text, because ${n === 1 ? "it was" : "they were"} pasted, or shown by a command or file`,
+    "If a key is real and still works, make a new one and switch the old one off. Claude Code deletes most chats after 30 days, but keeps your typed prompts and chats from the desktop app. This shows what one project has: claude purge <folder> --dry-run"
+  );
+  writeJson(readList(), { rules: RULES, files: now });
+  const entries = [], marks = /* @__PURE__ */ new Set(), broken = [];
+  for (const file2 of new Set(settingsFiles(home))) {
+    if (!one(file2).length) continue;
+    try {
+      const body = await readFile(file2, "utf8");
+      const found = file2.endsWith(".toml") ? body.split("\n").flatMap((l) => /^\s*#/.test(l) ? [] : secretsIn(l).map((s) => ({ kind: s.name, as: l.match(/^\s*["']?([\w.-]+)/)?.[1] ?? "", value: l }))) : keysInSettings(parseLoose(body));
+      for (const k of found) {
+        marks.add(mark(k.value));
+        entries.push(`${k.kind}${k.as ? `, as ${k.as}` : ""}, in ${tilde(file2)}`);
+      }
+    } catch {
+      broken.push(basename4(file2));
+    }
+  }
+  if (entries.length) out.push({
+    id: "left:settings",
+    check: "computer",
+    item: "settings of your AI tools",
+    outcome: "notice",
+    action: "review",
+    checked_at: today(),
+    confidence: "high",
+    marks: [...marks].sort(),
+    entries: [...new Set(entries)].sort(),
+    change: `Hold ${marks.size === 1 ? "a key" : `${marks.size} different keys`} in plain text`,
+    next: "Many tools are set up this way, and it works. It is safer to name an environment variable there, if the tool allows it, or to sign in instead. Don't share or publish these files."
+  });
+  if (broken.length) out.push(unread("settings", "settings of your AI tools", `${broken.join(", ")} could not be read`));
+  return out;
+}
+
+// src/cooldown.ts
+import { execFile as execFile4 } from "node:child_process";
+import { existsSync as existsSync5, readFileSync as readFileSync5 } from "node:fs";
+import { homedir as homedir7 } from "node:os";
+import { basename as basename5, dirname as dirname2, join as join9 } from "node:path";
+var LOCK = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "uv.lock": "uv", "poetry.lock": "poetry" };
+var installed = (tool) => new Promise((done) => execFile4(tool, ["--version"], { cwd: homedir7(), timeout: 15e3, encoding: "utf8", windowsHide: true, env: { ...process.env, NO_UPDATE_NOTIFIER: "1", CI: "1" } }, (e, out) => done(e ? void 0 : out.match(/\d+\.\d+\.\d+/)?.[0])));
+var atLeast = (v, min) => v !== void 0 && (compare(v, min) ?? -1) >= 0;
+var LOOSE = "pnpm waits a day by itself, but still installs a newer version when no older one fits";
+var text3 = (f) => {
+  try {
+    return readFileSync5(f, "utf8");
+  } catch {
+    return "";
+  }
+};
+var plain5 = (v) => v.trim().replace(/^["']|["']$/g, "");
+function setting(texts, find) {
+  for (const t of texts) {
+    const m = t.match(find);
+    if (m) return plain5(m[1]);
+  }
+  return void 0;
+}
+function flat(toml) {
+  let table = "";
+  return toml.split(/\r?\n/).map((l) => {
+    const t = l.match(/^\s*\[{1,2}\s*([^[\]=,]+?)\s*\]{1,2}\s*(?:#.*)?$/);
+    if (t) {
+      table = `${t[1]}.`;
+      return `[${t[1]}]`;
+    }
+    return /^\s*(?:"[^"=]*"|[\w.-]+)\s*=/.test(l) ? table + l.trim() : l;
+  }).join("\n");
+}
+function list3(texts, key3) {
+  const at2 = new RegExp(`^${key3}[ \\t]*[:=][ \\t]*`, "m");
+  for (const t of texts) {
+    const clean = t.replace(/(^|[ \t])#.*$/gm, ""), m = clean.match(at2);
+    if (!m) continue;
+    const rest = clean.slice(m.index + m[0].length), line2 = rest.split(/\r?\n/, 1)[0].trim();
+    if (rest.startsWith("[")) return [...rest.slice(1, rest.includes("]") ? rest.indexOf("]") : void 0).matchAll(/"([^"\n]*)"|'([^'\n]*)'|([^\s,'"]+)/g)].map((x) => x[1] ?? x[2] ?? x[3]).filter(Boolean);
+    if (line2) return [plain5(line2)];
+    const out = [];
+    for (const l of rest.split(/\r?\n/).slice(1)) {
+      const i = l.match(/^[ \t]*-[ \t]+(.*)$/);
+      if (i) out.push(plain5(i[1]));
+      else if (l.trim()) break;
+    }
+    return out;
+  }
+  return [];
+}
+var SECOND = 1e3;
+var MINUTE = 60 * SECOND;
+var HOUR = 60 * MINUTE;
+var DAY = 24 * HOUR;
+var UNITS = [[/^(?:ms|millis.*)$/, 1], [/^s(?:ecs?|econds?)?$/, SECOND], [/^m(?:ins?|inutes?)?$/, MINUTE], [/^h(?:rs?|ours?)?$/, HOUR], [/^d(?:ays?)?$/, DAY], [/^w(?:ks?|eeks?)?$/, 7 * DAY]];
+function length(value, unit) {
+  const v = value.trim().toLowerCase();
+  if (/^(?:false|null|)$/.test(v)) return 0;
+  if (/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(v)) return Number(v) * unit;
+  const iso = v.match(/^p(?:(\d+)w)?(?:(\d+)d)?(?:t(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?)?$/);
+  if (iso) return Number(iso[1] ?? 0) * 7 * DAY + Number(iso[2] ?? 0) * DAY + Number(iso[3] ?? 0) * HOUR + Number(iso[4] ?? 0) * MINUTE + Number(iso[5] ?? 0) * SECOND;
+  if (/^\d{4}-\d\d-\d\d/.test(v)) {
+    const at2 = Date.parse(value.trim());
+    return Number.isNaN(at2) ? void 0 : Date.now() - at2;
+  }
+  const parts3 = [...v.replace(/^-/, "").replace(/\s+ago$/, "").matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)[\s,]*/g)];
+  if (!parts3.length || parts3.map((p) => p[0]).join("") !== v.replace(/^-/, "").replace(/\s+ago$/, "")) return void 0;
+  let sum = 0;
+  for (const p of parts3) {
+    const u = UNITS.find(([r]) => r.test(p[2]));
+    if (!u) return void 0;
+    sum += Number(p[1]) * u[1];
+  }
+  return sum;
+}
+var say = (ms) => {
+  const [n, unit] = ms >= HOUR ? [ms / HOUR, "hour"] : ms >= MINUTE ? [ms / MINUTE, "minute"] : [ms / SECOND, "second"], r = Math.floor(n * 10) / 10;
+  return `${r} ${unit}${r === 1 ? "" : "s"}`;
+};
+var UNREAD = "a waiting time is set, but Watch can't read how long it is";
+var judge = (ms, off) => ms === void 0 ? { notes: [UNREAD] } : ms <= 0 ? { gap: off } : ms < DAY ? { gap: `it waits only ${say(ms)}, less than a day` } : {};
+var BARE = ["q0z", "k7-w", "lodash"];
+var SCOPED = ["@q0/z", "@k7/w-x", "@types/node"];
+function matcher(pattern, slash) {
+  const p = pattern.replace(/\*{3,}/g, "**");
+  if (p.length > 200 || (p.match(/\*+/g)?.length ?? 0) > 6) return () => false;
+  const r = new RegExp(`^${p.split(/(\*\*\/|\*+|\?)/).map((x) => x === "**/" ? "(?:.*/)?" : x === "**" || x === "*" && slash ? ".*" : x === "*" ? "[^/]*" : x === "?" ? "[^/]" : x.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("")}$`);
+  return (name) => r.test(name);
+}
+var shown = (p) => {
+  const own2 = p.match(/^@([^/*?]+)\/\*+$/);
+  return own2 ? `all of @${own2[1]}` : quote(p.replace(/\*+/g, "\u2026"), 60);
+};
+function exempt(tool, items) {
+  const names = items.map((i) => {
+    const at2 = i.lastIndexOf("@");
+    return tool === "yarn" && at2 > 0 ? { name: i.slice(0, at2), text: /^\*?$/.test(i.slice(at2 + 1)) ? i.slice(0, at2) : i } : { name: i, text: i };
+  });
+  let bare = false, scoped = false;
+  const narrow = [];
+  for (const { name, text: t } of names) {
+    if (tool === "npm" && name.startsWith("!")) continue;
+    if (name.startsWith("!")) {
+      bare = scoped = true;
+      continue;
+    }
+    if (!/[*?]/.test(name)) {
+      narrow.push(quote(t, 60));
+      continue;
+    }
+    if (tool === "bun" || tool === "poetry") continue;
+    const m = matcher(name, tool === "pnpm"), b = BARE.every(m), s = SCOPED.every(m);
+    bare ||= b;
+    scoped ||= s;
+    if (!b && !s) narrow.push(shown(t));
+  }
+  if (bare || scoped) return { gap: `a waiting time is set, but ${bare && scoped ? "every package" : bare ? "every package without a scope such as @name" : "every package with a scope such as @name"} is exempt from it` };
+  return narrow.length ? { notes: [`not waiting: ${narrow.slice(0, 5).join(", ")}${narrow.length > 5 ? ` and ${narrow.length - 5} more` : ""}`] } : {};
+}
+var both = (...s) => {
+  const g = s.find((x) => x.gap);
+  return g ? { gap: g.gap } : { notes: s.flatMap((x) => x.notes ?? []) };
+};
+var PYPI = /^(?:pypi|https?:\/\/(?:www\.)?pypi\.org(?:\/.*)?)$/i;
+function uv(texts) {
+  const env = process.env.UV_EXCLUDE_NEWER, off = "no waiting time is set", away = [];
+  const own2 = (body, key3) => {
+    const inline = body.match(new RegExp(`^${key3}[ \\t]*=[ \\t]*\\{([^}]*)\\}`, "m"))?.[1] ?? "", rows = [...body.matchAll(new RegExp(`^${key3}\\.([^=\\n]+)=([^#\\n]*)`, "gm"))].map((m) => [m[1], m[2]]);
+    for (const [name, value] of [...[...inline.matchAll(/([\w."'-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s,]+)/g)].map((m) => [m[1], m[2]]), ...rows]) if ((length(plain5(value), DAY) ?? DAY) < DAY) away.push(plain5(name));
+  };
+  let main2 = env || setting(texts, /^exclude-newer[ \t]*=[ \t]*([^#\n]*)/m);
+  for (const t of texts) {
+    own2(t, "exclude-newer-package");
+    for (const part of t.split(/^(?=\[)/m).filter((x) => x.startsWith("[index]"))) {
+      const get2 = (k) => setting([part], new RegExp(`^index\\.${k}[ \\t]*=[ \\t]*([^#\\n]*)`, "m")), wait = get2("exclude-newer"), name = get2("name") ?? get2("url") ?? "";
+      own2(part, "index\\.exclude-newer-package");
+      if (wait === void 0) continue;
+      if (get2("default") === "true" || PYPI.test(get2("url") ?? "")) main2 = wait;
+      else if ((length(wait, DAY) ?? DAY) < DAY) away.push(`everything from ${redact(name)}`);
+    }
+  }
+  return main2 === void 0 ? { gap: off } : both(judge(length(main2, DAY), off), exempt("uv", [...new Set(away)]));
+}
+async function look(tool, dir, version) {
+  const home = homedir7(), conf = process.env.XDG_CONFIG_HOME || join9(home, ".config"), support = join9(home, "Library/Application Support"), here = (f) => text3(join9(dir, f)), none = "no waiting time is set", off = "waiting is switched off";
+  let named;
+  try {
+    const p = readJson(join9(dir, "package.json"))?.packageManager;
+    named = typeof p === "string" && p.startsWith(`${tool}@`) ? p.match(/\d+\.\d+\.\d+/)?.[0] : void 0;
+  } catch {
+  }
+  const rows = (texts, key3) => {
+    for (const t of texts) {
+      const all2 = [...t.matchAll(new RegExp(`^[ \\t]*${key3}(?:\\[\\])?[ \\t]*=[ \\t]*(.*)$`, "gm"))];
+      if (all2.length) return all2.map((m) => plain5(m[1].replace(/\s[;#].*$/, ""))).filter(Boolean);
+    }
+    return [];
+  };
+  switch (tool) {
+    case "npm": {
+      const files = [here(".npmrc"), text3(join9(home, ".npmrc"))], get2 = (t, k) => {
+        const v2 = rows([t], k)[0];
+        return v2 === "null" ? void 0 : v2;
+      };
+      const from = files.find((t) => get2(t, "before") ?? get2(t, "min-release-age")) ?? "", before = get2(from, "before"), age = get2(from, "min-release-age");
+      if (before) {
+        const at2 = Date.parse(before);
+        return both(judge(Number.isNaN(at2) ? void 0 : Date.now() - at2, none), exempt(tool, rows(files, "min-release-age-exclude")));
+      }
+      const state = judge(length(age ?? "", DAY), none);
+      if (state.gap === none) return state;
+      const v = await version("npm");
+      return v && !atLeast(v, "11.10.0") ? { gap: `a waiting time is set, but npm ${v} is too old to know it (11.10 or later does)` } : both(state, exempt(tool, rows(files, "min-release-age-exclude")));
+    }
+    case "pnpm": {
+      const v = named ?? await version("pnpm"), eleven = atLeast(v, "11.0.0"), space = here("pnpm-workspace.yaml");
+      const yaml = [space, ...eleven || !v ? [text3(join9(conf, "pnpm/config.yaml")), text3(join9(home, "Library/Preferences/pnpm/config.yaml"))] : []];
+      const rc = eleven ? [] : [here(".npmrc"), text3(join9(home, ".npmrc")), text3(join9(conf, "pnpm/rc")), text3(join9(home, "Library/Preferences/pnpm/rc"))];
+      const set = setting(yaml, /^minimumReleaseAge[ \t]*:[ \t]*([^#\n]*)/m) ?? rows(rc, "minimum-release-age")[0], strict = setting(yaml, /^minimumReleaseAgeStrict[ \t]*:[ \t]*([^#\n]*)/m);
+      const away = () => {
+        const y = list3(yaml, "minimumReleaseAgeExclude");
+        return exempt(tool, y.length ? y : rows(rc, "minimum-release-age-exclude"));
+      };
+      if (set === void 0) return eleven ? both(away(), strict === "true" ? {} : { notes: [LOOSE] }) : { gap: v ? `pnpm ${v} has no waiting time of its own before version 11` : "no waiting time is set, and Watch could not tell the version of pnpm" };
+      const state = judge(length(set, MINUTE), off);
+      return state.gap === off ? state : v && !atLeast(v, "10.16.0") ? { gap: `a waiting time is set, but pnpm ${v} is too old to know it (10.16 or later does)` } : both(state, away(), strict === "false" ? { notes: ["minimumReleaseAgeStrict is false, so pnpm still installs a newer version when no older one fits"] } : {});
+    }
+    case "yarn": {
+      if (!/^__metadata:/m.test(here("yarn.lock"))) return { gap: "Yarn 1 can't wait" };
+      const files = [here(".yarnrc.yml"), text3(join9(home, ".yarnrc.yml"))], set = setting(files, /^npmMinimalAgeGate[ \t]*:[ \t]*([^#\n]*)/m), v = named ?? files[0].match(/^yarnPath:.*yarn-(\d+\.\d+\.\d+)/m)?.[1];
+      const state = set === void 0 ? atLeast(v, "4.15.0") ? {} : { gap: none } : judge(length(set, MINUTE), off);
+      if (state.gap === off || state.gap === none) return state;
+      if (v && !atLeast(v, "4.10.0")) return { gap: `a waiting time is set, but Yarn ${v} is too old to know it (4.10 or later does)` };
+      const scopes = [];
+      for (const t of files) {
+        let inside2 = false, scope = "";
+        for (const l of t.split(/\r?\n/)) {
+          if (/^\S/.test(l)) {
+            if (!l.startsWith("#")) inside2 = /^npmScopes:/.test(l);
+            continue;
+          }
+          const head2 = l.match(/^\s+["']?([\w.-]+)["']?:\s*(?:#.*)?$/), gate = l.match(/^\s+npmMinimalAgeGate:\s*([^#]*)/);
+          if (inside2 && head2) scope = head2[1];
+          if (inside2 && scope && gate && (length(plain5(gate[1]), MINUTE) ?? DAY) < DAY) scopes.push(`@${scope}/*`);
+        }
+      }
+      return both(state, exempt(tool, [...list3(files, "npmPreapprovedPackages"), ...scopes]));
+    }
+    case "bun": {
+      const files = [here("bunfig.toml"), text3(join9(process.env.XDG_CONFIG_HOME || home, ".bunfig.toml"))].map(flat);
+      return both(judge(length(setting(files, /^install\.minimumReleaseAge[ \t]*=[ \t]*([^#\n]*)/m) ?? "", SECOND), none), exempt(tool, list3(files, "install\\.minimumReleaseAgeExcludes")));
+    }
+    // A uv.toml, even an empty one, makes uv ignore the settings in pyproject.toml next to it.
+    case "uv":
+      return uv([existsSync5(join9(dir, "uv.toml")) ? flat(here("uv.toml")) : flat(here("pyproject.toml")).replace(/^(\[?)tool\.uv\./gm, "$1"), flat(text3(join9(conf, "uv/uv.toml")))]);
+    case "poetry": {
+      const files = [here("poetry.toml"), text3(join9(conf, "pypoetry/config.toml")), text3(join9(support, "pypoetry/config.toml"))].map(flat), sources = list3(files, "solver\\.min-release-age-exclude-source");
+      return both(
+        judge(length(setting(files, /^solver\.min-release-age[ \t]*=[ \t]*([^#\n]*)/m) ?? "", DAY), none),
+        sources.some((s) => PYPI.test(s)) ? { gap: "a waiting time is set, but everything from PyPI is exempt from it" } : {},
+        exempt(tool, [...list3(files, "solver\\.min-release-age-exclude"), ...sources.map((s) => `everything from ${redact(s)}`)])
+      );
+    }
+  }
+}
+var HOW = {
+  npm: "npm: min-release-age=7 in ~/.npmrc",
+  pnpm: "pnpm: minimumReleaseAge: 10080 in pnpm-workspace.yaml",
+  yarn: "Yarn 4: npmMinimalAgeGate: 7d in ~/.yarnrc.yml",
+  bun: "Bun: minimumReleaseAge = 604800 under [install] in ~/.bunfig.toml",
+  uv: 'uv: exclude-newer = "7 days" in ~/.config/uv/uv.toml',
+  poetry: "Poetry: poetry config solver.min-release-age 7"
+};
+async function checkCooldown(repos, ask2 = installed) {
+  const known2 = /* @__PURE__ */ new Map(), version = (t) => {
+    if (!known2.has(t)) known2.set(t, ask2(t));
+    return known2.get(t);
+  };
+  const entries = [], notes = [], tools = /* @__PURE__ */ new Set();
+  let theirs = false, loose2 = false, away = false;
+  for (const r of repos) for (const f of r.files.filter((x) => LOCKS.has(basename5(x)) && !isSample(x))) {
+    const tool = LOCK[basename5(f)], at2 = dirname2(f), state = await look(tool, join9(r.path, at2), version), where = `${r.name}${at2 === "." ? "" : `/${at2}`} (${tool})`;
+    if (state.gap) {
+      entries.push(`${where}: ${state.gap}`);
+      tools.add(tool);
+      theirs ||= /less than a day|is exempt|switched off/.test(state.gap);
+    }
+    for (const n of state.notes ?? []) {
+      notes.push(`${where}: ${n}`);
+      loose2 ||= n === LOOSE;
+      away ||= n.startsWith("not waiting: ");
+    }
+  }
+  const out = [], base = { check: "package", outcome: "notice", action: "review", checked_at: today(), confidence: "high" };
+  const how = async (t) => {
+    const v = t === "npm" ? await version("npm") : void 0;
+    return HOW[t] + (t !== "npm" || atLeast(v, "11.10.0") ? "" : v ? `, after updating npm: yours is ${v}, and only 11.10 or later knows this setting` : ", which needs npm 11.10 or later");
+  };
+  if (entries.length) out.push({
+    ...base,
+    id: "waiting:packages",
+    item: "brand-new package versions",
+    entries: [...new Set(entries)].sort(),
+    change: `${entries.length} project folder${entries.length > 1 ? "s" : ""} would install a version less than a day old, when a stolen package is most often still online`,
+    next: `${theirs ? "A project's own setting wins over yours, so change a line that is too weak there first. " : ""}One line in your own settings makes every ${theirs ? "other " : ""}project wait. ${(await Promise.all([...tools].map(how))).join(". ")}. An urgent security fix then waits too, unless you exempt that package.`
+  });
+  if (notes.length) out.push({
+    ...base,
+    id: "waiting:exceptions",
+    item: "exceptions to the waiting time",
+    entries: [...new Set(notes)].sort(),
+    change: "New package versions wait in these projects, with exceptions. That can be on purpose",
+    next: [away ? "Check that you know the names that don't wait." : "", loose2 ? "To make pnpm's wait strict, set it yourself: minimumReleaseAge: 1440 in pnpm-workspace.yaml. It then stops with an error instead of installing a newer version." : ""].filter(Boolean).join(" ") || "Look at the setting named above.",
+    ...loose2 ? { source_url: "https://pnpm.io/settings/dependency-resolution" } : {}
+  });
+  return out;
+}
+
 // src/exposed.ts
 var START = 4096;
 var starts = (...bytes) => (b) => bytes.every((x, i) => b[i] === x);
@@ -2771,7 +3081,7 @@ async function checkExposed({ host: host2, url }, f = fetch) {
   const origin = new URL(url).origin, list4 = probes(new URL(url).hostname), common = { check: "site", item: `website ${host2}`, checked_at: today(), action: "review" };
   const unclear = [];
   let inARow = 0;
-  const open2 = (await mapLimit(list4, 2, async (p) => {
+  const open3 = (await mapLimit(list4, 2, async (p) => {
     const skip = (why) => {
       unclear.push(`${p.path}: ${why}`);
       inARow++;
@@ -2798,12 +3108,12 @@ async function checkExposed({ host: host2, url }, f = fetch) {
     }
   })).flat();
   const out = [];
-  if (open2.length) out.push({
+  if (open3.length) out.push({
     ...common,
     id: `files:${host2}`,
     outcome: "security",
-    change: `Anyone can download ${open2.length > 1 ? `${open2.length} files` : "a file"} that should not be public`,
-    entries: open2.map((p) => `${p.path}: ${KINDS2[p.kind]}`),
+    change: `Anyone can download ${open3.length > 1 ? `${open3.length} files` : "a file"} that should not be public`,
+    entries: open3.map((p) => `${p.path}: ${KINDS2[p.kind]}`),
     next: "Take it off the site first, and clear the cache of a service such as Cloudflare. Then act as if others have it: replace every password and key in it, and if it holds people's data, find out what you have to tell them."
   });
   if (unclear.length) out.push({ ...common, id: `unknown:files:${host2}`, outcome: "unknown", change: `Not checked for public files: ${unclear.length} of ${list4.length} names got no clear answer`, entries: unclear });
@@ -2812,12 +3122,12 @@ async function checkExposed({ host: host2, url }, f = fetch) {
 
 // src/packages.ts
 import { readFileSync as readFileSync6 } from "node:fs";
-import { homedir as homedir7 } from "node:os";
-import { join as join9 } from "node:path";
+import { homedir as homedir8 } from "node:os";
+import { join as join10 } from "node:path";
 function privateScopes(repos) {
   const patterns = [];
   let everything = false;
-  for (const f of [join9(homedir7(), ".npmrc"), ...repos.map((r) => join9(r, ".npmrc"))]) {
+  for (const f of [join10(homedir8(), ".npmrc"), ...repos.map((r) => join10(r, ".npmrc"))]) {
     let body = "";
     try {
       body = readFileSync6(f, "utf8");
@@ -2836,11 +3146,11 @@ var RANK = ["MALICIOUS", "CRITICAL", "HIGH", "MODERATE", "MEDIUM", "UNRATED", "L
 async function checkPackages(repos, cfg, f = fetch) {
   const out = [], notes = [];
   const own2 = privateScopes(repos.map((r) => r.path)), patterns = [...cfg.private, ...own2.patterns];
-  const open2 = (p) => !isPrivate(p.name, patterns) && !(p.ecosystem === "npm" && own2.everything);
+  const open3 = (p) => !isPrivate(p.name, patterns) && !(p.ecosystem === "npm" && own2.everything);
   const users = /* @__PURE__ */ new Map();
   let hidden2 = 0;
   for (const r of repos) for (const p of [...r.direct, ...r.locked]) {
-    if (!open2(p)) {
+    if (!open3(p)) {
       hidden2++;
       continue;
     }
@@ -2948,12 +3258,12 @@ function guards(code, path) {
     const at2 = p.replaceAll("\\", "").replace(/\/$/, "");
     return path === at2 || path.startsWith(`${at2}/`);
   });
-  const open2 = [], rest = code.replace(/\bconst\s+\w*(?:public|open|allow|skip|ignore|unprotected|anonymous)\w*[^=]*=([\s\S]*?)(?:;|\n(?=\S)(?![\])}]))/gi, (_, paths) => {
-    open2.push(paths);
+  const open3 = [], rest = code.replace(/\bconst\s+\w*(?:public|open|allow|skip|ignore|unprotected|anonymous)\w*[^=]*=([\s\S]*?)(?:;|\n(?=\S)(?![\])}]))/gi, (_, paths) => {
+    open3.push(paths);
     return "";
   });
   const named = /pathname\s*\??\.\s*(?:startsWith|match|includes)\(\s*["'`/]|pathname\s*[!=]==?\s*["'`]/.test(rest);
-  return open2.length && !named ? !open2.some(hits) : hits(rest);
+  return open3.length && !named ? !open3.some(hits) : hits(rest);
 }
 function covers(body, path) {
   const code = uncomment2(body);
@@ -2980,15 +3290,15 @@ function handlers(code, pages) {
 }
 function openRoutes(repo) {
   const out = [], gates = repo.files.filter((f) => /^(?:.*\/)?(?:middleware|proxy)\.[cm]?[jt]s$/.test(f) && !isSample(f)).map((f) => ({ at: f.replace(/(?:src\/)?[^/]+$/, ""), body: sourceText(repo, f) ?? "" }));
-  const open2 = /* @__PURE__ */ new Map();
+  const open3 = /* @__PURE__ */ new Map();
   for (const f of repo.files.filter((x) => /(^|\/)supabase\/config\.toml$/.test(x))) {
     const names = [...(sourceText(repo, f) ?? "").matchAll(/^\[functions\.["']?([\w-]+)["']?\]([\s\S]*?)(?=^\[|(?![\s\S]))/gm)].filter((m) => /^\s*verify_jwt\s*=\s*false/m.test(m[2])).map((m) => m[1]);
-    open2.set(f.replace(/supabase\/config\.toml$/, ""), new Set(names));
+    open3.set(f.replace(/supabase\/config\.toml$/, ""), new Set(names));
   }
   for (const file2 of repo.files) {
     if (isSample(file2) || TEST.test(file2)) continue;
     const fn = file2.match(FUNCTION), path = fn ? null : address(file2);
-    if (fn ? !open2.get(fn[1] ?? "")?.has(fn[2]) || OPEN.test(fn[2]) : !path || OPEN.test(path)) continue;
+    if (fn ? !open3.get(fn[1] ?? "")?.has(fn[2]) || OPEN.test(fn[2]) : !path || OPEN.test(path)) continue;
     const code = uncomment2(sourceText(repo, file2) ?? "");
     if (!code || !ACTS.test(code) || CHECKED.test(code)) continue;
     if (fn) {
@@ -3037,14 +3347,14 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
     for (const s of ownScripts(p.html, p.url)) files.add(s);
   }
   const all2 = [...files];
-  let unread = Math.max(0, all2.length - FILES), inARow = 0;
+  let unread2 = Math.max(0, all2.length - FILES), inARow = 0;
   await mapLimit(all2.slice(0, FILES), 4, async (file2) => {
     if (inARow >= 4) {
-      unread++;
+      unread2++;
       return;
     }
     const miss = () => {
-      unread++;
+      unread2++;
       inARow++;
     };
     try {
@@ -3070,7 +3380,7 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
         const { text: text5, whole } = await readText(r);
         inARow = 0;
         look2(text5, new URL(file2).pathname);
-        if (!whole) unread++;
+        if (!whole) unread2++;
         return;
       }
       miss();
@@ -3082,7 +3392,7 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
     const at2 = [...x.places].sort();
     return `${name}, in ${at2[0]}${at2.length > 1 ? ` and ${at2.length - 1} more` : ""}`;
   }).sort();
-  const live = entries((x) => !x.test && !x.open), test = entries((x) => x.test), open2 = entries((x) => x.open);
+  const live = entries((x) => !x.test && !x.open), test = entries((x) => x.test), open3 = entries((x) => x.open);
   if (live.length) out.push({
     ...common,
     id: `keys:${host2}`,
@@ -3099,9 +3409,9 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
     change: "It hands every visitor a test key. That costs no money, but a live key in the same place would be public too",
     next: "Move the code that needs it to the server before you switch to a live key."
   });
-  if (open2.length) out.push({ ...common, action: "review", id: `keys-open:${host2}`, outcome: "notice", entries: open2, change: OPEN_KEY, next: OPEN_NEXT });
+  if (open3.length) out.push({ ...common, action: "review", id: `keys-open:${host2}`, outcome: "notice", entries: open3, change: OPEN_KEY, next: OPEN_NEXT });
   const lost = pages.filter((p) => "failed" in p).length;
-  if (unread || lost) out.push({ ...common, action: "review", id: `unknown:keys:${host2}`, outcome: "unknown", change: `Not checked for keys: ${[lost && `${lost} of ${pages.length} pages`, unread && `${unread} of ${all2.length} script files`].filter(Boolean).join(" and ")} could not be read in full` });
+  if (unread2 || lost) out.push({ ...common, action: "review", id: `unknown:keys:${host2}`, outcome: "unknown", change: `Not checked for keys: ${[lost && `${lost} of ${pages.length} pages`, unread2 && `${unread2} of ${all2.length} script files`].filter(Boolean).join(" and ")} could not be read in full` });
   return out;
 }
 
@@ -3194,14 +3504,14 @@ function checkWorkflows(repos) {
   return repos.flatMap((repo) => {
     const files = repo.files.filter((f) => FILES2.test(f) && !isSample(f));
     if (!files.length) return [];
-    const own2 = owner(repo.path), open2 = [], unpinned = /* @__PURE__ */ new Map(), out = [];
+    const own2 = owner(repo.path), open3 = [], unpinned = /* @__PURE__ */ new Map(), out = [];
     for (const file2 of files) {
       const body = sourceText(repo, file2);
       if (body === void 0) {
         out.push({ id: `unknown:workflow:${repo.path}:${file2}`, check: "code", item: `${repo.name}/${file2}`, change: "Not checked: it could not be read", outcome: "unknown", action: "review", checked_at: today() });
         continue;
       }
-      open2.push(...risks(file2, body));
+      open3.push(...risks(file2, body));
       for (const u of parts(body).uses) {
         const x = loose(u, own2);
         if (x) unpinned.set(x, [...unpinned.get(x) ?? [], { repo: repo.name, file: file2, line: u.line, kind: "config" }]);
@@ -3212,7 +3522,7 @@ function checkWorkflows(repos) {
       ["code", "It fetches the code of a pull request while your keys are there, so a stranger's pull request could run with them", "Build outside pull requests with the pull_request trigger, which gets no keys. Matters most in a public project; in a private one, only people you invited can do this."],
       ["text", "It puts text that others write, such as a title or a branch name, straight into a command, so that text can run as a command", 'Put the text in an env: value first and use it as "$NAME" in the command. Matters most in a public project; in a private one, only people you invited can do this.']
     ]) for (const sure of [true, false]) {
-      const xs = open2.filter((x) => x.what === what && x.sure === sure);
+      const xs = open3.filter((x) => x.what === what && x.sure === sure);
       if (xs.length) out.push({ id: `workflow:${repo.path}:${what}${sure ? "" : "-maybe"}`, check: "code", item: `GitHub Actions in ${repo.name}`, change: sure ? change : `${change}. Something in the workflow limits who can start it, or keeps your keys out`, outcome: sure ? "security" : "notice", action: "review", checked_at: today(), confidence: "low", matches: matches(xs), next, source_url: "https://docs.github.com/en/actions/reference/security/secure-use" });
     }
     if (unpinned.size) out.push({
@@ -3306,6 +3616,7 @@ async function scan(cfg = loadConfig(), save2 = true) {
       return r.findings;
     }),
     guarded("keys and passwords in code", "code", async () => checkSecrets(repos)),
+    guarded("keys left on this computer", "computer", () => checkComputer()),
     guarded("login cookies", "code", async () => checkLogins(repos)),
     guarded("API addresses", "code", async () => checkRoutes(repos)),
     guarded("GitHub Actions", "code", async () => checkWorkflows(repos)),
@@ -3321,6 +3632,7 @@ async function scan(cfg = loadConfig(), save2 = true) {
   notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
   if (repos.length) notes.push("The key, login, API address and GitHub Actions checks look for known patterns in the current files. They can miss things, and they don't read git history.");
+  notes.push("Keys left on this computer were looked for in command history, Claude Code's saved chats and the settings of a few AI tools, not on the whole disk.");
   if (!cfg.sites.length) notes.push("No websites are being watched. Add one of yours with: site add <address>.");
   else notes.push("On your websites, Watch reads up to 20 pages each and their own script files, and asks for a short list of file names. It misses code that other code adds later, code hidden from checks like this one, and files with other names.");
   if (!cfg.clouds.length) notes.push("No cloud accounts are being watched. Add one with: cloud add supabase <project>, or cloud add vercel <team>.");
@@ -3472,7 +3784,7 @@ function hide(action, args) {
 // src/fix.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { existsSync as existsSync8, mkdirSync as mkdirSync3, readFileSync as readFileSync7, realpathSync as realpathSync3, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { basename as basename5, dirname as dirname3, join as join10 } from "node:path";
+import { basename as basename6, dirname as dirname3, join as join11 } from "node:path";
 var MINUTES = 15;
 var run2 = (cmd, args, cwd, input, shell) => {
   const env = { ...process.env, CI: "true", GIT_TERMINAL_PROMPT: "0" };
@@ -3493,6 +3805,7 @@ var NAME = /^(?:@[\w-][\w.-]*\/)?\w[\w.-]*$/;
 function route(f) {
   if (f.outcome === "unknown") return { kind: "no", why: "Nothing to fix: this could not be checked. Run the check again." };
   if (f.id.startsWith("samples:")) return { kind: "no", why: "Nothing to fix: these packages are only in sample files, which the project doesn't install." };
+  if (f.id.startsWith("left:")) return { kind: "no", why: "This is not in a project. The user makes a new key, switches the old one off, and clears the place the finding names." };
   if (f.id === "waiting:exceptions") return { kind: "no", why: "These are choices in your settings, not a problem to fix. The finding says what to look at." };
   if (f.id === "waiting:packages") return { kind: "no", why: "This is one line in your own settings, not a change in a project. The finding names it." };
   if (f.outcome === "wait") return { kind: "no", why: "Too new. Wait until Watch lists it as an update." };
@@ -3524,7 +3837,7 @@ function projects(f, repos, only) {
   const at2 = f.id.match(/^(?:secret|login|route|workflow):(.+)$/)?.[1];
   if (at2) return repos.filter((r) => at2.startsWith(`${r}:`));
   const names = /* @__PURE__ */ new Set([...f.scopes ?? [], ...(f.matches ?? []).map((m) => m.repo), ...f.id.startsWith("major:") ? [f.item] : []]);
-  return repos.filter((r) => names.has(basename5(r)));
+  return repos.filter((r) => names.has(basename6(r)));
 }
 var WANTED = ["test", "lint", "typecheck", "type-check", "check-types", "build"];
 var RISKY = /migrat|deploy|publish|\brelease\b|db[: ]push|db[: ]seed|db[: ]reset|--prod\b/i;
@@ -3538,18 +3851,18 @@ var MANAGER = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-
 var folderOf2 = (f) => dirname3(f) === "." ? "" : dirname3(f);
 function nearest(files, from, want) {
   for (let d = from; ; d = folderOf2(d)) {
-    const hit = files.find((f) => folderOf2(f) === d && want(basename5(f)));
+    const hit = files.find((f) => folderOf2(f) === d && want(basename6(f)));
     if (hit || !d) return hit;
   }
 }
 var install = (root, lock) => {
-  switch (MANAGER[basename5(lock)]) {
+  switch (MANAGER[basename6(lock)]) {
     case "npm":
       return ["npm", "ci", "--no-audit", "--no-fund"];
     case "pnpm":
       return ["pnpm", "install", "--frozen-lockfile"];
     case "yarn":
-      return ["yarn", "install", readFileSync7(join10(root, lock), "utf8").includes("__metadata:") ? "--immutable" : "--frozen-lockfile"];
+      return ["yarn", "install", readFileSync7(join11(root, lock), "utf8").includes("__metadata:") ? "--immutable" : "--frozen-lockfile"];
     case "bun":
       return ["bun", "install", "--frozen-lockfile"];
     case "uv":
@@ -3561,7 +3874,7 @@ var install = (root, lock) => {
 function findChecks(root, files, near) {
   const real2 = files.filter((f) => !isSample(f)), locks = /* @__PURE__ */ new Set(), manifests = /* @__PURE__ */ new Set(), skipped = [], checks = [];
   for (const f of near.length ? near : [""]) {
-    const at2 = f ? folderOf2(f) : "", lock = LOCKS.has(basename5(f)) ? f : nearest(real2, at2, (b) => LOCKS.has(b)), manifest = nearest(real2, at2, (b) => b === "package.json");
+    const at2 = f ? folderOf2(f) : "", lock = LOCKS.has(basename6(f)) ? f : nearest(real2, at2, (b) => LOCKS.has(b)), manifest = nearest(real2, at2, (b) => b === "package.json");
     if (manifest) manifests.add(manifest);
     if (lock) {
       locks.add(lock);
@@ -3570,7 +3883,7 @@ function findChecks(root, files, near) {
     }
   }
   for (const m of manifests) {
-    const scripts = (readJson(join10(root, m)) ?? {}).scripts, lock = nearest(real2, folderOf2(m), (b) => LOCKS.has(b) && !["uv", "poetry"].includes(MANAGER[b])), pm = lock ? MANAGER[basename5(lock)] : "npm";
+    const scripts = (readJson(join11(root, m)) ?? {}).scripts, lock = nearest(real2, folderOf2(m), (b) => LOCKS.has(b) && !["uv", "poetry"].includes(MANAGER[b])), pm = lock ? MANAGER[basename6(lock)] : "npm";
     if (!isObject(scripts)) continue;
     for (const s of WANTED) {
       if (typeof scripts[s] !== "string" || /no test specified/.test(scripts[s])) continue;
@@ -3582,7 +3895,7 @@ function findChecks(root, files, near) {
       checks.push({ dir: folderOf2(m), label, cmd: [pm, "run", s] });
     }
   }
-  const python = [...locks].find((l) => MANAGER[basename5(l)] === "uv");
+  const python = [...locks].find((l) => MANAGER[basename6(l)] === "uv");
   if (python && real2.some((f) => /(^|\/)(?:test_[^/]+|[^/]+_test)\.py$/.test(f))) checks.push({ dir: folderOf2(python), label: "pytest", cmd: ["uv", "run", "--frozen", "pytest"] });
   return { installs: [...locks].map((l) => ({ dir: folderOf2(l), label: `install (${l})`, cmd: install(root, l) })), checks, skipped };
 }
@@ -3590,9 +3903,9 @@ var SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
 function setVersion(body, name, to) {
   let out = body;
   for (const s of SECTIONS) {
-    const open2 = out.search(new RegExp(`"${s}"\\s*:\\s*\\{`));
-    if (open2 < 0) continue;
-    const from = out.indexOf("{", open2), end = out.indexOf("}", from);
+    const open3 = out.search(new RegExp(`"${s}"\\s*:\\s*\\{`));
+    if (open3 < 0) continue;
+    const from = out.indexOf("{", open3), end = out.indexOf("}", from);
     const part = out.slice(from, end).replace(new RegExp(`("${name.replace(/[.]/g, "\\.")}"\\s*:\\s*")([^"]*)(")`), (all2, a, range, z) => {
       const v = to(range);
       return v === null ? all2 : `${a}${v}${z}`;
@@ -3602,9 +3915,9 @@ function setVersion(body, name, to) {
   return out;
 }
 var PLAIN = /^([~^=v]?)(\d+\.\d+\.\d+[\w.+-]*)$/;
-var has = (root, lock, r, version = r.from) => parseLock(lock, readFileSync7(join10(root, lock), "utf8")).all.some((p) => p.name.toLowerCase() === r.name.toLowerCase() && p.version === version);
+var has = (root, lock, r, version = r.from) => parseLock(lock, readFileSync7(join11(root, lock), "utf8")).all.some((p) => p.name.toLowerCase() === r.name.toLowerCase() && p.version === version);
 function wantedBy(root, lock, name) {
-  const packages = readJson(join10(root, lock))?.packages;
+  const packages = readJson(join11(root, lock))?.packages;
   if (!isObject(packages)) return [];
   return Object.entries(packages).flatMap(([p, v]) => {
     const range = isObject(v) && isObject(v.dependencies) ? v.dependencies[name] : void 0;
@@ -3612,8 +3925,8 @@ function wantedBy(root, lock, name) {
   });
 }
 function applyPackage(root, files, r, go) {
-  const real2 = files.filter((f) => !isSample(f)), locks = real2.filter((f) => LOCKS.has(basename5(f)) && r.ecosystem === "PyPI" === ["uv", "poetry"].includes(MANAGER[basename5(f)]) && has(root, f, r));
-  const write = (f, body) => writeFileSync2(join10(root, f), body), read4 = (f) => readFileSync7(join10(root, f), "utf8");
+  const real2 = files.filter((f) => !isSample(f)), locks = real2.filter((f) => LOCKS.has(basename6(f)) && r.ecosystem === "PyPI" === ["uv", "poetry"].includes(MANAGER[basename6(f)]) && has(root, f, r));
+  const write = (f, body) => writeFileSync2(join11(root, f), body), read4 = (f) => readFileSync7(join11(root, f), "utf8");
   let done = 0;
   if (r.ecosystem === "PyPI") for (const f of real2.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) {
     const old = read4(f), now = old.replace(new RegExp(`^(\\s*${r.name.replace(/[-_.]+/g, "[-_.]+")}(?:\\[[^\\]]*\\])?\\s*==\\s*)${r.from.replace(/[.+]/g, "\\$&")}(?![\\w.+!-])`, "gim"), `$1${r.to}`);
@@ -3623,7 +3936,7 @@ function applyPackage(root, files, r, go) {
     done++;
   }
   for (const lock of locks) {
-    const pm = MANAGER[basename5(lock)], cwd = join10(root, folderOf2(lock));
+    const pm = MANAGER[basename6(lock)], cwd = join11(root, folderOf2(lock));
     const tool = (args) => {
       const x = go(pm, args, cwd);
       return x.missing ? `${pm} is not installed here` : x.code === 0 ? null : `${pm} ${args[0]} stopped with an error:
@@ -3634,7 +3947,7 @@ ${lastLines(x)}`;
       if (e) return e;
     } else if (pm === "npm" || pm === "pnpm") {
       const relock = () => tool(pm === "npm" ? ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] : ["install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"]);
-      const manifests = real2.filter((f) => basename5(f) === "package.json" && nearest(real2, folderOf2(f), (b) => LOCKS.has(b)) === lock), before = /* @__PURE__ */ new Map();
+      const manifests = real2.filter((f) => basename6(f) === "package.json" && nearest(real2, folderOf2(f), (b) => LOCKS.has(b)) === lock), before = /* @__PURE__ */ new Map();
       for (const f of manifests) {
         const ranges = [], old = read4(f);
         setVersion(old, r.name, (x) => {
@@ -3671,7 +3984,7 @@ ${lastLines(x)}`;
   }
   return done ? null : "it isn't pinned in a file Watch can change";
 }
-var store = () => join10(stateDir(), "fixes.json");
+var store = () => join11(stateDir(), "fixes.json");
 var load = () => {
   const x = readJson(store());
   return Array.isArray(x) ? x : [];
@@ -3682,8 +3995,8 @@ var key = (p) => `${p.ecosystem}:${p.name}@${p.version}`;
 var real = (ps) => ps.filter((p) => !p.sample).map(key);
 var nowAt = (root, r) => [...new Set(readRepo(root).locked.filter((p) => !p.sample && p.ecosystem === r.ecosystem && p.name.toLowerCase() === r.name.toLowerCase() && (compare(p.version, r.to) ?? 0) >= 0).map((p) => p.version))].join(", ") || r.to;
 function installScripts(root, files) {
-  return files.filter((f) => MANAGER[basename5(f)] === "npm" && !isSample(f)).flatMap((f) => {
-    const ps = readJson(join10(root, f))?.packages;
+  return files.filter((f) => MANAGER[basename6(f)] === "npm" && !isSample(f)).flatMap((f) => {
+    const ps = readJson(join11(root, f))?.packages;
     return isObject(ps) ? Object.entries(ps).filter(([p, v]) => p && isObject(v) && v.hasInstallScript).map(([p, v]) => `${p.slice(p.lastIndexOf("node_modules/") + 13)}@${v.version}`) : [];
   });
 }
@@ -3699,18 +4012,18 @@ ${lastLines(r)}`);
   } };
 }
 function runChecks(fix2, when, go, say2) {
-  const out = {}, logs = join10(stateDir(), "fixes", `${fix2.name}-logs`);
+  const out = {}, logs = join11(stateDir(), "fixes", `${fix2.name}-logs`);
   mkdirSync3(logs, { recursive: true, mode: 448 });
   let ready = true;
   for (const c of [...fix2.installs, ...fix2.checks]) {
-    const setup = fix2.installs.includes(c), at2 = join10(fix2.dir, fix2.prefix, c.dir);
+    const setup = fix2.installs.includes(c), at2 = join11(fix2.dir, fix2.prefix, c.dir);
     if (!setup && !ready) {
       out[c.label] = "not run";
       continue;
     }
     const r = c.shell ? go(c.cmd[0], [], at2, void 0, true) : go(c.cmd[0], c.cmd.slice(1), at2);
     out[c.label] = r.missing ? "not run" : r.timedOut ? "timed out" : r.code === 0 ? "passed" : "failed";
-    const log = join10(logs, `${when}-${slug(c.label)}.log`);
+    const log = join11(logs, `${when}-${slug(c.label)}.log`);
     writeFileSync2(log, all(r), { mode: 384 });
     say2(`  ${c.label}: ${r.missing ? `not run, ${c.cmd[0]} is not installed here` : out[c.label]}${["failed", "timed out"].includes(out[c.label]) ? `. Log: ${tilde(log)}` : ""}`);
     if (setup && out[c.label] !== "passed") ready = false;
@@ -3718,8 +4031,8 @@ function runChecks(fix2, when, go, say2) {
   return out;
 }
 function own(fix2, go) {
-  const g = gitIn(go, fix2.dir), top = existsSync8(join10(fix2.dir, ".git")) ? g.maybe("rev-parse", "--show-toplevel") : null;
-  if (!top || realpathSync3(top) !== realpathSync3(fix2.dir) || dirname3(fix2.dir) !== join10(stateDir(), "fixes")) stop(`Watch's copy in ${tilde(fix2.dir)} is missing or damaged. Look at it, then remove it.`);
+  const g = gitIn(go, fix2.dir), top = existsSync8(join11(fix2.dir, ".git")) ? g.maybe("rev-parse", "--show-toplevel") : null;
+  if (!top || realpathSync3(top) !== realpathSync3(fix2.dir) || dirname3(fix2.dir) !== join11(stateDir(), "fixes")) stop(`Watch's copy in ${tilde(fix2.dir)} is missing or damaged. Look at it, then remove it.`);
   return g;
 }
 function tidy(fix2, go) {
@@ -3772,9 +4085,9 @@ async function start(n, only, extra, go, get2, say2) {
   if (r.kind === "no") stop(r.why);
   const project = target(f, only), here = gitIn(go, project), top = here.maybe("rev-parse", "--show-toplevel");
   if (!top) return stop(`${tilde(project)} is not in git, so there is no branch to put a fix on.`);
-  const prefix = here.must("rev-parse", "--show-prefix").replace(/\/$/, ""), id = slug(r.kind === "package" ? `${r.name}-${r.to}` : f.item) || "fix", name = `${slug(basename5(project))}-${id}`, branch = `watch/${id}`, dir = join10(stateDir(), "fixes", name);
-  const open2 = load().find((x) => x.name === name);
-  if (open2) stop(`Already started: ${name}, in ${tilde(open2.dir)}${open2.pr ? `. Pull request: ${open2.pr}` : ""}. To start over: fix drop ${name}`);
+  const prefix = here.must("rev-parse", "--show-prefix").replace(/\/$/, ""), id = slug(r.kind === "package" ? `${r.name}-${r.to}` : f.item) || "fix", name = `${slug(basename6(project))}-${id}`, branch = `watch/${id}`, dir = join11(stateDir(), "fixes", name);
+  const open3 = load().find((x) => x.name === name);
+  if (open3) stop(`Already started: ${name}, in ${tilde(open3.dir)}${open3.pr ? `. Pull request: ${open3.pr}` : ""}. To start over: fix drop ${name}`);
   if (existsSync8(dir)) stop(`${tilde(dir)} is in the way. Look at it, then move it.`);
   if (here.maybe("rev-parse", "--verify", "-q", `refs/heads/${branch}`)) stop(`The branch ${branch} exists already. Look at it first.`);
   const url = here.maybe("remote", "get-url", "origin");
@@ -3804,7 +4117,7 @@ async function start(n, only, extra, go, get2, say2) {
   }
   mkdirSync3(dirname3(dir), { recursive: true, mode: 448 });
   here.must("worktree", "add", "-q", "-b", branch, dir, base);
-  const root = join10(dir, prefix), undo = () => {
+  const root = join11(dir, prefix), undo = () => {
     here.maybe("worktree", "remove", "--force", dir);
     here.maybe("branch", "-D", branch);
   };
@@ -3813,7 +4126,7 @@ async function start(n, only, extra, go, get2, say2) {
     const repo = readRepo(root), end = f.id.match(/^(?:secret|login|route|workflow):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
     const there = r.name ? real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`) : end ? [...checkSecrets([repo]), ...checkLogins([repo]), ...checkRoutes([repo]), ...checkWorkflows([repo])].some((x) => x.id.endsWith(`${root}${end}`)) : true;
     if (!there) stop(repo.problems.length ? `Could not tell whether ${baseBranch} still has this: ${repo.problems.join(", ")}.` : `The newest ${baseBranch} doesn't have this problem. Your folder may be behind it, or the change isn't shared yet.`);
-    const near = r.name ? repo.files.filter((x) => LOCKS.has(basename5(x)) && !isSample(x) && has(root, x, r) || r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x)) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename5(project)).map((m) => m.file))];
+    const near = r.name ? repo.files.filter((x) => LOCKS.has(basename6(x)) && !isSample(x) && has(root, x, r) || r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x)) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename6(project)).map((m) => m.file))];
     const found = findChecks(root, repo.files, near);
     const fix2 = { name, finding: f, project, dir, prefix, branch, base, baseBranch, github, auto: false, installs: found.installs, checks: [...found.checks, ...extra.map((c) => ({ dir: "", label: c, cmd: [c], shell: true }))], skipped: found.skipped, before: {}, locked: real(repo.locked), scripts: installScripts(root, repo.files), started: (/* @__PURE__ */ new Date()).toISOString() };
     say2(`Working in ${tilde(root)}, on ${branch}, from ${baseBranch} at ${base.slice(0, 7)}.
@@ -3845,13 +4158,13 @@ Make the change in that folder. Then: fix test ${name}`);
   }
 }
 function current(name) {
-  const open2 = load();
-  if (!name && open2.length === 1) return open2[0];
-  return open2.find((x) => x.name === name) ?? stop(open2.length ? `Which fix?
-${open2.map((x) => `  ${x.name}`).join("\n")}` : "No fix has been started.");
+  const open3 = load();
+  if (!name && open3.length === 1) return open3[0];
+  return open3.find((x) => x.name === name) ?? stop(open3.length ? `Which fix?
+${open3.map((x) => `  ${x.name}`).join("\n")}` : "No fix has been started.");
 }
 async function check(fix2, go, f, say2) {
-  const g = own(fix2, go), root = join10(fix2.dir, fix2.prefix), notes = [], r = route(fix2.finding);
+  const g = own(fix2, go), root = join11(fix2.dir, fix2.prefix), notes = [], r = route(fix2.finding);
   delete fix2.tested;
   save(fix2);
   g.must("add", "-A");
@@ -3896,7 +4209,7 @@ ${g.must("diff", "--cached", "--stat", fix2.base)}`);
   return 0;
 }
 function prBody(fix2, note, files, added, removed) {
-  const f = fix2.finding, t = fix2.tested, repo = basename5(fix2.project), out = ["## What this fixes", "", `${quote(f.item, 140)}: ${quote(f.change, 400)}`];
+  const f = fix2.finding, t = fix2.tested, repo = basename6(fix2.project), out = ["## What this fixes", "", `${quote(f.item, 140)}: ${quote(f.change, 400)}`];
   if (f.source_url) out.push("", `Source: ${f.source_url}`);
   const where = (f.matches ?? []).filter((m) => m.repo === repo).slice(0, 10);
   if (where.length) out.push("", `Found in: ${where.map((m) => `${quote(m.file, 160)}:${m.line}`).join(", ")}`);
@@ -3944,7 +4257,7 @@ function pullRequest(fix2, title, note, go, say2) {
 ${lastLines(seen)}`}`);
   if (!hidden2 && g.must("log", "--format=%ae%n%ce", `${fix2.base}..HEAD`).split("\n").some((e) => !shown2(e))) stop(`${kept} It was not pushed: a commit on it shows an email address that this public project doesn't have yet.`);
   if (sensitive(fix2.finding) && !hidden2) return say2(`${kept} It was not pushed: the project is public, and a pull request would show everyone the problem before it is fixed. Merge it yourself, or use a private security advisory on GitHub.`);
-  const repo = readRepo(join10(fix2.dir, fix2.prefix)), now = real(repo.locked), files = g.must("diff", "--name-only", fix2.base, "HEAD").split("\n");
+  const repo = readRepo(join11(fix2.dir, fix2.prefix)), now = real(repo.locked), files = g.must("diff", "--name-only", fix2.base, "HEAD").split("\n");
   const body = prBody(fix2, note, files, now.filter((x) => !fix2.locked.includes(x)), fix2.locked.filter((x) => !now.includes(x)));
   const draft = !fix2.auto || !t.clean || !tested(fix2) || Object.values(t.after).some((x) => x !== "passed");
   g.must("push", "origin", `refs/heads/${fix2.branch}:refs/heads/${fix2.branch}`);
@@ -4004,8 +4317,8 @@ async function fix(args, tools = {}) {
         drop2(current(id), go, say2);
         return 0;
       case "list": {
-        const open2 = load();
-        say2(open2.length ? open2.map((x) => `${x.name}: ${x.pr ?? (x.tested ? "tested" : "started")}, in ${tilde(x.dir)}`).join("\n") : "No fix has been started.");
+        const open3 = load();
+        say2(open3.length ? open3.map((x) => `${x.name}: ${x.pr ?? (x.tested ? "tested" : "started")}, in ${tilde(x.dir)}`).join("\n") : "No fix has been started.");
         return 0;
       }
       default:
@@ -4024,7 +4337,7 @@ import { createInterface as createInterface2 } from "node:readline";
 // src/forms.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
 import { resolve as resolve3 } from "node:path";
-var LIMIT4 = 3500;
+var LIMIT5 = 3500;
 var PER_FORM = 10;
 var LATER = "Decide later";
 var INSTALL = "Install this update";
@@ -4043,18 +4356,18 @@ var showsWhole = (message, terminal) => !terminal || message.split("\n").reduce(
 var inTerminalVersion = (env = process.env) => (env.CLAUDE_CODE_ENTRYPOINT ?? "cli") === "cli";
 var line = (args) => `node "${resolve3(process.argv[1] ?? "watch.mjs")}" ${args}`.trimEnd();
 var canApprove = (f) => f.outcome !== "ignore" && Boolean(f.plugin || f.baselineKeys);
-var many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+var many2 = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 var looksRisky = (f) => canApprove(f) && Boolean(f.new_behaviour?.some((d) => d.strong));
 var KINDS3 = [
   { title: "Look at the scripts first", has: looksRisky, all: null },
   { title: "Can run or act by themselves", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => ["hook", "script", "permission"].includes(p.type) || p.type === "network" && f.baselineKeys?.some((k) => k.startsWith("settings:")))), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
   { title: "MCP servers", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => p.type === "mcp")), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
   { title: "Other changes", has: (f) => !f.plugin && canApprove(f), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
-  { title: "Updates", has: (f) => canApprove(f) && f.outcome !== "wait", all: (n) => `Install ${many(n, "update")}` },
+  { title: "Updates", has: (f) => canApprove(f) && f.outcome !== "wait", all: (n) => `Install ${many2(n, "update")}` },
   { title: "Very new versions", has: (f) => canApprove(f), all: null },
   { title: "Watch can't change these itself", has: () => true, all: null }
 ];
-function group(items, limit = LIMIT4, most = PER_FORM) {
+function group(items, limit = LIMIT5, most = PER_FORM) {
   const out = [];
   let size = 0;
   for (const i of items) {
@@ -4067,7 +4380,7 @@ function group(items, limit = LIMIT4, most = PER_FORM) {
   }
   return out;
 }
-function parts2(text5, limit = LIMIT4) {
+function parts2(text5, limit = LIMIT5) {
   const out = [];
   for (let rest = text5; rest; ) {
     const at2 = rest.length > limit ? Math.max(rest.lastIndexOf("\n", limit), rest.lastIndexOf("; ", limit)) : -1, cut2 = rest.length <= limit ? rest.length : at2 > limit / 2 ? at2 + 1 : limit;
@@ -4223,7 +4536,7 @@ ${line(`approve ${numbers.length ? numbers.join(" ") : (loadScan()?.findings ?? 
 var TOOL = { name: "user_form", description: "Opens a form for the user. Only for the commands that the user types: /maxme-watch:approve and /maxme-watch:stop. It is blocked for agents.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["approve", "stop"] }, args: { type: "string" } }, required: ["action"] } };
 function server(send, terminal = inTerminalVersion(), run3 = runForPerson) {
   const waiting = /* @__PURE__ */ new Map();
-  let forms = false, open2 = false, next = 0;
+  let forms = false, open3 = false, next = 0;
   const ask2 = async (message, properties) => {
     if (!forms) return null;
     if (!showsWhole(message, terminal)) throw new CutOff();
@@ -4252,14 +4565,14 @@ function server(send, terminal = inTerminalVersion(), run3 = runForPerson) {
     else if (method === "tools/call" && params.name === TOOL.name) {
       const a = isObject(params.arguments) ? params.arguments : {};
       let reason = "A form is open already. Answer or decline that one first.";
-      if (!open2) {
-        open2 = true;
+      if (!open3) {
+        open3 = true;
         try {
           reason = await run3(String(a.action), String(a.args ?? ""), ask2);
         } catch (e) {
           reason = e.message;
         } finally {
-          open2 = false;
+          open3 = false;
         }
       }
       send({ id, result: { content: [{ type: "text", text: JSON.stringify({ decision: "block", reason }) }] } });
@@ -4288,18 +4601,19 @@ import { resolve as resolve4 } from "node:path";
 
 // src/daily.ts
 import { mkdirSync as mkdirSync4, rmSync as rmSync3, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 var key2 = (f) => f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}${f.new_behaviour?.some((d) => d.strong) ? "\0serious" : ""}` : `${f.id}\0${fingerprint(f)}`;
+var keysOf = (f) => f.marks?.map((m) => `${f.id}\0${m}`) ?? [key2(f)];
 var isNews = (f) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:") || f.id.startsWith("scripts-start:");
 function news() {
   const d = loadDaily(), last = loadScan();
   if (!d || last && last.at >= d.at) return [];
-  const known2 = /* @__PURE__ */ new Set([...(last?.findings ?? []).map(key2), ...d.told]);
-  return d.findings.filter((f) => isNews(f) && !known2.has(key2(f)));
+  const known2 = /* @__PURE__ */ new Set([...(last?.findings ?? []).flatMap(keysOf), ...d.told]);
+  return d.findings.filter((f) => isNews(f) && keysOf(f).some((k) => !known2.has(k)));
 }
 function markTold(fs) {
   const d = loadDaily();
-  if (d && fs.length) saveDaily({ ...d, told: [.../* @__PURE__ */ new Set([...d.told, ...fs.map(key2)])] });
+  if (d && fs.length) saveDaily({ ...d, told: [.../* @__PURE__ */ new Set([...d.told, ...fs.flatMap(keysOf)])] });
 }
 var sameDay = (a, b) => new Date(a).toDateString() === b.toDateString();
 function isDue(now = /* @__PURE__ */ new Date()) {
@@ -4307,7 +4621,7 @@ function isDue(now = /* @__PURE__ */ new Date()) {
   return ![loadDaily()?.at, loadScan()?.at].some((at2) => at2 && sameDay(at2, now));
 }
 function claim(now = Date.now()) {
-  const lock = join11(stateDir(), "daily.lock");
+  const lock = join12(stateDir(), "daily.lock");
   try {
     if (now - statSync3(lock).mtimeMs < 36e5) return false;
     rmSync3(lock, { force: true });
@@ -4349,7 +4663,7 @@ async function daily(cwd, look2 = { online, scan: () => scan(loadConfig(), false
     const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && silent.includes(f.id)) ?? [];
     s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
   }
-  const keys = new Set(s.findings.map(key2));
+  const keys = new Set(s.findings.flatMap(keysOf));
   saveDaily({ at: s.at, findings: s.findings, told: (before?.told ?? []).filter((k) => keys.has(k)) });
   if (loadConfig().exclude.some((x) => appliesTo(x, cwd))) return null;
   const fresh = news(), urgent = fresh.filter((f) => f.outcome === "security").length, failed = s.findings.filter((f) => f.outcome === "unknown").length;
@@ -4453,7 +4767,7 @@ Its own files are in ${tilde(stateDir())}.
 `;
 async function main([cmd, ...args]) {
   const cfg = loadConfig(), json = args.includes("--json"), folder = (p) => {
-    const full = resolve5(p.replace(/^~(?=\/|$)/, homedir8()));
+    const full = resolve5(p.replace(/^~(?=\/|$)/, homedir9()));
     return existsSync9(full) ? realpathSync4(full) : full;
   };
   switch (cmd) {

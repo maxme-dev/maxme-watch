@@ -1,6 +1,6 @@
 ---
 name: check
-description: Check whether plugins, skills, MCP servers, command-line tools, APIs, AI models or packages changed, are outdated, are being retired or have known vulnerabilities, and whether projects have keys in the code, unchecked login cookies, open API addresses, unsafe GitHub Actions workflows, files that run by themselves, websites with missing protections, unknown scripts, secret keys or public files, or unsafe Supabase and Vercel settings. Use when the user asks what needs updating, what changed in their Claude setup, or whether a project uses anything deprecated or unsafe.
+description: Check whether plugins, skills, MCP servers, command-line tools, APIs, AI models or packages changed, are outdated, are being retired or have known vulnerabilities, and whether keys were left in command history or saved chats, whether projects have keys in the code, unchecked login cookies, open API addresses, unsafe GitHub Actions workflows, files that run by themselves, websites with missing protections, unknown scripts, secret keys or public files, or unsafe Supabase and Vercel settings. Use when the user asks what needs updating, what changed in their Claude setup, or whether a project uses anything deprecated or unsafe.
 argument-hint: "[folder to start watching]"
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" check) Bash(node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" list) Bash(node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" repos)
 ---
@@ -12,10 +12,11 @@ Folder given, if any: $ARGUMENTS
 3. Tell the user what matters, most urgent first, and keep each finding's number. Always include every Security, Changed, Has a deadline and May affect your code item, every new power, everything under "Look at this first", and everything under Could not check. Pass on the notes about servers and connectors that were not checked. Never describe an unchecked item as fine. Group the rest.
 4. For a deadline or a changelog notice, open its source and the matching code before saying it affects them. Say so if you couldn't.
 5. For a key in the code, a login cookie, an API address or a GitHub Actions workflow, open the file and line before saying it is a real problem, and say which it is. Never repeat a key, or any part of it, in your answer.
-6. For new code on a website, name each place and ask whether the user added it. For a starting list, say which places you recognize as common services and which you don't. Never open or download any of them. For a public file, tell the user to take it offline first and to replace the keys in it. Don't download it or show what is in it. For a secret key on a website, tell the user to replace it first. Never open the script to show the key, and never try it.
-7. For files that run by themselves, say what each command does and which you don't recognize. Read the script it starts, but never run it.
-8. For something a script newly does, open that file and line if you can and say what it is for. Say plainly when it has no clear reason. Only read the script, never run it. Never call an update safe because nothing was listed.
-9. End with what they can do:
+6. For keys left on the computer, never open, search or print the file it names: that would save the key in this chat too. Pass on the kind, place and date, and ask whether the key is real. The user replaces it and clears the place themselves.
+7. For new code on a website, name each place and ask whether the user added it. For a starting list, say which places you recognize as common services and which you don't. Never open or download any of them. For a public file, tell the user to take it offline first and to replace the keys in it. Don't download it or show what is in it. For a secret key on a website, tell the user to replace it first. Never open the script to show the key, and never try it.
+8. For files that run by themselves, say what each command does and which you don't recognize. Read the script it starts, but never run it.
+9. For something a script newly does, open that file and line if you can and say what it is for. Say plainly when it has no clear reason. Only read the script, never run it. Never call an update safe because nothing was listed.
+10. End with what they can do:
    - Approve a plugin update, accept a change, or hide a finding: `/maxme-watch:approve <numbers>`, which asks them in a form
    - Change code or config in a project: `/maxme-watch:fix <number>`
 

@@ -37,12 +37,16 @@ export const saveDaily = (d: Daily) => writeJson(file("daily.json"), d);
 export const saveScan = (s: Scan) => writeJson(file("latest.json"), s);
 
 /** Changes when the thing you decided about changes, so an old "ignore" never hides something new. */
-export const fingerprint = (f: Finding) => JSON.stringify([f.outcome === "wait" ? "update" : f.outcome, f.available ?? "", f.deadline ?? "", f.plugin?.hash ?? "", f.outcome === "security" || f.outcome === "changed" ? f.change : "", (f.new_powers ?? []).length, ...(f.new_behaviour?.length ? [f.new_behaviour.map((d) => `${d.kind} ${d.detail}`).sort()] : []), ...(f.check === "cloud" || /^(?:route|workflow|waiting|startup-start):/.test(f.id) ? [f.change, f.entries ?? []] : []), ...(f.id.startsWith("workflow:") ? [[...new Set(f.matches?.map((m) => m.file))].sort()] : []), ...(f.scripts ? [[...f.scripts].sort()] : []), ...(f.id.startsWith("files:") ? [f.entries ?? []] : []),
+export const fingerprint = (f: Finding) => f.marks ? JSON.stringify({ marks: f.marks }) : JSON.stringify([f.outcome === "wait" ? "update" : f.outcome, f.available ?? "", f.deadline ?? "", f.plugin?.hash ?? "", f.outcome === "security" || f.outcome === "changed" ? f.change : "", (f.new_powers ?? []).length, ...(f.new_behaviour?.length ? [f.new_behaviour.map((d) => `${d.kind} ${d.detail}`).sort()] : []), ...(f.check === "cloud" || /^(?:route|workflow|waiting|startup-start):/.test(f.id) ? [f.change, f.entries ?? []] : []), ...(f.id.startsWith("workflow:") ? [[...new Set(f.matches?.map((m) => m.file))].sort()] : []), ...(f.scripts ? [[...f.scripts].sort()] : []), ...(f.id.startsWith("files:") ? [f.entries ?? []] : []),
   // A script gets a new name with every release, so only that it is in a script counts.
   ...(/^keys(?:-test)?:/.test(f.id) ? [(f.entries ?? []).map((e) => e.replace(/ and \d+ more$/, "").replace(/, in \/.*$/, ", in a script"))] : [])]);
+const marksOf = (print: string) => { try { return strings((JSON.parse(print) as { marks?: unknown }).marks); } catch { return []; } };
 export function isHidden(f: Finding, d: Record<string, Decision>, now = Date.now()): boolean {
   const x = d[f.id];
-  if (!x || x.fingerprint !== fingerprint(f)) return false;
+  if (!x) return false;
+  // Old chats are deleted by themselves. A key that is gone doesn't bring the others back, but a new one does.
+  if (f.marks) { const seen = new Set(marksOf(x.fingerprint)); if (f.marks.some((m) => !seen.has(m))) return false; }
+  else if (x.fingerprint !== fingerprint(f)) return false;
   return x.action === "ignore" || Boolean(x.until && Date.parse(x.until) > now);
 }
 
