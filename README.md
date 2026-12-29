@@ -73,6 +73,7 @@ Installed before as `maxme-watch@maxme-watch`? Keep it: it still gets every new 
 | Your Claude setup | Plugins, skills, MCP servers and hooks that are new, changed or outdated, and what a changed script would newly do |
 | Your projects | Retiring AI models, API changes, vulnerable packages, and files that run by themselves, with file and line where it can |
 | Security in your code | Keys written in files, logins and API addresses that don't seem to check the caller, risky GitHub Actions |
+| Keys left on your computer | Keys that ended up in command history, in Claude Code's saved chats or in the settings of AI tools. You get the kind and the place, never the key |
 | Your tools | Newer versions of Claude Code, GitHub, Supabase, Vercel and other command-line tools |
 | Websites and cloud accounts | Unknown code, public files, exposed keys, and Supabase or Vercel security settings. Only for those you add |
 

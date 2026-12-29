@@ -45,6 +45,15 @@ function known(text: string): Map<string, Held> {
   return out;
 }
 
+/** Every key in a text that has a shape of its own, with where it starts. Only for callers that never let the value out. */
+export function keysAt(text: string): { name: string; test: boolean; open: boolean; at: number; value: string }[] {
+  const out = KINDS.flatMap((s) => [...text.matchAll(s.find)].filter((m) => !fake(m[0])).map((m) => ({ name: s.name, test: s.test ?? false, open: s.open ?? false, at: m.index, value: m[0] })));
+  for (const m of text.matchAll(JWT)) if (serviceRole(m[1])) out.push({ name: "Supabase service role key", test: false, open: false, at: m.index, value: m[0] });
+  const p = privateKey(text);
+  if (p) out.push({ name: "Private key", test: false, open: false, at: p.index!, value: p[0].slice(0, 120) });
+  return out;
+}
+
 /** What kinds of secret a line holds. The guesses are only for lines: on a whole squeezed file they are slow and mostly wrong. */
 export function secretsIn(line: string, file: "env" | "yaml" | "" = ""): Held[] {
   const out = known(line);

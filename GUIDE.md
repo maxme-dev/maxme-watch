@@ -34,6 +34,7 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 | Vendor changelogs | Entries from OpenAI, Anthropic, Supabase and Vercel that look like breaking changes, for projects that use them. If an entry names a field or endpoint found in your code, you get the file and line. You can add other vendors |
 | Packages | Known vulnerabilities, deprecated packages, and major versions behind, for npm and Python. Packages listed only in sample files, such as an agent skill's examples or test fixtures, are one note instead of an alarm each |
 | Keys in code | Passwords, tokens and private keys written in a project's files. Watch knows 62 kinds by their shape, such as OpenAI, Stripe, Google, GitHub and Vercel, and guesses at others from the name next to them. You get the kind, file and line, never the key itself |
+| Keys left on your computer | The same 60 kinds with a shape of their own, outside your projects: in command history, in Claude Code's saved chats, and in the settings of Claude Code, Cursor, Codex and Gemini. You get the kind, file and line, never the key itself. A settings file is only a note, because many tools are set up that way |
 | Logins | Code that reads a cookie such as `admin_session` or `user_id` with no sign that its value is checked, for JavaScript, TypeScript and Python |
 | API addresses | A list to read, not an alarm: Next.js API routes and Supabase functions that change data, send something or cost money, with no sign that the caller is checked |
 | GitHub Actions | Workflows that could run a stranger's code or text while your keys are there, and outside actions without a fixed version |
@@ -89,6 +90,7 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 | Waiting time for packages | Nothing. It is one line in your own settings, and the finding names it |
 | Cloud account setting | Nothing. Change it in your account, or in a database migration |
 | Login code | Plan first, then a draft. In a public project it stays on your computer, so nobody sees the problem before it is fixed |
+| Key left on your computer | Nothing, because it isn't in a project. You make a new key, switch the old one off and clear the place the finding names |
 | Key in the code | You make a new key and switch off the old one. Then the same as login code |
 
 - The pull request is a draft unless Watch made the change itself, the project's tests passed and every other check did too
@@ -205,6 +207,7 @@ This stops accidents and an over-eager agent. It is not a sandbox: a program alr
 - Promise that a fix is right. It shows what your tests say, and many projects have few. Read the pull request before you merge
 - Prove that an API change is safe for you. It looks for the names an entry mentions, so it misses changes described only in words, and calls built from variables
 - Replace a security review. The key, login, API address and GitHub Actions checks look for known patterns, so they miss things and are sometimes wrong. A finding marked "Less certain" needs a look at the code
+- Find every key on your computer. It reads the places named above, not the whole disk, and leaves out login files such as `.npmrc` and saved sign-ins, which hold keys on purpose. In history and chats it only knows keys with a shape of their own, and leaves out test keys and Google API keys. It can't tell whether a key still works or was made up, and it deletes nothing
 - Search git history for old keys, or tell whether a key still works
 - Test a website for holes. It reads up to 20 pages and asks for a fixed list of file names, so it misses other pages and other names
 - Find every key on a website. It reads the scripts that the pages name, on the site's own address, and knows the common kinds of key. It misses scripts that load later, and never tries a key to see if it works

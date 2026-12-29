@@ -1,6 +1,6 @@
 {
   "name": "maxme-watch",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Tells you what changed under your Claude setup and projects: plugins, skills, MCP servers, command-line tools, APIs, AI models and packages. Plugin updates wait until you approve them.",
   "author": {
     "name": "MAXME",

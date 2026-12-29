@@ -9,7 +9,7 @@ export interface KeyKind {
 }
 
 export const KINDS: KeyKind[] = [
-  { name: "AWS access key", find: /\bAKIA[A-Z0-9]{16}\b/g },
+  { name: "AWS access key", find: /\bAKIA[A-Z2-7]{16}\b/g },
   { name: "GitHub token", find: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{60,})/g },
   { name: "Anthropic key", find: /\bsk-ant-[\w-]{24,}/g },
   { name: "OpenAI key", find: /\bsk-(?!ant-|or-v1-)(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[A-Z])(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
@@ -29,7 +29,7 @@ export const KINDS: KeyKind[] = [
   { name: "Google Gemini key", find: /\bAQ\.Ab8RN6[\w-]{44}(?![\w-])/g },
   { name: "OpenRouter key", find: /\bsk-or-v1-[0-9a-f]{64}\b/g },
   { name: "Groq key", find: /\bgsk_[A-Za-z0-9]{52}\b/g },
-  { name: "xAI key", find: /\bxai-[\w-]{70,}/g },
+  { name: "xAI key", find: /\bxai-(?=[\w-]{0,60}[A-Z])(?=[\w-]{0,60}\d)[\w-]{70,}/g },
   { name: "Perplexity key", find: /\bpplx-[A-Za-z0-9]{48}\b/g },
   { name: "Hugging Face token", find: /\bhf_(?=[a-z]*[A-Z])(?=[A-Z]*[a-z])[A-Za-z]{34}\b/g },
   { name: "Replicate token", find: /\br8_[A-Za-z0-9]{37}\b/g },
