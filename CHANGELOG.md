@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- New licence: the Sustainable Use License instead of MIT. MAXME Watch stays free to use, also at work, but nobody may sell it. Versions up to 0.5.1 stay under MIT
+
 ## 0.5.1
 
 - Approving no longer needs a terminal in the Claude app. `/maxme-watch:approve` asks in a form, up to ten findings at once, and can hide a finding too. The answers never go through Claude

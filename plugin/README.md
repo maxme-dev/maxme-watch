@@ -211,6 +211,12 @@ A check never sends your code, file names or settings. `/maxme-watch:fix` does p
 
 See [PRIVACY.md](https://github.com/maxme-dev/maxme-watch/blob/main/PRIVACY.md) and [SECURITY.md](https://github.com/maxme-dev/maxme-watch/blob/main/SECURITY.md).
 
+## Licence
+
+MAXME Watch is free to use, also at work, and you can change it for your own use. You can share it free of charge for non-commercial purposes, but you can't sell it. The [licence](https://github.com/maxme-dev/maxme-watch/blob/main/LICENSE) has the exact terms. Versions up to 0.5.1 stay under the MIT licence.
+
+By contributing, you agree that your own work is available under the MIT License, so that it can be part of MAXME Watch and of paid MAXME products.
+
 ## Develop
 
 ```bash
