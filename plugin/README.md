@@ -68,7 +68,7 @@ This is the MAXME marketplace. It also offers [MAXME Keep](https://github.com/ma
 
 Installed before as `maxme-watch@maxme-watch`? Keep it: it still gets every new version. You don't need both, and with both, Claude Code runs the hooks of only one.
 
-That covers every project. To use it in one project only, run the second line in that project's folder with `--scope local`. It needs Claude Code, Node 20 or later, and git. The automatic tests pass on Linux. They haven't run on macOS yet, and Windows is untested.
+That covers every project. To use it in one project only, run the second line in that project's folder with `--scope local`. It needs Claude Code, Node 20 or later, and git. The automatic tests run on Linux and macOS. Windows is untested.
 
 Then restart Claude Code and run `/maxme-watch:check`. The first check records what you have now as the starting point.
 

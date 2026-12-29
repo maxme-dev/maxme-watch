@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 - Approving no longer needs a terminal in the Claude app. `/maxme-watch:approve` asks in a form, up to ten findings at once, and can hide a finding too. The answers never go through Claude
 - `/maxme-watch:stop` turns off the daily check, or stops watching a project, website, changelog or tool
