@@ -159,7 +159,9 @@ What could not be checked gets no score, and neither do new or changed parts of 
 
 ### The report as a page
 
-Each check you run also saves the report as `~/.maxme-watch/report.html`. It is grouped by project, and says for each finding what to do and who does it. It loads nothing from the internet, and only your user account can read it. Ask Claude to "open the Watch report", or run `node <path>/watch.mjs report --open`.
+Each check you run also saves the report as `~/.maxme-watch/report.html`. It is grouped by project, and says for each finding what to do and who does it. Its font and logo are inside the file, so it loads nothing from the internet, and only your user account can read it. Ask Claude to "open the Watch report", or run `node <path>/watch.mjs report --open`.
+
+The darker the box around a score, the sooner to look. Red is only MAXME's brand color there, never a warning.
 
 ## How you get notified
 

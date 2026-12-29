@@ -124,8 +124,8 @@ test("page: names from outside can't add anything to it, and it loads nothing", 
 
 test("page: grouped by project, worst first, and what couldn't be checked stands apart", () => {
   const html = page(scan([bad({ severity: "LOW", listed: true }, { scopes: ["quiet"], rating: { score: 20, why: [] } }), bad({ severity: "CRITICAL", listed: true }, { id: "security:npm:b@1.0.0", scopes: ["loud"], rating: { score: 90, why: [] } }), finding({ id: "unknown:osv", outcome: "unknown", item: "osv" })]));
-  assert.ok(html.indexOf("<h2>loud (1)") < html.indexOf("<h2>quiet (1)"));
-  assert.ok(html.indexOf("<h2>quiet (1)") < html.indexOf("<h2>Could not check (1)"));
+  assert.ok(html.indexOf("<h3>loud (1)") < html.indexOf("<h3>quiet (1)"));
+  assert.ok(html.indexOf("<h3>quiet (1)") < html.indexOf("<h2>Could not check (1)"));
   assert.match(html, /1 thing could not be checked, and has no score/);
 });
 
@@ -140,4 +140,12 @@ test("report: counts, the first five and the reasons, and the page is only yours
   assert.match(readFileSync(to, "utf8"), /<!DOCTYPE html>/);
   assert.match(digest(s), /Score: 90 of 100, look now \(because\)/);
   assert.ok(!digest(scan([finding({ outcome: "unknown" })])).includes("Scores:"));
+});
+
+test("page: the font and the logo are inside it, so it loads nothing, and no score is red", () => {
+  const html = page(scan([bad({ severity: "CRITICAL", listed: true }, { scopes: ["a"], rating: { score: 90, why: [] } })]));
+  assert.match(html, /@font-face\{font-family:Archivo;[^}]*url\(data:font\/woff2;base64,/);
+  assert.deepEqual((html.match(/url\((?!data:)[^)]*\)|\ssrc="[^"]*"|@import/g) ?? []), []);
+  assert.match(html, /<svg class="logo"/);
+  assert.doesNotMatch(html.match(/\.now\{[^}]*\}/)![0], /brand|accent|#/);
 });

@@ -1,5 +1,5 @@
 // The report as a page on this computer. It loads nothing and runs nothing. Names in it come from other people's packages, so every one is escaped.
-import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { route } from "./fix.js";
 import { bandOf, BANDS } from "./score.js";
@@ -51,17 +51,32 @@ export function summary(s: Scan, path?: string): string[] {
   return [`Scores: ${count.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating!.score}: ${quote(f.item, 100)} (finding ${n})`), ...(path ? ["", `The whole report as a page: ${path}`] : []), ""];
 }
 
-const CSS = `:root{color-scheme:light dark;--bg:#fff;--fg:#1c1c1e;--dim:#62626a;--line:#dedee3;--card:#f7f7f9;--now:#b42318;--week:#a14a00;--later:#475467;--low:#62626a}
-@media(prefers-color-scheme:dark){:root{--bg:#141416;--fg:#ececef;--dim:#a5a5ae;--line:#34343a;--card:#1d1d21;--now:#ff8a7a;--week:#f5ab62;--later:#b6c0d0;--low:#a5a5ae}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:900px;margin:0 auto;padding:32px 20px 64px}
-h1{font-size:1.75rem;margin:0}h2{font-size:1.25rem;margin:40px 0 8px}p{margin:8px 0}.dim{color:var(--dim)}a{color:inherit}code{font-size:.9em;overflow-wrap:anywhere}
-.counts{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0;padding:0;list-style:none}.counts li{flex:1 1 150px;border:1px solid var(--line);border-radius:8px;padding:12px 14px}.counts b{display:block;font-size:1.6rem;line-height:1.2}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:8px 10px 8px 0;border-bottom:1px solid var(--line)}th{font-weight:600;color:var(--dim);font-size:.9rem}td:first-child{white-space:nowrap}.wide{overflow-x:auto}
-details{border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:10px 0;overflow-wrap:anywhere}details>div{padding:0 0 14px 20px}dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere;min-width:0}
-.fix{display:block;color:var(--dim);font-size:.9rem;padding-left:20px}summary:hover{background:var(--card)}.s{display:inline-block;min-width:2.2em;font-weight:700;font-variant-numeric:tabular-nums}.now{color:var(--now)}.week{color:var(--week)}.later{color:var(--later)}.low{color:var(--low)}
-@media(max-width:560px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}}`;
+// MAXME's design system: red is only for the logo's check mark and links, never for a score. How dark a score's box is says how soon to look.
+const CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#000;--muted:#5c5c5c;--line:#d6d6d6;--fill:#f2f2f2;--brand:#e4002b;--accent:#e4002b}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0e0e;--ink:#f4f4f4;--muted:#a9a9a9;--line:#3a3a3a;--fill:#1b1b1b;--accent:#ff4d63}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,Helvetica,Arial,sans-serif}main{max-width:960px;margin:0 auto;padding:48px 20px}
+h1,h2{font-weight:800;font-stretch:112%;letter-spacing:-.02em;line-height:1.05}h1{font-size:52px;margin:32px 0 16px}h2{font-size:38px;margin:48px 0 16px;border-top:6px solid var(--ink);padding-top:16px}h3{font-size:21px;font-weight:700;line-height:1.2;margin:32px 0 8px;overflow-wrap:anywhere}
+.logo{display:block;height:28px;width:auto}.logo path{fill:var(--ink)}.logo .check{fill:var(--brand)}
+p{margin:8px 0;max-width:72ch}.lead{font-size:19px;line-height:1.45}.dim{color:var(--muted)}a{color:var(--accent)}code{font:14px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.counts{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:32px 0;padding:0;list-style:none}.counts li{border-top:6px solid var(--ink);padding-top:12px}.counts b{display:block;font-size:38px;font-weight:800;font-stretch:112%;line-height:1.05;letter-spacing:-.02em}.counts .t{display:block;font-weight:700;margin:4px 0 8px}
+.s{display:inline-block;min-width:36px;padding:2px 6px;border:2px solid var(--line);font-size:14px;font-weight:800;line-height:1.3;text-align:center;align-self:start;font-variant-numeric:tabular-nums}.now{background:var(--ink);border-color:var(--ink);color:var(--bg)}.week{border-color:var(--ink)}.later{background:var(--fill)}.low{color:var(--muted)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:12px 20px 12px 0;border-bottom:1px solid var(--line)}th{font-size:14px;font-weight:700;color:var(--muted);border-bottom:2px solid var(--ink)}th:last-child,td:last-child{padding-right:0}.wide{overflow-x:auto}
+details{border-bottom:1px solid var(--line)}summary{cursor:pointer;display:grid;grid-template-columns:36px 1fr auto;gap:0 16px;padding:12px 0;list-style:none;overflow-wrap:anywhere}summary::-webkit-details-marker{display:none}summary::after{content:"+";font-weight:800;font-size:21px;line-height:1.2;width:20px;text-align:center}details[open]>summary::after{content:"-"}summary:hover{background:var(--fill)}.name{min-width:0;font-weight:700}.name .dim{font-weight:400}.fix{display:block;color:var(--muted);font-size:14px;font-weight:400}
+details>div{padding:0 0 20px 52px}.more>div{padding-left:0}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;min-width:0}
+@media(max-width:640px){h1{font-size:38px}h2{font-size:28px}.counts{grid-template-columns:1fr 1fr}details>div{padding-left:0}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}th,td{padding-right:14px}table{min-width:640px}}`;
 
-const mark = (f: Finding) => (f.rating ? `<span class="s ${bandOf(f.rating.score).band}">${f.rating.score}</span> ` : "");
+const LOGO = `<svg class="logo" viewBox="0 0 373 60" role="img" aria-label="MAXME"><path d="M0 0h15v60h-15z"/><path d="M69 0h15v60h-15z"/><path class="check" d="M20 14L36 32L64 0V24L36 56L20 38Z"/><path d="M91 60L115 0H133L157 60H140L124 17L108 60Z"/><path d="M109 36H139L143 49H105Z"/><path d="M165 0H184L197 18.5L210 0H229L206.8 29.5L230 60H211L197 41L183 60H164L187.2 29.5Z"/><path d="M239 60V0H255L277 27L299 0H315V60H300V22.5L277 50.5L254 22.5V60Z"/><path d="M326 0h47v14h-32v9.5h28v13h-28v9.5h32v14h-47z"/></svg>`;
+
+/** Archivo, kept with the plugin so that the page loads nothing. Without it the page uses the computer's own font. */
+function font(): string {
+  for (const at of ["./fonts/archivo.woff2", "../plugin/fonts/archivo.woff2"]) {
+    try { return `@font-face{font-family:Archivo;font-weight:400 800;font-stretch:100% 112%;src:url(data:font/woff2;base64,${readFileSync(new URL(at, import.meta.url)).toString("base64")}) format("woff2")}`; } catch { /* the next place, or no font */ }
+  }
+  return "";
+}
+
+const up = (t: string) => t.slice(0, 1).toUpperCase() + t.slice(1);
+const mark = (f: Finding) => (f.rating ? `<span class="s ${bandOf(f.rating.score).band}">${f.rating.score}</span>` : "");
 const safeLink = (u: string | undefined) => (u && /^https:\/\/[^\s"'<>\\]+$/.test(u) ? u : undefined);
 
 function item(f: Finding, n: number): string {
@@ -81,7 +96,7 @@ function item(f: Finding, n: number): string {
   if (f.confidence) rows.push(["How sure", f.confidence === "low" ? "Less certain. Check it before acting" : f.advisory ? "The version matches. Whether your project uses the affected part isn't checked" : "The pattern matches"]);
   const link = safeLink(f.source_url);
   if (link) rows.push(["Source", `<a href="${link.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(link, 200)}</a>`]);
-  return `<details><summary>${mark(f)}${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${f.advisory ? `${esc(f.advisory.severity.slice(0, 1) + f.advisory.severity.slice(1).toLowerCase(), 20)}. ` : ""}${esc(short(f), 200)}</span></summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
+  return `<details><summary>${mark(f) || "<span></span>"}<span class="name">${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${f.advisory ? `${esc(f.advisory.severity.slice(0, 1) + f.advisory.severity.slice(1).toLowerCase(), 20)}. ` : ""}${esc(short(f), 200)}</span></span></summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
 }
 
 export function page(s: Scan): string {
@@ -93,19 +108,19 @@ export function page(s: Scan): string {
   groups.delete("");
   const list = (xs: typeof every) => xs.map(({ f, n }) => item(f, n)).join("\n"), section = (title: string, xs: typeof every, text = "") => (xs.length ? `<h2>${title} (${xs.length})</h2>${text ? `<p class="dim">${text}</p>` : ""}${list(xs)}` : "");
   // The lower ones fold away, so that a long list doesn't hide the first few.
-  const folded = (xs: typeof every) => { const first = xs.filter((x) => (x.f.rating?.score ?? 0) >= 60), later = xs.slice(first.length); return first.length && later.length > 3 ? `${list(first)}<details class="more"><summary>${later.length} with a score under 60</summary><div>${list(later)}</div></details>` : list(xs); };
+  const folded = (xs: typeof every) => { const first = xs.filter((x) => (x.f.rating?.score ?? 0) >= 60), later = xs.slice(first.length); return first.length && later.length > 3 ? `${list(first)}<details class="more"><summary><span></span><span class="name">${later.length} with a score under 60</span></summary><div>${list(later)}</div></details>` : list(xs); };
   const projects = [...groups].sort((a, b) => by(a[1][0], b[1][0]) || a[0].localeCompare(b[0])).map(([name, xs]) => {
     const small = xs.filter((x) => who(x.f) === "watch").length;
-    return `<h2>${esc(name, 100)} (${xs.length})</h2>${small > 1 ? `<p class="dim">${small} of these are small package updates that Watch can prepare.</p>` : ""}${folded(xs)}`;
+    return `<h3>${esc(name, 100)} (${xs.length})</h3>${small > 1 ? `<p class="dim">${small} of these are small package updates that Watch can prepare.</p>` : ""}${folded(xs)}`;
   });
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MAXME Watch report, ${esc(s.at.slice(0, 10))}</title><style>${CSS}</style></head>
-<body><main><h1>MAXME Watch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MAXME Watch report, ${esc(s.at.slice(0, 10))}</title><style>${font()}${CSS}</style></head>
+<body><main>${LOGO}<h1>MAXME Watch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
 ${s.firstRun ? "<p>This is the first check. What you have now was recorded as the starting point. Watch has not judged whether it is safe.</p>" : ""}
-<ul class="counts">${BANDS.map((b, i) => `<li><b class="${b.band}">${rated.filter((x) => bandOf(x.f.rating!.score) === b).length}</b>${b.title}<br><span class="dim">${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}</span></li>`).join("")}</ul>
-<p>A score says how soon to look. Watch compares versions and looks for patterns, so a high score doesn't prove that something can be attacked, and a low one doesn't mean safe.${unknown.length ? ` ${unknown.length} thing${unknown.length > 1 ? "s" : ""} could not be checked, and ${unknown.length > 1 ? "have" : "has"} no score.` : ""}</p>
-${rated.length ? `<h2>First to look at</h2><div class="wide"><table><thead><tr><th>Score</th><th>Finding</th><th>Project</th><th>Why</th><th>Fix</th></tr></thead><tbody>${rated.slice(0, 5).map(({ f, n }) => `<tr><td>${mark(f)}</td><td>${esc(f.item, 100)} <span class="dim">(${n})</span></td><td>${projectsOf(f).slice(0, 4).map((p) => esc(p, 60)).join(", ")}</td><td>${f.rating!.why.map((w) => esc(w)).join("; ")}</td><td>${esc(short(f), 200)}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nothing with a score was found.</p>"}
-${projects.join("\n")}
+<ul class="counts">${BANDS.map((b, i) => `<li><b>${rated.filter((x) => bandOf(x.f.rating!.score) === b).length}</b><span class="t">${b.title}</span><span class="s ${b.band}">${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}</span></li>`).join("")}</ul>
+<p class="lead">A score says how soon to look. Watch compares versions and looks for patterns, so a high score doesn't prove that something can be attacked, and a low one doesn't mean safe.${unknown.length ? ` ${unknown.length} thing${unknown.length > 1 ? "s" : ""} could not be checked, and ${unknown.length > 1 ? "have" : "has"} no score.` : ""}</p>
+${rated.length ? `<h2>First to look at</h2><div class="wide"><table><thead><tr><th>Score</th><th>Finding</th><th>Project</th><th>Why</th><th>Fix</th></tr></thead><tbody>${rated.slice(0, 5).map(({ f, n }) => `<tr><td>${mark(f)}</td><td>${esc(f.item, 100)} <span class="dim">(${n})</span></td><td>${projectsOf(f).slice(0, 4).map((p) => esc(p, 60)).join(", ")}</td><td>${up(f.rating!.why.map((w) => esc(w)).join("; "))}</td><td>${esc(short(f), 200)}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nothing with a score was found.</p>"}
+${projects.length ? `<h2>By project</h2>${projects.join("\n")}` : ""}
 ${section("This computer, websites and accounts", own)}
 ${section("Waiting for your approval", approve, "New or changed parts of your Claude setup get no score. Watch can't tell whether they are harmful.")}
 ${section("Other", rest)}
