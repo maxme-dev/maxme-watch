@@ -20,4 +20,4 @@ Report it privately: open the repository's **Security** tab and choose **Report 
 
 ## What it doesn't cover
 
-Watch is not a sandbox. A program running as you can change its files, imitate a terminal, or start the form server and answer its forms. So can another plugin's hook, or an agent that you let control your screen. Its key, login, API address and website checks find common patterns, not every problem. It lists new hooks, permissions, servers, scripts and addresses, but does not judge whether code is harmful, and a disguised address can be missed. It can't see a remote MCP server change.
+Watch is not a sandbox. A program running as you can change its files, imitate a terminal, or start the form server and answer its forms. So can another plugin's hook, or an agent that you let control your screen. Its key, login, API address, GitHub Actions and website checks find common patterns, not every problem. It lists new hooks, permissions, servers, scripts and addresses, but does not judge whether code is harmful, and a disguised address can be missed. It can't see a remote MCP server change.

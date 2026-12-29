@@ -5,7 +5,8 @@ MAXME Watch runs on your computer. It has no server, no account and no tracking,
 ## What it reads
 
 - Your Claude Code setup: installed plugins, skills, MCP server settings, hooks and marketplaces
-- In projects you add: package and lock files, and source files, to find names of retired AI models, fields and endpoints named in vendor changelogs, keys and passwords left in the code, logins that trust a cookie, and API addresses with no sign of a check
+- In projects you add: package and lock files, and source files, to find names of retired AI models, fields and endpoints named in vendor changelogs, keys and passwords left in the code, logins that trust a cookie, API addresses with no sign of a check, and GitHub Actions workflows. Also the settings, hooks, tasks, rules and skills that VS Code, Cursor, Gemini, Codex and Claude Code read from a project, and the waiting time set for its package manager
+- In your home folder: the settings of Cursor, Gemini and Codex that start a command or an MCP server, and the waiting time in the settings of your package managers. It reads `~/.npmrc` for this, never uses or saves a sign-in in it, and sends nothing from it
 - For cloud accounts you add: the security report that `supabase` or `vercel` gives with your sign-in. Watch does not read the sign-in itself
 - Command-line tools: it runs the ones it knows, and those you add, with `--version`
 

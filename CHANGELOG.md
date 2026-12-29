@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- Watch now follows files in your projects that run by themselves, for VS Code, Gemini, Cursor, Codex and Claude Code, and skills kept in a project. A worm in June 2026 planted files like these. The first check shows what already runs by itself: look for one you don't know, then accept the list
+- It also follows Claude settings that start a command, or send Claude's traffic to another address
+- It reads your GitHub Actions workflows, and warns when a stranger's pull request, issue or comment could run something next to your keys. Outside actions without a fixed version are one note per project
+- It tells you which projects would install a package version in its first hours, and the one setting that changes that
+- These checks read files on your computer. They send nothing
+
 ## 0.7.0
 
 - For websites you added, Watch now also reads up to 20 pages and tells you when they load code from a place they didn't use before, as after a break-in. The first check shows where they load code from today: look for one you don't know, then accept the list

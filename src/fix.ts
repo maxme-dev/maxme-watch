@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { basename, dirname, join } from "node:path";
 import { checkLogins, checkSecrets, secretsIn } from "./code.js";
 import { checkRoutes } from "./routes.js";
+import { checkWorkflows } from "./workflows.js";
 import { advisories, npmInfo, pypiInfo, type Locked } from "./net.js";
 import { pickFix, privateScopes } from "./packages.js";
 import { isSample, LOCKS, parseLock, readRepo } from "./repos.js";
@@ -40,6 +41,7 @@ const NAME = /^(?:@[\w-][\w.-]*\/)?\w[\w.-]*$/;
 export function route(f: Finding): Route {
   if (f.outcome === "unknown") return { kind: "no", why: "Nothing to fix: this could not be checked. Run the check again." };
   if (f.id.startsWith("samples:")) return { kind: "no", why: "Nothing to fix: these packages are only in sample files, which the project doesn't install." };
+  if (f.id === "waiting:packages") return { kind: "no", why: "This is one line in your own settings, not a change in a project. The finding names it." };
   if (f.outcome === "wait") return { kind: "no", why: "Too new. Wait until Watch lists it as an update." };
   if (f.check === "tooling") return { kind: "no", why: "This is part of your Claude setup or a command-line tool, not a project. Plugin updates and changed items go through approve, in your own terminal." };
   const m = f.id.match(/^security:(npm|PyPI):(.+)@([^@]+)$/);
@@ -54,6 +56,7 @@ export function route(f: Finding): Route {
   if (f.id.startsWith("secret:")) return { kind: "hand", why: "The user has to make a new key and switch the old one off. Only then move the code to an environment variable. Git keeps the old key." };
   if (f.id.startsWith("login:")) return { kind: "hand", why: "Login code. A mistake can lock people out or let them in, so it needs a close review." };
   if (f.id.startsWith("route:")) return { kind: "hand", why: "Pick one address. Who may call it is the user's decision, and a wrong check can lock people out." };
+  if (f.id.startsWith("workflow:")) return { kind: "hand", why: f.id.endsWith(":unpinned") ? "Look up the commit that each version stands for in the action's own repository, and check that it belongs to that version. Never guess one." : "A workflow can hold keys and publish things. Agree first who should be able to start it." };
   if (f.check === "cloud") return { kind: "no", why: "This is a setting in your cloud account, not a file in a project. Change it there, or in a database migration, and check again." };
   if (/^scripts(?:-start)?:/.test(f.id)) return { kind: "hand", why: "First ask the user whether they added this code. If they did, they can accept it with approve. If not, the site was probably broken into, and taking the code out is only the first step: find out how it got in." };
   if (f.id.startsWith("files:")) return { kind: "hand", why: "The user takes the file off the live site and replaces the keys in it. In the project, only stop it from being published again." };
@@ -62,12 +65,12 @@ export function route(f: Finding): Route {
   return { kind: "hand", why: "This changes code, so the change has to be agreed first." };
 }
 /** Findings that would show outsiders a way in. */
-const sensitive = (f: Finding) => /^(?:secret|login|route|files|scripts|scripts-start):/.test(f.id);
+const sensitive = (f: Finding) => /^(?:workflow:(?!.*:unpinned$)|(?:secret|login|route|files|scripts|scripts-start):)/.test(f.id);
 
 /** The watched projects a finding is about. */
 export function projects(f: Finding, repos: string[], only?: string): string[] {
   if (only) return repos.filter((r) => r === only);
-  const at = f.id.match(/^(?:secret|login|route):(.+)$/)?.[1];
+  const at = f.id.match(/^(?:secret|login|route|workflow):(.+)$/)?.[1];
   if (at) return repos.filter((r) => at.startsWith(`${r}:`));
   const names = new Set([...(f.scopes ?? []), ...(f.matches ?? []).map((m) => m.repo), ...(f.id.startsWith("major:") ? [f.item] : [])]);
   return repos.filter((r) => names.has(basename(r)));
@@ -331,8 +334,8 @@ async function start(n: string, only: string | undefined, extra: string[], go: R
   const root = join(dir, prefix), undo = () => { here.maybe("worktree", "remove", "--force", dir); here.maybe("branch", "-D", branch); };
   try {
     if (!existsSync(root)) stop(`${baseBranch} on origin has no ${prefix}, so there is nothing to fix there.`);
-    const repo = readRepo(root), end = f.id.match(/^(?:secret|login|route):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
-    const there = r.name ? real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`) : end ? [...checkSecrets([repo]), ...checkLogins([repo]), ...checkRoutes([repo])].some((x) => x.id.endsWith(`${root}${end}`)) : true;
+    const repo = readRepo(root), end = f.id.match(/^(?:secret|login|route|workflow):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
+    const there = r.name ? real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`) : end ? [...checkSecrets([repo]), ...checkLogins([repo]), ...checkRoutes([repo]), ...checkWorkflows([repo])].some((x) => x.id.endsWith(`${root}${end}`)) : true;
     if (!there) stop(repo.problems.length ? `Could not tell whether ${baseBranch} still has this: ${repo.problems.join(", ")}.` : `The newest ${baseBranch} doesn't have this problem. Your folder may be behind it, or the change isn't shared yet.`);
     const near = r.name ? repo.files.filter((x) => (LOCKS.has(basename(x)) && !isSample(x) && has(root, x, r)) || (r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x))) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename(project)).map((m) => m.file))];
     const found = findChecks(root, repo.files, near);

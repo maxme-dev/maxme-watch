@@ -47,5 +47,7 @@ export interface Inventory {
   mcp: McpServer[];
   hookFiles: { file: string; hooks: unknown }[];
   problems: string[];
+  /** The projects this was read for. */
+  repos?: string[];
 }
 export interface BaselineEntry { hash: string; label: string; version?: string; powers: Power[]; files?: Record<string, string>; approved_at: string; approved_by: "first run" | "you" }

@@ -17,6 +17,7 @@ Typing this command is the user's go-ahead to prepare the fix and open a pull re
    - A key in the code: never repeat it. The user makes the new key and switches the old one off first. You only move the code to an environment variable. Say that git still holds the old key.
    - Login code: explain how the login works now, and how it will.
    - An API address with no check: read the whole file and what it calls first. Say whether it is really open, and ask who may call it.
+   - A GitHub Actions workflow: say who can start it now and who should. For an action without a fixed version, look up the commit of that version in the action's own repository, never guess it, and keep the version as a comment.
    - A website's protections: find where the project sets its headers. Start a CSP in report-only mode.
    - New code on a website: ask first whether the user added it. If not, treat it as a break-in, say that taking the code out is only the first step, and look for how it got in. Never open or download the address.
    - A public file on a website: the user takes it offline and replaces the keys in it. You only change what gets published. Never download the file.
