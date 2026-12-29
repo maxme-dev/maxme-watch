@@ -8,6 +8,7 @@ import { fix } from "./fix.js";
 import { getText } from "./net.js";
 import { digest } from "./report.js";
 import { scan } from "./scan.js";
+import { blockAgents, serve } from "./serve.js";
 import { siteAddress } from "./sites.js";
 import { sessionDaily, sessionStart } from "./session.js";
 import { loadBaseline, loadConfig, loadScan, saveConfig, stateDir } from "./state.js";
@@ -38,7 +39,7 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   fix list, fix drop [<name>]
                            list the copies, or remove one
 
-Only you, in your own terminal:
+Only you, in your own terminal, or in a form with /maxme-watch:approve and /maxme-watch:stop:
   approve <number>...      install a reviewed plugin update, or accept a change
   ignore <number>...       hide a finding until something about it changes
   snooze <number> [days]   hide it for a while (14 days)
@@ -123,6 +124,8 @@ async function main([cmd, ...args]: string[]): Promise<number> {
     }
     case "session-start": sessionStart(); return 0;
     case "session-daily": await sessionDaily(); return 0;
+    case "serve": await serve(); return 0;
+    case "block-agents": process.stdout.write(blockAgents() + "\n"); return 0;
     default: process.stdout.write(HELP); return cmd && !["help", "--help", "-h"].includes(cmd) ? 2 : 0;
   }
 }

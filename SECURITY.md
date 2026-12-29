@@ -8,7 +8,7 @@ Report it privately: open the repository's **Security** tab and choose **Report 
 
 ## What counts
 
-- Claude can approve, ignore or stop watching something without a person at a terminal, by ordinary use
+- Claude can approve, ignore or stop watching something without a person answering, by ordinary use
 - an approved update installs content that differs from what was reviewed, without a warning
 - something from a downloaded plugin runs during a check
 - a secret in a common, recognizable form appears in a report or a saved file
@@ -18,4 +18,4 @@ Report it privately: open the repository's **Security** tab and choose **Report 
 
 ## What it doesn't cover
 
-Watch is not a sandbox. A program running as you can change its files or imitate a terminal. Its key and login checks find common patterns, not every problem. It lists new hooks, permissions, servers, scripts and addresses, but does not judge whether code is harmful, and a disguised address can be missed. It can't see a remote MCP server change.
+Watch is not a sandbox. A program running as you can change its files imitate a terminal, or start the form server and answer its forms. So can another plugin's hook, or an agent that you let control your screen. Its key and login checks find common patterns, not every problem. It lists new hooks, permissions, servers, scripts and addresses, but does not judge whether code is harmful, and a disguised address can be missed. It can't see a remote MCP server change.
