@@ -38,7 +38,7 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 | Logins | Code that reads a cookie such as `admin_session` or `user_id` with no sign that its value is checked, for JavaScript, TypeScript and Python |
 | API addresses | A list to read, not an alarm: Next.js API routes and Supabase functions that change data, send something or cost money, with no sign that the caller is checked |
 | GitHub Actions | Workflows that could run a stranger's code or text while your keys are there, and outside actions without a fixed version |
-| Waiting time | Projects whose package manager would install a version in its first hours, when a stolen package is most often still online. For npm, pnpm, Yarn, Bun, uv and Poetry, with the setting that changes it |
+| Waiting time | Projects whose package manager would install a version less than a day old, when a stolen package is most often still online. For npm, pnpm, Yarn, Bun, uv and Poetry, with the setting that changes it. Packages you exempt are listed separately |
 | Cloud accounts | Security settings of a Supabase project or a Vercel team, such as a table anyone can read, or previews anyone can open. Only for accounts you add |
 | Your websites | Missing browser protections: HSTS, CSP, protection against being shown inside another site, and `nosniff`. Code that the pages load from a place they didn't use before. Files anyone can download that should not be public, such as `.env`, `.git` or a database copy. Secret keys in the pages or their scripts. Only for sites you add |
 

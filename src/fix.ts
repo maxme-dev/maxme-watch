@@ -42,6 +42,7 @@ export function route(f: Finding): Route {
   if (f.outcome === "unknown") return { kind: "no", why: "Nothing to fix: this could not be checked. Run the check again." };
   if (f.id.startsWith("samples:")) return { kind: "no", why: "Nothing to fix: these packages are only in sample files, which the project doesn't install." };
   if (f.id.startsWith("left:")) return { kind: "no", why: "This is not in a project. The user makes a new key, switches the old one off, and clears the place the finding names." };
+  if (f.id === "waiting:exceptions") return { kind: "no", why: "These are choices in your settings, not a problem to fix. The finding says what to look at." };
   if (f.id === "waiting:packages") return { kind: "no", why: "This is one line in your own settings, not a change in a project. The finding names it." };
   if (f.outcome === "wait") return { kind: "no", why: "Too new. Wait until Watch lists it as an update." };
   if (f.check === "tooling") return { kind: "no", why: "This is part of your Claude setup or a command-line tool, not a project. Plugin updates and changed items go through approve, in your own terminal." };

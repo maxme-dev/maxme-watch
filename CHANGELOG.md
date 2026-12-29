@@ -8,6 +8,13 @@
 - The first check reads all saved chats, which can take up to two minutes. If that is not enough, the next one goes on where it stopped. Later checks read only what is new
 - AWS and xAI keys are now told apart better from file names and made-up values that look like them
 
+## 0.10.1
+
+- The check for a waiting time on new packages now reports a wait of less than a day. Before, one minute was enough to pass
+- It reads which packages you exempt. When that is every package, or every one with or without a scope, it says so. Shorter lists are shown under "exceptions to the waiting time", with nothing to fix
+- pnpm 11 waits a day by itself, but still installs a newer version when no older one fits. Watch now says so, and that setting `minimumReleaseAge` yourself makes it strict
+- It follows which file each tool really reads: pnpm 11 no longer takes this setting from `.npmrc`, and uv ignores `pyproject.toml` next to a `uv.toml`
+
 ## 0.10.0
 
 - Watch now names 62 kinds of key instead of 14, in your code and on the websites you added. New are, for example, Google, GitLab, Vercel, Cloudflare, Hugging Face, OpenRouter, Notion, Linear, Shopify, Docker, PyPI and Sentry
