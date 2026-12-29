@@ -49,6 +49,7 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 | `/maxme-watch:approve 1 3` | Asks you in a form about findings 1 and 3. Without numbers, about everything that waits for approval |
 | `/maxme-watch:stop` | Turns off the daily check, or stops watching a project, website, cloud account, changelog or tool |
 | `/maxme-watch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Never merges |
+| `/maxme-watch:approve log <owner/name>` | Turns on the [private log](#the-private-log) on GitHub |
 | `/maxme-watch:approve auto` | Turns on [automatic pull requests](#automatic-pull-requests) for one project |
 
 ### Fix a finding
@@ -193,6 +194,25 @@ Each finding has a label with its level and score: red for Critical, amber for H
 | Claude and tools | Plugins, skills, MCP servers, hooks and command-line tools |
 
 What could not be checked has neither.
+
+## The private log
+
+Watch remembers what each check found, and what is gone since. This stays on your computer. If you want, it also keeps a page on GitHub, with what is open in each project, what was fixed and by which pull request, and the numbers for each month.
+
+1. Create an empty private repository on GitHub, without a README.
+2. Type `/maxme-watch:approve log <owner/name>`. A form asks you to confirm. Claude can't turn it on for you.
+
+After each check, also the daily one, Watch brings the page up to date if something changed. It uses GitHub's `gh` tool with your sign-in. `/maxme-watch:stop` turns it off, and what is on GitHub stays there.
+
+- It asks GitHub before every update whether the repository is private, and writes nothing if it isn't. The log lists problems that aren't fixed yet, so be careful whom you give access
+- It holds the project, the kind of problem, package names and versions, the level, the dates and the pull request. It never holds a key, or the file where one was found
+- To put more than one computer in one log, turn it on for each of them with the same repository. A project that is on both counts once
+- "Fixed" means that the vulnerable version is gone from the project, or that the same check found nothing this time. A check that failed doesn't count, and neither does a warning that was taken back. What came back is open again
+- Watch reads the project folder on your computer. After you merge a fix on GitHub, it counts once you pull it into that folder
+- It starts with the last report from before the update to 0.14.0. Watch has no record of anything older
+- Updates, changes to your Claude setup and findings only worth knowing are left out
+
+`node <path>/watch.mjs totals` prints what was found and fixed, as numbers only. It leaves out names and everything that is still open, so you can share it. With `--into README.md`, it goes between the lines `<!-- watch totals start -->` and `<!-- watch totals end -->` of that file. It changes the file only, and sends nothing.
 
 ## How you get notified
 

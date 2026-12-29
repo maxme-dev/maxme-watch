@@ -9,4 +9,5 @@ The user wants Watch to stop checking something. The form for it didn't open. On
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" daily off
 node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" remove <folder>
+node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" log off
 ```

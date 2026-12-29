@@ -4,6 +4,9 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { accept, applyPlugin, drop, hideFinding, pick, type Run } from "./approve.js";
 import { cloudName } from "./cloud.js";
+import { run } from "./fix.js";
+import { loadHistory } from "./history.js";
+import { logName, sendLog, unsafe } from "./log.js";
 import { brief, describe } from "./report.js";
 import { loadConfig, loadScan, saveConfig } from "./state.js";
 import type { Finding } from "./types.js";
@@ -138,6 +141,7 @@ export async function stopInForm(ask: Ask): Promise<string> {
     ...(c.daily ? [["The daily check", () => { c.daily = false; }] as const] : []),
     ...c.repos.map((r) => [`Project: ${tilde(r)}`, () => { c.repos = c.repos.filter((x) => x !== r); c.auto = c.auto?.filter((x) => x !== r); }] as const),
     ...(c.auto ?? []).map((r) => [`Automatic pull requests: ${tilde(r)}`, () => { c.auto = c.auto!.filter((x) => x !== r); }] as const),
+    ...(c.log ? [[`The private log: ${c.log.repo}`, () => { delete c.log; }] as const] : []),
     ...c.sites.map((s) => [`Website: ${s}`, () => { c.sites = c.sites.filter((x) => x !== s); }] as const),
     ...c.clouds.map((x) => [`Cloud: ${cloudName(x)} (${x.id})`, () => { c.clouds = c.clouds.filter((y) => y !== x); }] as const),
     ...c.vendors.map((v) => [`Changelog: ${v.name}`, () => { c.vendors = c.vendors.filter((x) => x.name !== v.name); }] as const),
@@ -162,6 +166,18 @@ export async function autoInForm(ask: Ask, why: (project: string) => string | nu
   return `Automatic pull requests are on for ${tilde(p)}. ${c.daily ? "The next daily check starts with it." : "The daily check is off, so they are only made when you ask Claude to run them after a check."} To turn them off: /maxme-watch:stop${others}`;
 }
 
+/** Turns on the private log. Only a person can, because it sends the list of open problems to GitHub. */
+export async function logInForm(repo: string | undefined, ask: Ask, tools: { check?: (repo: string) => string | null; send?: () => string | undefined } = {}): Promise<string> {
+  if (!repo) return "Which repository? Create an empty private one on GitHub, then type: /maxme-watch:approve log <owner/name>";
+  const no = (tools.check ?? ((r) => unsafe(run, r)))(repo);
+  if (no) return no;
+  const yes = `Yes, to ${repo}`, a = await ask(`May Watch write its log to ${repo} after each check? It lists open and fixed problems by project, never a key or file. Everyone with access to it can read it.`, { what: choice("Private log", [NOTHING, yes]) });
+  if (a?.what !== yes) return a ? "Nothing was changed." : `Nothing was changed. If you didn't see a form, this does the same in a terminal:\n${line(`log on ${repo}`)}`;
+  const c = loadConfig();
+  saveConfig({ ...c, log: { repo, name: c.log?.name ?? logName() } });
+  return `The private log is on. ${loadHistory() ? (tools.send ?? (() => sendLog(run)))() : "It starts with the next check."} To turn it off: /maxme-watch:stop`;
+}
+
 /** Claude Code shows the answer under a heading that sounds like an error. */
 export async function runForPerson(action: string, args: string, ask: Ask): Promise<string> {
   return `This is Watch's answer, not an error.\n${await answerFor(action, args, ask)}`;
@@ -169,7 +185,7 @@ export async function runForPerson(action: string, args: string, ask: Ask): Prom
 
 async function answerFor(action: string, args: string, ask: Ask): Promise<string> {
   const numbers = args.split(/[\s,]+/).filter(Boolean);
-  try { return action === "stop" ? await stopInForm(ask) : numbers[0] === "auto" ? await autoInForm(ask) : await approveInForms(numbers, ask); } catch (e) {
+  try { return action === "stop" ? await stopInForm(ask) : numbers[0] === "auto" ? await autoInForm(ask) : numbers[0] === "log" ? await logInForm(numbers[1], ask) : await approveInForms(numbers, ask); } catch (e) {
     if (!(e instanceof CutOff)) return (e as Error).message;
     return `The terminal version of Claude Code cuts off a form this long, so you weren't asked. The Claude app shows it whole. Here, paste this line in a terminal:\n${line(`approve ${numbers.length ? numbers.join(" ") : (loadScan()?.findings ?? []).flatMap((f, i) => (canApprove(f) ? [i + 1] : [])).join(" ")}`)}`;
   }

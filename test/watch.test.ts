@@ -381,7 +381,7 @@ test("accepting stops when the item changed again after the check", async () => 
 test("the version is the same everywhere", () => {
   const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), version = JSON.parse(read("package.json")).version;
   assert.equal(JSON.parse(read("plugin/.claude-plugin/plugin.json")).version, version);
-  assert.ok(read("src/mcp.ts").includes(`version: "${version}"`));
+  assert.ok(read("src/mcp.ts").includes(`VERSION = "${version}"`));
   assert.ok(read("CHANGELOG.md").includes(`## ${version}`));
 });
 

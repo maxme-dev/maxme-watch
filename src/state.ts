@@ -10,7 +10,7 @@ export const stateDir = () => process.env.MAXME_WATCH_DIR || join(homedir(), ".m
 export interface CustomVendor { name: string; feed: string; packages: string[]; hosts: string[] }
 /** A Supabase project or Vercel team, read with your own signed-in command-line tool. No key is kept. */
 export interface Cloud { kind: "supabase" | "vercel"; id: string; name: string }
-export interface Config { repos: string[]; private: string[]; exclude: string[]; daily: boolean; waitDays: number; tools: Record<string, string>; vendors: CustomVendor[]; sites: string[]; clouds: Cloud[]; /** Projects where small package fixes may become a pull request by themselves. */ auto?: string[] }
+export interface Config { repos: string[]; private: string[]; exclude: string[]; daily: boolean; waitDays: number; tools: Record<string, string>; vendors: CustomVendor[]; sites: string[]; clouds: Cloud[]; /** Projects where small package fixes may become a pull request by themselves. */ auto?: string[]; /** The private GitHub repository that gets the history, and what this computer is called there. */ log?: { repo: string; name: string } }
 /** The last automatic fix in a project. `tried` holds the findings that are not tried again. */
 export interface Auto { at: string; state: "running" | "opened" | "failed" | "later"; say: string; tried: string[]; pr?: string; name?: string; branch?: string }
 export interface Decision { action: "ignore" | "snooze"; until?: string; fingerprint: string; at: string }
@@ -21,7 +21,7 @@ const strings = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string =>
 
 export function loadConfig(): Config {
   const c = readJson(file("config.json")) ?? {};
-  return { repos: strings(c.repos), private: strings(c.private), exclude: strings(c.exclude), sites: strings(c.sites), auto: strings(c.auto), daily: c.daily === true, waitDays: typeof c.waitDays === "number" && c.waitDays >= 0 ? c.waitDays : 7,
+  return { repos: strings(c.repos), private: strings(c.private), exclude: strings(c.exclude), sites: strings(c.sites), auto: strings(c.auto), daily: c.daily === true, ...(isObject(c.log) && typeof c.log.repo === "string" && typeof c.log.name === "string" ? { log: { repo: c.log.repo, name: c.log.name } } : {}), waitDays: typeof c.waitDays === "number" && c.waitDays >= 0 ? c.waitDays : 7,
     clouds: (Array.isArray(c.clouds) ? c.clouds : []).filter(isObject).filter((x) => (x.kind === "supabase" || x.kind === "vercel") && typeof x.id === "string" && /^[A-Za-z0-9][\w-]*$/.test(x.id)).map((x) => ({ kind: x.kind as Cloud["kind"], id: String(x.id), name: String(x.name ?? x.id) })),
     tools: isObject(c.tools) ? Object.fromEntries(Object.entries(c.tools).filter((e): e is [string, string] => typeof e[1] === "string")) : {},
     vendors: (Array.isArray(c.vendors) ? c.vendors : []).filter(isObject).filter((v) => typeof v.name === "string" && typeof v.feed === "string").map((v) => ({ name: String(v.name), feed: String(v.feed), packages: strings(v.packages), hosts: strings(v.hosts) })) };

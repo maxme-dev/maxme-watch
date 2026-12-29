@@ -8,6 +8,7 @@ import { checkComputer } from "./computer.js";
 import { checkCooldown } from "./cooldown.js";
 import { checkLogins, checkSecrets } from "./code.js";
 import { checkExposed } from "./exposed.js";
+import { loadHistory, record } from "./history.js";
 import { inventory } from "./inventory.js";
 import { toolSnapshots } from "./remote.js";
 import { checkPackages } from "./packages.js";
@@ -108,6 +109,10 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
   const open = new Map<string, boolean>();
   await Promise.all(repos.filter((r) => shown.some((f) => f.outcome === "security" && f.id.startsWith(`secret:${r.path}:`))).map(async (r) => { const x = await isOpen(originOf(r.path)); if (x !== undefined) open.set(r.path, x); }));
   for (const f of shown) f.rating = rate(f, { sites: cfg.sites.map(hostOf), open });
+  if (cfg.log && loadHistory()?.sent?.ok === false) notes.push(`${quote(loadHistory()!.sent!.say, 300)} (${loadHistory()!.sent!.at.slice(0, 10)})`);
+  const hidden = unique.filter((f) => f.outcome !== "ignore" && !shown.includes(f));
+  try { record({ at: new Date().toISOString(), findings: [...shown, ...hidden.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open }) }))], hidden: new Set(hidden.map((f) => f.id)), cfg, repos }); }
+  catch (e) { notes.push(`The history of findings could not be saved: ${quote((e as Error).message, 120)}.`); }
   const result: Scan = { at: new Date().toISOString(), findings: sortFindings(shown), notes, firstRun, ignored: unique.length - shown.length };
   if (save) { saveScan(result); savePage(result); }
   return result;

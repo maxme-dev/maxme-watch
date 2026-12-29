@@ -1,0 +1,136 @@
+// What Watch found over time, and what is gone since. It stays on this computer, unless you turn on the private log.
+import { basename, join } from "node:path";
+import { load, real, type Run } from "./fix.js";
+import { VERSION } from "./mcp.js";
+import type { Locked } from "./net.js";
+import { kindOf, type Kind } from "./page.js";
+import { bandOf, type Band } from "./score.js";
+import { loadDaily, loadScan, stateDir, type Config } from "./state.js";
+import type { Finding } from "./types.js";
+import { isObject, quote, readJson, writeJson } from "./util.js";
+
+/** Why a problem is no longer open. "fixed" only when Watch could check: the vulnerable version is gone, or the same check ran again and found nothing. */
+export type How = "fixed" | "unclear" | "unwatched";
+export interface Problem { /** One finding it came from. Holds paths, so it never leaves this computer. */ id: string; project: string; kind: Kind; level: Band; score: number; what: string; first: string; /** The vulnerable versions, for a package. */ versions?: string[]; hidden?: true; gone?: string; how?: How }
+/** A pull request that Watch opened, and the problems it is about. */
+export interface Pull { url: string; project: string; keys: string[]; alone?: boolean; state?: "MERGED" | "CLOSED" }
+export interface History { since: string; /** The version of Watch that looked last. */ watch: string; problems: Record<string, Problem>; pulls: Pull[]; /** The last try to update the private log. */ sent?: { at: string; ok: boolean; say: string } }
+
+const file = () => join(stateDir(), "history.json");
+export function loadHistory(): History | undefined {
+  const h = readJson<History>(file());
+  return isObject(h) && typeof h.since === "string" && isObject(h.problems) && Array.isArray(h.pulls) ? (h as unknown as History) : undefined;
+}
+export const saveHistory = (h: History) => writeJson(file(), h);
+
+const SITE = /^(?:keys|keys-test|files|scripts|site):(.+)$/, CODE = /^(?:secret|login|route|workflow):([^:]+):/;
+/** The problems in one finding, one for each project. Updates, changes to your setup and things only worth knowing are left out. */
+export function problemsOf(f: Finding): [string, Omit<Problem, "first">][] {
+  if (!f.rating || !["security", "deadline", "broken", "notice", "affects"].includes(f.outcome) || !["package", "code", "site", "cloud", "computer", "api"].includes(f.check) || /^(?:major|samples|modellist|vendor|scripts-start|keys-open|waiting):/.test(f.id) || (f.check === "api" && f.outcome === "notice")) return [];
+  const kind = kindOf(f);
+  if (!kind) return [];
+  const why = f.rating.why[0] ?? "", base = { id: f.id, kind, level: bandOf(f.rating.score).band, score: f.rating.score }, words = `${why.slice(0, 1).toUpperCase()}${why.slice(1)}`;
+  const one = (project: string, name: string, what: string, more: Partial<Problem> = {}): [string, Omit<Problem, "first">] => [`${name}\0${project}`, { ...base, project, what, ...more }];
+  // By name, not by version: an update to another vulnerable version fixes nothing.
+  const pack = f.id.match(/^(security|deprecated):((npm|PyPI):.+)@([^@]+)$/);
+  if (pack) { const name = pack[2].slice(pack[3].length + 1); return (f.scopes ?? []).map((p) => one(p, `${pack[1]}:${pack[2]}`, name, { versions: [pack[4]] })); }
+  const site = f.id.match(SITE)?.[1], code = f.id.match(CODE)?.[1];
+  // The file is left out, because a key that moved to another file isn't gone.
+  if (code) { const name = f.id.startsWith("secret:") ? `secret:${f.id.slice(f.id.lastIndexOf(":") + 1)}` : f.id.replace(`${code}:`, ""); return [one(basename(code), name, words)]; }
+  if (site) return [one(site, f.id.slice(0, f.id.indexOf(":")), words)];
+  if (f.check === "cloud") return [one(quote(f.item, 80), f.id, words)];
+  if (f.check === "computer") return [one("This computer", f.id, words)];
+  if (f.check === "api") return [...new Set((f.matches ?? []).map((m) => m.repo))].map((p) => one(p, f.id, quote(f.item, 80)));
+  return [];
+}
+
+/** All problems in a check, with the versions of one package taken together. */
+function collect(findings: Finding[], hidden: Set<string>): Map<string, Omit<Problem, "first">> {
+  const out = new Map<string, Omit<Problem, "first">>();
+  for (const f of findings) for (const [key, p] of problemsOf(f)) {
+    const had = out.get(key), now = hidden.has(f.id) ? { ...p, hidden: true as const } : p;
+    if (!had) { out.set(key, now); continue; }
+    const top = p.score > had.score ? now : had, versions = [...new Set([...(had.versions ?? []), ...(p.versions ?? [])])].sort();
+    // Hidden only when all of it is.
+    out.set(key, { ...top, ...(versions.length ? { versions } : {}), hidden: had.hidden && now.hidden });
+  }
+  return out;
+}
+
+export interface Seen { at: string; /** Everything the check found, before what you hid was taken out. */ findings: Finding[]; hidden: Set<string>; cfg: Pick<Config, "repos" | "sites" | "clouds">; repos: { name: string; path: string; locked: Locked[] }[] }
+
+/** Whether this check could have seen the problem. One that failed says nothing. */
+function looked(p: Problem, s: Seen): boolean {
+  const failed = s.findings.filter((f) => f.outcome === "unknown"), no = (test: (id: string) => boolean) => !failed.some((f) => test(f.id));
+  if (failed.some((f) => f.id.startsWith("unknown:check:") && f.check === finder(p.id))) return false;
+  const site = p.id.match(SITE)?.[1];
+  if (site) { const kind = p.id.slice(0, p.id.indexOf(":")).replace("-test", ""); return no((id) => id === `unknown:site:${site}` || id === `unknown:${kind}:${site}`); }
+  if (p.id.startsWith("cloud:")) { const account = p.id.split(":").slice(0, 3).join(":"); return no((id) => id === `unknown:${account}` || id.startsWith(`unknown:${account}:`)); }
+  if (p.id.startsWith("left:")) return no((id) => id.startsWith("unknown:left:"));
+  const mine = s.cfg.repos.filter((r) => basename(r) === p.project);
+  if (!mine.every((r) => s.repos.some((x) => x.path === r)) || !no((id) => mine.some((r) => id === `unknown:repo:${r}` || id.startsWith(`unknown:${r}:`) || id.startsWith(`unknown:workflow:${r}:`)))) return false;
+  if (p.id.startsWith("security:")) return no((id) => id === "unknown:osv" || id === "unknown:osv-part");
+  if (p.id.startsWith("deprecated:")) return no((id) => id === "unknown:packages");
+  return !p.id.startsWith("model:") || no((id) => id === "unknown:models");
+}
+const finder = (id: string): Finding["check"] => (SITE.test(id) ? "site" : CODE.test(id) ? "code" : id.startsWith("cloud:") ? "cloud" : id.startsWith("left:") ? "computer" : id.startsWith("model:") ? "api" : "package");
+
+function watched(p: Problem, s: Seen): boolean {
+  const site = p.id.match(SITE)?.[1];
+  if (site) return s.cfg.sites.some((x) => x === site || x.replace(/^https?:\/\//, "").split("/")[0] === site);
+  if (p.id.startsWith("cloud:")) return s.cfg.clouds.some((c) => p.id.startsWith(`cloud:${c.kind}:${c.id}:`));
+  return p.id.startsWith("left:") || s.cfg.repos.some((r) => basename(r) === p.project);
+}
+
+/** How a problem that this check didn't find went away. */
+function ending(key: string, p: Problem, s: Seen, sameWatch: boolean): How {
+  if (p.versions) {
+    const name = key.slice(key.indexOf(":") + 1, key.indexOf("\0")), still = s.repos.filter((r) => r.name === p.project).flatMap((r) => real(r.locked));
+    // The version is still there, so the warning was taken back, or the package counts as private now.
+    return p.versions.some((v) => still.includes(`${name}@${v}`)) ? "unclear" : "fixed";
+  }
+  // Old chats are deleted by themselves, and a new version of Watch can look for other things.
+  return sameWatch && !p.id.startsWith("left:") ? "fixed" : "unclear";
+}
+
+/** Adds one check to the history. */
+export function add(h: History, s: Seen): History {
+  const now = collect(s.findings, s.hidden), problems = { ...h.problems };
+  for (const [key, p] of now) {
+    const had = problems[key];
+    // One that came back was never really gone.
+    problems[key] = { ...p, first: had?.first ?? s.at };
+  }
+  for (const [key, p] of Object.entries(problems)) {
+    if (now.has(key) || p.gone) continue;
+    if (!watched(p, s)) problems[key] = { ...p, gone: s.at, how: "unwatched" };
+    else if (looked(p, s)) problems[key] = { ...p, gone: s.at, how: ending(key, p, s, h.watch === VERSION) };
+  }
+  return { ...h, watch: VERSION, problems };
+}
+
+/** The first time, it starts from the last report, so that what was fixed since then counts. */
+function begin(at: string): History {
+  const last = [loadScan(), loadDaily()].filter((x) => x !== undefined).sort((a, b) => b.at.localeCompare(a.at))[0], since = last?.at ?? at;
+  const problems = Object.fromEntries([...collect(last?.findings ?? [], new Set())].map(([k, p]) => [k, { ...p, first: since }]));
+  return { since, watch: "", problems, pulls: load().filter((x) => x.pr).map((x) => pullOf(x.pr!, x.project, [x.finding, ...(x.also ?? [])], x.alone)) };
+}
+/** Called with every full check. */
+export const record = (s: Seen) => saveHistory(add(loadHistory() ?? begin(s.at), s));
+
+const pullOf = (url: string, project: string, fs: Finding[], alone?: boolean): Pull => ({ url, project: basename(project), keys: [...new Set(fs.flatMap(problemsOf).filter(([, p]) => p.project === basename(project)).map(([k]) => k))], ...(alone ? { alone } : {}) });
+/** Called when Watch opened a pull request. */
+export function notePull(url: string, project: string, fs: Finding[], alone?: boolean): void {
+  const h = loadHistory() ?? begin(new Date().toISOString());
+  saveHistory({ ...h, pulls: [...h.pulls.filter((x) => x.url !== url), pullOf(url, project, fs, alone)] });
+}
+/** Asks GitHub how the open pull requests ended. */
+export function settle(h: History, go: Run): History {
+  return { ...h, pulls: h.pulls.map((p) => {
+    if (p.state || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(p.url)) return p;
+    const r = go("gh", ["pr", "view", p.url, "--json", "state", "--jq", ".state"], stateDir()), state = r.code === 0 ? (r.out.trim().split("\n").pop() ?? "").trim() : "";
+    return state === "MERGED" || state === "CLOSED" ? { ...p, state } : p;
+  }) };
+}
+/** The merged pull request that a fixed problem belongs to. */
+export const fixedBy = (h: History, key: string) => (h.problems[key]?.how === "fixed" ? h.pulls.find((p) => p.state === "MERGED" && p.keys.includes(key)) : undefined);

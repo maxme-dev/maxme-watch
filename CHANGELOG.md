@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0
+
+- Watch now remembers what it found and when it was fixed, on your computer. Before, each check replaced the last one
+- With `/maxme-watch:approve log <owner/name>`, it keeps that as a page in a private GitHub repository of yours: what is open in each project, what was fixed, by which pull request, and how that changes each month. It is off until you turn it on. Claude can't turn it on
+- It never writes to a public repository, or over a README that isn't its own. The log never holds a key, or the file where one was found
+- More than one computer can write to the same log
+- "Fixed" means that Watch could check it. A lookup that failed, a warning that was taken back, or a project you stopped watching doesn't count
+- `totals` shows what was found and fixed as numbers only, without names or open problems
+
 ## 0.13.0
 
 - Watch can now open pull requests by itself for small package updates that fix a known vulnerability. It is off until you turn it on for a project, with `/maxme-watch:approve auto`. Claude can't turn it on

@@ -123,7 +123,7 @@ The guide has [all the limits](https://github.com/maxme-dev/maxme-watch/blob/mai
 - The name of a project on GitHub, to GitHub, when a key was found in its code, to see whether the project is public
 - A request for the list of tools, to each remote MCP server that is set up without a key. No key is ever sent and no tool is called
 
-A check never sends your code, file names or settings, and the report page loads nothing. `/maxme-watch:fix`, and automatic pull requests if you turn them on, do put a change on GitHub, in your own project, as a branch and a pull request. They also ask osv.dev about new package versions, and your package manager downloads them. No account and no tracking. In Claude Code, Claude does read the report, like any other command's output. Watch keeps its files in `~/.maxme-watch`.
+A check never sends your code, file names or settings, and the report page loads nothing. The [private log](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#the-private-log), if you turn it on, sends the list of findings and fixes to a private GitHub repository of yours. `/maxme-watch:fix`, and automatic pull requests if you turn them on, do put a change on GitHub, in your own project, as a branch and a pull request. They also ask osv.dev about new package versions, and your package manager downloads them. No account and no tracking. In Claude Code, Claude does read the report, like any other command's output. Watch keeps its files in `~/.maxme-watch`.
 
 [PRIVACY.md](https://github.com/maxme-dev/maxme-watch/blob/main/PRIVACY.md) and [SECURITY.md](https://github.com/maxme-dev/maxme-watch/blob/main/SECURITY.md) have the details.
 

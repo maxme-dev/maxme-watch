@@ -1,7 +1,7 @@
 ---
 name: approve
-description: Approve or hide Watch findings in a form, or with "auto", let Watch open pull requests by itself in one project
-argument-hint: "[finding numbers, or auto]"
+description: Approve or hide Watch findings in a form, with "auto", let Watch open pull requests by itself in one project, or with "log", keep a private log on GitHub
+argument-hint: "[finding numbers, auto, or log owner/name]"
 disable-model-invocation: true
 ---
 
@@ -14,5 +14,7 @@ node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" approve <the numbers>
 ```
 
 If the arguments are `auto`, the line is `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" fix auto on <folder>` instead: it lets Watch open pull requests by itself in that project.
+
+If they start with `log`, the line is `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" log on <owner/name>`: it lets Watch write its history of findings and fixes to that private repository.
 
 To hide one instead, use `ignore <number>` or `snooze <number> <days>` in place of `approve`.
