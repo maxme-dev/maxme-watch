@@ -70,7 +70,7 @@ When a plugin or skill changes, Watch compares its old and new scripts and lists
 
 Then come the ordinary things: programs it starts, settings with keys that it reads, files it writes or deletes, and whether it uses the internet. An update from the first list is never installed or accepted together with others.
 
-Watch reads the scripts and never runs them. A good reason is common, so look at the line before you decide.
+Watch reads the scripts and never runs them. A good reason is common, so look at the line before you decide. Watch lists its own updates too: its code names many of these places because it looks for them.
 
 New releases wait 7 days before Watch suggests them. Security fixes skip the wait, never the approval.
 
