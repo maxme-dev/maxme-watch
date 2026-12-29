@@ -4,6 +4,7 @@ import { basename, isAbsolute, join } from "node:path";
 import { checkout, inside, npmInfo, pypiInfo, repoUrl, type Checkout, type PackageInfo, type Result } from "./net.js";
 import type { Config } from "./state.js";
 import { isPrivate } from "./state.js";
+import { startupOf } from "./startup.js";
 import { addedPowers, changedFiles, describeMcp, fileHashes, hookPowers, powers, readTree, type Tree } from "./tree.js";
 import type { BaselineEntry, Finding, Inventory, Plugin } from "./types.js";
 import { daysSince, isObject, mapLimit, quote, readJson, sha, tilde, today } from "./util.js";
@@ -24,6 +25,8 @@ export function snapshot(inv: Inventory): { items: Snapshot[]; problems: string[
   for (const s of inv.skills) if (!s.broken) folder(`skill:${s.path}`, `skill ${s.name}`, s.path);
   for (const m of inv.mcp) if (!m.source.startsWith("plugin ")) items.push({ key: `mcp:${m.source}:${m.name}`, label: `MCP server ${m.name} (${m.source})`, hash: sha(JSON.stringify(m.def)), powers: [{ type: "mcp", detail: `${m.name}: ${describeMcp(m.def)}` }] });
   for (const h of inv.hookFiles) items.push({ key: `hooks:${h.file}`, label: `hooks in ${tilde(h.file)}`, hash: sha(JSON.stringify(h.hooks)), powers: hookPowers(h.hooks) });
+  const startup = startupOf(inv);
+  items.push(...startup.items); problems.push(...startup.problems);
   return { items, problems };
 }
 

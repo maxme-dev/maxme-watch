@@ -11,7 +11,7 @@ const list = (dir: string) => { try { return readdirSync(dir).filter((n) => !n.s
 const OFFICIAL_OFF = new Set(["knowledge-work-plugins", "first-party-plugins"]);
 
 export function inventory(repos: string[]): Inventory {
-  const inv: Inventory = { plugins: [], marketplaces: [], skills: [], mcp: [], hookFiles: [], problems: [] };
+  const inv: Inventory = { plugins: [], marketplaces: [], skills: [], mcp: [], hookFiles: [], problems: [], repos };
   const dir = claudeDir(), pluginDir = process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join(dir, "plugins");
   const read = (file: string) => {
     try { const x = readJson(file); return isObject(x) ? x : undefined; } catch { inv.problems.push(`${tilde(file)} could not be read, so what it holds was not checked`); return undefined; }

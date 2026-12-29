@@ -3,16 +3,19 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { daily, markTold, news } from "./daily.js";
 import { appliesTo, inventory } from "./inventory.js";
-import { loadBaseline, loadConfig, loadDaily, loadScan } from "./state.js";
+import { loadBaseline, loadConfig, loadDaily, loadScan, saveBaseline } from "./state.js";
+import { adopt } from "./startup.js";
 import { changedSince, snapshot } from "./tooling.js";
 import { daysSince, isObject, quote } from "./util.js";
 
 export function sessionMessage(cwd: string): string | null {
   const cfg = loadConfig();
   if (cfg.exclude.some((x) => appliesTo(x, cwd))) return null;
-  const base = loadBaseline();
+  let base = loadBaseline();
   if (!base) return "MAXME Watch hasn't checked your setup yet. Run /maxme-watch:check.";
-  const changed = changedSince(base, snapshot(inventory(cfg.repos)).items), risky = changed.filter((f) => f.new_powers?.length);
+  const now = snapshot(inventory(cfg.repos)).items, more = adopt(base, now);
+  if (more) { saveBaseline(more); base = more; }
+  const changed = changedSince(base, now), risky = changed.filter((f) => f.new_powers?.length);
   const fresh = news(), urgentNew = fresh.filter((f) => f.outcome === "security").length;
   const found = fresh.length ? `the daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgentNew ? `, ${urgentNew} about security` : ""}: ${fresh.slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}` : "";
   markTold(fresh);

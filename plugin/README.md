@@ -46,14 +46,17 @@ If a lookup fails, the report says so. It never counts as "no problems".
 | Command-line tools | Newer versions of Claude Code, Codex, Gemini, GitHub, Supabase, Vercel, Netlify, Wrangler, Firebase, Stripe, npm, pnpm, Bun and uv, if you have them. Also when your Node version stops getting security fixes. You can add others |
 | Remote MCP servers | Tools that were added, removed or reworded, for servers that need no sign-in |
 | Skills, MCP servers, hooks | Changes since you last accepted them, outdated or deprecated server packages, servers that can start a new version by themselves, broken links |
+| Files that run by themselves | In projects you add: a VS Code task that starts when the folder opens, hooks and MCP servers for Gemini, Cursor and Codex, Cursor rules that always apply, and skills kept in the project. Also Claude settings that start a command or send Claude's traffic to another address. The first check shows what already runs by itself, then you hear about new and changed ones |
 | AI models | Retired and retiring models named in your code, with file, line, date and suggested replacement |
 | Vendor changelogs | Entries from OpenAI, Anthropic, Supabase and Vercel that look like breaking changes, for projects that use them. If an entry names a field or endpoint found in your code, you get the file and line. You can add other vendors |
 | Packages | Known vulnerabilities, deprecated packages, and major versions behind, for npm and Python. Packages listed only in sample files, such as an agent skill's examples or test fixtures, are one note instead of an alarm each |
 | Keys in code | Passwords, tokens and private keys written in a project's files. You get the kind, file and line, never the key itself |
 | Logins | Code that reads a cookie such as `admin_session` or `user_id` with no sign that its value is checked, for JavaScript, TypeScript and Python |
 | API addresses | A list to read, not an alarm: Next.js API routes and Supabase functions that change data, send something or cost money, with no sign that the caller is checked |
+| GitHub Actions | Workflows that could run a stranger's code or text while your keys are there, and outside actions without a fixed version |
+| Waiting time | Projects whose package manager would install a version in its first hours, when a stolen package is most often still online. For npm, pnpm, Yarn, Bun, uv and Poetry, with the setting that changes it |
 | Cloud accounts | Security settings of a Supabase project or a Vercel team, such as a table anyone can read, or previews anyone can open. Only for accounts you add |
-| Your websites | Missing browser protections: HSTS, CSP, protection against being shown inside another site, and `nosniff`. Code that the pages load from a place they didn't use before. Files anyone can download that should not be public, such as `.env`, `.git` or a database copy. Only for sites you add |
+| Your websites | Missing browser protections: HSTS, CSP, protection against being shown inside another site, and `nosniff`. Code that the pages load from a place they didn't use before. Files anyone can download that should not be public, such as `.env`, `.git` or a database copy. Secret keys in the pages or their scripts. Only for sites you add |
 
 New releases wait 7 days before Watch suggests them. Security fixes skip the wait, never the approval.
 
@@ -101,8 +104,11 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 | Major update, another package manager, or a package that others hold back | Plan first, then a draft pull request |
 | AI model, API change, website protections | Plan first, then a draft pull request |
 | New code on a website | You say whether you added it. If not, it was probably a break-in, and Claude helps you find how |
+| Secret key on a website | You make a new key and switch the old one off. Claude helps you move the call to the server |
 | Public file on a website | You take it offline and replace the keys in it. A fix only stops it from being published again |
 | API address with no check | You say who may call it. Then the same as login code |
+| GitHub Actions workflow | Plan first, then a draft. If a stranger could use it, the same as login code |
+| Waiting time for packages | Nothing. It is one line in your own settings, and the finding names it |
 | Cloud account setting | Nothing. Change it in your account, or in a database migration |
 | Login code | Plan first, then a draft. In a public project it stays on your computer, so nobody sees the problem before it is fixed |
 | Key in the code | You make a new key and switch off the old one. Then the same as login code |
@@ -123,10 +129,11 @@ Ask Claude to "watch acme.com with Watch", or run this in a terminal, with the p
 node <path>/watch.mjs site add acme.com
 ```
 
-Each check then does three things, without signing in. Only add sites you run.
+Each check then does four things, without signing in. Only add sites you run.
 
 - **Protections:** reads what the home page tells browsers.
 - **Unknown code:** reads the home page and up to 19 more, from its links and the sitemap, and lists where they load code from. The first check shows you that list, because Watch can't tell whether it is safe. After that you hear only about a new place. Accept it with `/maxme-watch:approve` if you added it.
+- **Secret keys:** looks in those pages, and in the script files they name on your own address, for keys that belong on a server, such as a Stripe live key or a Supabase service role key. It names the kind and the file, never the key, and never tries one. Keys that are meant to be public are left alone.
 - **Public files:** asks for about 40 names that attackers try too, such as `/.env`, `/.git/HEAD` and `/backup.sql`. It reads the first 4 KB at most, to tell a real file from an error page, and keeps none of it.
 
 A firewall can take this for an attack and block your address for a while. The report then says what could not be checked.
@@ -167,7 +174,7 @@ Watch has no server, so it sends no email or push message. There are four ways t
 
 **1. At the start of a Claude Code session, automatically.** One line appears when:
 
-- a plugin, skill, MCP server or hook changed since you last accepted it, with a count of those that gained new powers
+- a plugin, skill, MCP server, hook or file that runs by itself changed since you last accepted it, with a count of those that gained new powers
 - the last check found a remote MCP server with changed tools, or a security finding, that is still open
 - the last full check was over a week ago, or there hasn't been one
 
@@ -177,7 +184,7 @@ When there is nothing to say, it stays silent. This line comes from files on you
 MAXME Watch: 2 things changed since you last accepted your setup, 1 with new powers: plugin example@tools. Run /maxme-watch:check.
 ```
 
-**2. Once a day, if you turn it on.** New releases, retired models, changed remote tools, new vulnerabilities, keys in code, unchecked logins, new code or public files on your websites and cloud settings are only found by a full check. `/maxme-watch:check` runs one; to have it run by itself, ask Claude to "turn on Watch's daily check", or run this in a terminal, with the path of the installed plugin:
+**2. Once a day, if you turn it on.** New releases, retired models, changed remote tools, new vulnerabilities, keys in code, unchecked logins, new code, keys or public files on your websites and cloud settings are only found by a full check. `/maxme-watch:check` runs one; to have it run by itself, ask Claude to "turn on Watch's daily check", or run this in a terminal, with the path of the installed plugin:
 
 ```bash
 node <path>/watch.mjs daily on
@@ -214,7 +221,7 @@ This stops accidents and an over-eager agent. It is not a sandbox: a program alr
 
 - Package names and versions, to npm, PyPI and osv.dev. Names from another registry in `.npmrc`, or added with `private <name>`, are never sent
 - Requests to the plugins' own git addresses, using your git login for private ones
-- Visits to up to 20 pages, and the sitemap, of each website you added, and requests for a short list of file names there
+- Visits to up to 20 pages, the sitemap and the site's own script files, of each website you added, and requests for a short list of file names there
 - A request for the security report of each cloud account you added, sent by the vendor's own tool with your sign-in
 - Requests for the model list (deprecations.info, or GitHub if it's down), the changelogs of vendors your projects use, and the versions of your command-line tools
 - A request for the list of tools, to each remote MCP server that is set up without a key. No key is ever sent and no tool is called
@@ -227,11 +234,13 @@ A check never sends your code, file names or settings. `/maxme-watch:fix` does p
 - Check command-line tools it doesn't know. Add them yourself
 - Tell whether what you had on the first run was safe. It records that as the starting point
 - Read what a script does. It shows that a script is new or changed, not that it's harmful
+- Follow every file an AI tool reads. It looks in the main folder of a project, not in folders below it. It doesn't report changes to `CLAUDE.md` or `AGENTS.md`, or a reworded skill in a project, because those change all the time
 - Promise that a fix is right. It shows what your tests say, and many projects have few. Read the pull request before you merge
 - Prove that an API change is safe for you. It looks for the names an entry mentions, so it misses changes described only in words, and calls built from variables
-- Replace a security review. The key, login and API address checks look for known patterns, so they miss things and are sometimes wrong. A finding marked "Less certain" needs a look at the code
+- Replace a security review. The key, login, API address and GitHub Actions checks look for known patterns, so they miss things and are sometimes wrong. A finding marked "Less certain" needs a look at the code
 - Search git history for old keys, or tell whether a key still works
 - Test a website for holes. It reads up to 20 pages and asks for a fixed list of file names, so it misses other pages and other names
+- Find every key on a website. It reads the scripts that the pages name, on the site's own address, and knows the common kinds of key. It misses scripts that load later, and never tries a key to see if it works
 - See all code on a website. It misses code that other code adds later, a changed file on your own address or at a place you already accepted, and code that is shown only to some visitors
 - Call your API. It reads the code, and only for Next.js and Supabase functions. It leaves out addresses that only read data, and ones named like a login, sign-up, contact form or checkout
 - Judge your cloud by itself. It passes on what Supabase and Vercel report, and knows no other cloud
