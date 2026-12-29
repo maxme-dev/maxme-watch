@@ -230,10 +230,10 @@ This stops accidents and an over-eager agent. It is not a sandbox: a program alr
 - Tell whether what you had on the first run was safe. It records that as the starting point
 - Tell whether a script is harmful. It looks for known patterns in plugins and skills, so a script that hides well gets through, and an empty list doesn't mean safe. It doesn't read `node_modules`, instructions written for Claude, or scripts that a hook of your own starts
 - Follow every file an AI tool reads. It looks in the main folder of a project, not in folders below it. It doesn't report changes to `CLAUDE.md` or `AGENTS.md`, or a reworded skill in a project, because those change all the time
-- Promise that a fix is right. It shows what your tests say, and many projects have few. Read the pull request before you merge
+- Decide whether a fix is right. It shows what your tests say. Read the pull request before you merge
 - Prove that an API change is safe for you. It looks for the names an entry mentions, so it misses changes described only in words, and calls built from variables
-- Replace a security review. The key, login, API address and GitHub Actions checks look for known patterns, so they miss things and are sometimes wrong. A finding marked "Less certain" needs a look at the code
-- Find every key on your computer. It reads the places named above, not the whole disk, and leaves out login files such as `.npmrc` and saved sign-ins, which hold keys on purpose. In history and chats it only knows keys with a shape of their own, and leaves out test keys and Google API keys. It can't tell whether a key still works or was made up, and it deletes nothing
+- Replace a security review. The key, login, API address and GitHub Actions checks look for known patterns, so they can miss a problem or report one that isn't there. A finding marked "Less certain" needs a look at the code
+- Find every key on your computer. It reads the places that the [README](https://github.com/maxme-dev/maxme-watch#what-it-checks) names, not the whole disk, and leaves out login files such as `.npmrc` and saved sign-ins, which hold keys on purpose. In history and chats it only knows keys with a shape of their own, and leaves out test keys and Google API keys. It can't tell whether a key still works or was made up, and it deletes nothing
 - Search git history for old keys, or tell whether a key still works
 - Test a website for holes. It reads up to 20 pages and asks for a fixed list of file names, so it misses other pages and other names
 - Find every key on a website. It reads the scripts that the pages name, on the site's own address, and knows the common kinds of key. It misses scripts that load later, and never tries a key to see if it works
