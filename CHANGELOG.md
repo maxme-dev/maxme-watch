@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+- Watch can now open pull requests by itself for small package updates that fix a known vulnerability. It is off until you turn it on for a project, with `/maxme-watch:approve auto`. Claude can't turn it on
+- After the daily check, it updates them together in its own copy, runs the project's checks before and after, and opens one pull request. If something breaks, it opens nothing and tells you. You merge, always
+- It installs no version that is less than a day old
+- The report shows what happened last in each of these projects
+- The end of every pull request now says that merging may put a site live
+
 ## 0.12.0
 
 - Every finding about your projects, websites, accounts and computer now has a score from 0 to 100 and a level: Critical, High, Medium or Low. The report gives the reasons. It says how soon to look, not that something can be attacked. What couldn't be checked has no score

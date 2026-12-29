@@ -49,6 +49,7 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 | `/maxme-watch:approve 1 3` | Asks you in a form about findings 1 and 3. Without numbers, about everything that waits for approval |
 | `/maxme-watch:stop` | Turns off the daily check, or stops watching a project, website, cloud account, changelog or tool |
 | `/maxme-watch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Never merges |
+| `/maxme-watch:approve auto` | Turns on [automatic pull requests](#automatic-pull-requests) for one project |
 
 ### Fix a finding
 
@@ -82,7 +83,24 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 - It leaves out scripts that look like they deploy, publish or change a database, and says which. It goes by their text, so a script that hides this can still run
 - The checks run your project's code and its packages on your computer, as they do when you run them yourself
 - It needs a project in git. Pull requests need GitHub and its `gh` tool, signed in. Without them, the fix stays on the branch
-- The daily check never fixes anything. A fix starts only when you type the command
+- A fix starts only when you type the command, except in projects where you turn on automatic pull requests
+
+### Automatic pull requests
+
+Off until you turn them on for a project, with `/maxme-watch:approve auto`. A form asks which one. Claude can't turn them on for you. `/maxme-watch:stop` turns them off.
+
+After the daily check, Watch then takes the small package updates of that project that fix a known vulnerability, tests them together in its own copy, and opens one pull request. You merge it, or close it. To do it right after a check of your own, ask Claude to "run Watch's automatic pull requests".
+
+- It starts when at least one of them has a score of 60 or more. The others in the project come along
+- It leaves out major updates, malicious packages, findings marked "Less certain", and packages you are fixing with `/maxme-watch:fix`. The pull request names the important ones it left out
+- It only installs versions that are at least a day old, because most stolen packages are found within hours. A newer one waits
+- If something that worked before breaks, it opens nothing, throws its copy away and says so in the report
+- It waits while an open pull request, from anyone, changes the same lock file, and the report links to it
+- The project has to be a git repository with its origin on github.com. The form lists the ones that aren't
+- One pull request at a time for each project. It doesn't try the same finding twice, so if you close a pull request, it stays closed
+- It runs the project's code and its packages on your computer while you may be doing something else. Turn it on only for projects you trust to run by themselves
+- Everything under "Fix a finding" applies too: your own folder isn't touched, and it never merges, deploys or replaces a key
+- If a merge puts your site live by itself, look at the preview first
 
 ### Add a website
 
@@ -201,8 +219,8 @@ node <path>/watch.mjs daily on
 The first Claude Code session you open each day then runs the check in the background. If it finds something new, Claude hears how many things with your next message, and the next session you start shows a line naming them. Each is mentioned once. Run `/maxme-watch:check` for the full report and explanations.
 
 - A day without a Claude Code session has no check. If the session closes or you're offline, a later session tries again, at most once an hour
-- It only looks. It uses no AI, and it leaves your last report alone, so the numbers you approve by don't move
-- It sends the same things as a check you run yourself
+- It only looks, except in projects where you turned on [automatic pull requests](#automatic-pull-requests). It uses no AI, and it leaves your last report alone, so the numbers you approve by don't move
+- It sends the same things as a check you run yourself, and for automatic pull requests the same as a fix
 - `/maxme-watch:stop` turns it off
 
 **3. On a schedule, if you set one up.** For a full written report with no session open, ask Claude in a local session of the Claude desktop app:

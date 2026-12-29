@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { join } from "node:path";
 import { route } from "./fix.js";
 import { bandOf, BANDS } from "./score.js";
-import { stateDir, type Scan } from "./state.js";
+import { loadAutos, loadConfig, stateDir, type Auto, type Scan } from "./state.js";
 import type { Finding } from "./types.js";
 import { quote } from "./util.js";
 
@@ -54,6 +54,9 @@ const projectsOf = (f: Finding): string[] => {
   const at = f.id.match(/^(?:secret|login|route|workflow):([^:]+):/)?.[1];
   return at ? [at.slice(at.lastIndexOf("/") + 1)] : f.id.startsWith("major:") || f.id.startsWith("samples:") ? [f.id.slice(f.id.indexOf(":") + 1)] : f.check === "package" || f.check === "code" ? (f.scopes ?? []) : [...new Set((f.matches ?? []).map((m) => m.repo))];
 };
+
+/** What happened with automatic pull requests, for the projects where they are on. */
+export function autoNow(): [string, Auto][] { const on = loadConfig().auto ?? [], known = loadAutos(); return on.flatMap((p) => (known[p] ? [[p.slice(p.lastIndexOf("/") + 1), known[p]] as [string, Auto]] : [])); }
 
 /** Without this, low counts would look like good news. */
 export function missed(s: Scan): string | undefined {
@@ -125,7 +128,7 @@ function item(f: Finding, n: number): string {
   return `<details><summary>${mark(f) || "<span></span>"}<span class="name">${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${esc(short(f), 200)}</span></span>${tag(f)}</summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
 }
 
-export function page(s: Scan): string {
+export function page(s: Scan, autos: [string, Auto][] = []): string {
   const every = s.findings.map((f, i) => ({ f, n: i + 1 })).filter((x) => x.f.outcome !== "ignore"), by = (a: (typeof every)[0], b: (typeof every)[0]) => (b.f.rating?.score ?? -1) - (a.f.rating?.score ?? -1) || a.n - b.n;
   const rated = every.filter((x) => x.f.rating).sort(by), approve = every.filter((x) => !x.f.rating && who(x.f) === "approve"), unknown = every.filter((x) => x.f.outcome === "unknown"), rest = every.filter((x) => !x.f.rating && !approve.includes(x) && !unknown.includes(x));
   const kinds = KINDS.flatMap(([k, title]) => { const n = every.filter((x) => kindOf(x.f) === k).length; return n ? [`<li>${label(title)}<b>${n}</b></li>`] : []; });
@@ -150,6 +153,7 @@ ${rated.length ? `<div class="bar" aria-hidden="true">${BANDS.map((b) => { const
 <p class="lead">A score says how soon to look. Watch compares versions and looks for patterns, so a high score doesn't prove that something can be attacked, and a low one doesn't mean safe.${unknown.length ? ` ${unknown.length} thing${unknown.length > 1 ? "s" : ""} could not be checked, and ${unknown.length > 1 ? "have" : "has"} no score.` : ""}</p>
 ${kinds.length ? `<ul class="kinds" aria-label="Types of problems">${kinds.join("")}</ul>` : ""}
 ${rated.length ? `<h2>First to look at</h2><div class="wide"><table><thead><tr><th>Score</th><th>Finding</th><th>Project</th><th>Why</th><th>Fix</th></tr></thead><tbody>${rated.slice(0, 5).map(({ f, n }) => `<tr><td>${mark(f)}</td><td>${esc(f.item, 100)} <span class="dim">(${n})</span><br>${tag(f)}</td><td>${projectsOf(f).slice(0, 4).map((p) => esc(p, 60)).join(", ")}</td><td>${up(f.rating!.why.map((w) => esc(w)).join("; "))}</td><td>${esc(short(f), 200)}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nothing with a score was found.</p>"}
+${autos.length ? `<h2>Automatic pull requests</h2><ul>${autos.map(([p, a]) => { const l = safeLink(a.pr); return `<li><b>${esc(p, 80)}</b>, ${esc(a.at.slice(0, 10))}: ${esc(a.say, 400)}${l ? ` <a href="${l.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(l, 200)}</a>` : ""}</li>`; }).join("")}</ul>` : ""}
 ${projects.length ? `<h2>By project</h2>${projects.join("\n")}` : ""}
 ${section("This computer, websites and accounts", own)}
 ${section("Waiting for your approval", approve, "New or changed parts of your Claude setup get no score. Watch can't tell whether they are harmful.")}
@@ -164,7 +168,7 @@ ${section("Could not check", unknown, "None of these counts as fine.")}
 export function savePage(s: Scan): string {
   const to = pagePath(), tmp = `${to}.${process.pid}.tmp`;
   if (!existsSync(stateDir())) mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
-  writeFileSync(tmp, page(s), { mode: 0o600 });
+  writeFileSync(tmp, page(s, autoNow()), { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, to);
   return to;

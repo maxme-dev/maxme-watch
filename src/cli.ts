@@ -3,6 +3,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { readChangelog, vendorList } from "./api.js";
+import { auto } from "./auto.js";
 import { approve, hide, refusal } from "./approve.js";
 import { CLIS, TOOL_SOURCE } from "./clis.js";
 import { cloudName, CLOUDS, findCloud } from "./cloud.js";
@@ -45,6 +46,10 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   fix test [<name>]        run the project's checks again and compare
   fix pr [<name>] [--title "..."] [--note "..."]
                            open a pull request. Never merges
+  fix auto                 where Watch may open pull requests by itself
+  fix auto on <folder>, fix auto off <folder>
+                           small package fixes only, after a check. Off to begin with
+  fix auto run             do that now, for the last check
   fix list, fix drop [<name>]
                            list the copies, or remove one
 
@@ -85,7 +90,7 @@ async function main([cmd, ...args]: string[]): Promise<number> {
     }
     case "remove": {
       const no = refusal(); if (no) { console.error(no); return 2; }
-      for (const a of args) { const f = folder(a); if (!cfg.repos.includes(f)) { console.error(`Not being watched: ${a}`); return 2; } cfg.repos = cfg.repos.filter((x) => x !== f); console.log(`Stopped watching ${tilde(f)}`); }
+      for (const a of args) { const f = folder(a); if (!cfg.repos.includes(f)) { console.error(`Not being watched: ${a}`); return 2; } cfg.repos = cfg.repos.filter((x) => x !== f); cfg.auto = cfg.auto?.filter((x) => x !== f); console.log(`Stopped watching ${tilde(f)}`); }
       saveConfig(cfg); return 0;
     }
     case "repos": console.log(cfg.repos.length ? cfg.repos.map(tilde).join("\n") : "No projects are being watched. Add one with: add <folder>"); return 0;
@@ -148,7 +153,7 @@ async function main([cmd, ...args]: string[]): Promise<number> {
       }
       console.error("Use: tool add <command> <source>, or tool remove <command>"); return 2;
     }
-    case "fix": { const i = args.indexOf("--in"); if (i >= 0 && args[i + 1]) args[i + 1] = folder(args[i + 1]); return fix(args); }
+    case "fix": if (args[0] === "auto") { const no = args[1] === "on" ? refusal() : null; if (no) { console.error(no.replace("approve in", "approve auto in")); return 2; } return auto(args.slice(1), folder, (list) => saveConfig({ ...cfg, auto: list })); } else { const i = args.indexOf("--in"); if (i >= 0 && args[i + 1]) args[i + 1] = folder(args[i + 1]); return fix(args); }
     case "approve": return approve(args);
     case "ignore": case "snooze": return hide(cmd, args);
     case "daily": {

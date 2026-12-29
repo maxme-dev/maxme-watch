@@ -1,4 +1,5 @@
 // Asks the user in a form in Claude Code. The answer comes straight from Claude Code, so it never passes through Claude.
+import { unfit } from "./auto.js";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { accept, applyPlugin, drop, hideFinding, pick, type Run } from "./approve.js";
@@ -135,7 +136,8 @@ export async function stopInForm(ask: Ask): Promise<string> {
   const c = loadConfig();
   const all = new Map<string, () => void>([
     ...(c.daily ? [["The daily check", () => { c.daily = false; }] as const] : []),
-    ...c.repos.map((r) => [`Project: ${tilde(r)}`, () => { c.repos = c.repos.filter((x) => x !== r); }] as const),
+    ...c.repos.map((r) => [`Project: ${tilde(r)}`, () => { c.repos = c.repos.filter((x) => x !== r); c.auto = c.auto?.filter((x) => x !== r); }] as const),
+    ...(c.auto ?? []).map((r) => [`Automatic pull requests: ${tilde(r)}`, () => { c.auto = c.auto!.filter((x) => x !== r); }] as const),
     ...c.sites.map((s) => [`Website: ${s}`, () => { c.sites = c.sites.filter((x) => x !== s); }] as const),
     ...c.clouds.map((x) => [`Cloud: ${cloudName(x)} (${x.id})`, () => { c.clouds = c.clouds.filter((y) => y !== x); }] as const),
     ...c.vendors.map((v) => [`Changelog: ${v.name}`, () => { c.vendors = c.vendors.filter((x) => x.name !== v.name); }] as const),
@@ -149,6 +151,17 @@ export async function stopInForm(ask: Ask): Promise<string> {
   return `Stopped: ${a!.what}`;
 }
 
+/** Turns on automatic pull requests for one project. Only a person can, because Watch then installs and tests by itself. */
+export async function autoInForm(ask: Ask, why: (project: string) => string | null = unfit): Promise<string> {
+  const c = loadConfig(), off = c.repos.filter((r) => !(c.auto ?? []).includes(r)), not = off.flatMap((r) => { const w = why(r); return w ? [[r, w]] : []; }), all = new Map(off.filter((r) => !not.some(([x]) => x === r)).map((r) => [tilde(r), r]));
+  const others = not.length ? `\nNot offered:\n${not.map(([r, w]) => `- ${tilde(r)}: ${w}`).join("\n")}` : "";
+  if (!all.size) return not.length ? `There is no project where Watch can do this.${others}` : c.repos.length ? "Automatic pull requests are on for every project you watch. To turn them off: /maxme-watch:stop" : "No project is watched yet. Add one first: /maxme-watch:check <folder>";
+  const a = await ask("In which project may Watch open pull requests by itself? It takes small package updates only, tests them on this computer in a copy of the project, and never merges.", { what: choice("Project", [NOTHING, ...all.keys()]) }), p = all.get(a?.what ?? "");
+  if (!p) return a ? `Nothing was changed.${others}` : `Nothing was changed. If you didn't see a form, this does the same in a terminal:\n${line("fix auto on <folder>")}`;
+  saveConfig({ ...c, auto: [...(c.auto ?? []), p] });
+  return `Automatic pull requests are on for ${tilde(p)}. ${c.daily ? "The next daily check starts with it." : "The daily check is off, so they are only made when you ask Claude to run them after a check."} To turn them off: /maxme-watch:stop${others}`;
+}
+
 /** Claude Code shows the answer under a heading that sounds like an error. */
 export async function runForPerson(action: string, args: string, ask: Ask): Promise<string> {
   return `This is Watch's answer, not an error.\n${await answerFor(action, args, ask)}`;
@@ -156,7 +169,7 @@ export async function runForPerson(action: string, args: string, ask: Ask): Prom
 
 async function answerFor(action: string, args: string, ask: Ask): Promise<string> {
   const numbers = args.split(/[\s,]+/).filter(Boolean);
-  try { return action === "stop" ? await stopInForm(ask) : await approveInForms(numbers, ask); } catch (e) {
+  try { return action === "stop" ? await stopInForm(ask) : numbers[0] === "auto" ? await autoInForm(ask) : await approveInForms(numbers, ask); } catch (e) {
     if (!(e instanceof CutOff)) return (e as Error).message;
     return `The terminal version of Claude Code cuts off a form this long, so you weren't asked. The Claude app shows it whole. Here, paste this line in a terminal:\n${line(`approve ${numbers.length ? numbers.join(" ") : (loadScan()?.findings ?? []).flatMap((f, i) => (canApprove(f) ? [i + 1] : [])).join(" ")}`)}`;
   }

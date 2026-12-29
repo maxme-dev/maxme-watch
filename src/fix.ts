@@ -1,5 +1,5 @@
 // Prepares a fix for one finding: its own folder and branch, the project's own checks before and after, and a pull request.
-// Runs only when asked, never from the daily check. It never touches the user's working folder, never merges and never deploys.
+// Runs when asked, or by itself for small package updates in projects where you turned that on (auto.ts). It never touches the user's working folder, never merges and never deploys.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -11,7 +11,7 @@ import { pickFix, privateScopes } from "./packages.js";
 import { isSample, LOCKS, parseLock, readRepo } from "./repos.js";
 import { isPrivate, loadConfig, loadScan, stateDir } from "./state.js";
 import type { Finding } from "./types.js";
-import { isObject, quote, readJson, redact, tilde, writeJson } from "./util.js";
+import { daysSince, isObject, quote, readJson, redact, tilde, writeJson } from "./util.js";
 import { compare, isMajor, isStable, parseVersion } from "./versions.js";
 
 // ---- Running commands. Tests swap this for one without a network.
@@ -19,7 +19,7 @@ import { compare, isMajor, isStable, parseVersion } from "./versions.js";
 export interface Ran { code: number | null; out: string; /** Warnings and errors. */ err?: string; missing: boolean; timedOut: boolean }
 export type Run = (cmd: string, args: string[], cwd: string, input?: string, shell?: boolean) => Ran;
 const MINUTES = 15;
-const run: Run = (cmd, args, cwd, input, shell) => {
+export const run: Run = (cmd, args, cwd, input, shell) => {
   const env: NodeJS.ProcessEnv = { ...process.env, CI: "true", GIT_TERMINAL_PROMPT: "0" };
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[k];
   const r = spawnSync(cmd, args, { cwd, env, input: input ?? "", shell: shell ?? false, encoding: "utf8", timeout: MINUTES * 60000, killSignal: "SIGKILL", maxBuffer: 64 << 20 });
@@ -28,8 +28,8 @@ const run: Run = (cmd, args, cwd, input, shell) => {
 };
 
 /** A reason to stop, in words for the user. */
-class Stop extends Error {}
-const stop = (why: string): never => { throw new Stop(why); };
+export class Stop extends Error {}
+export const stop = (why: string): never => { throw new Stop(why); };
 const all = (r: Ran) => `${r.out}${r.err ? `\n${r.err}` : ""}`;
 const lastLines = (r: Ran, n = 12) => all(r).trim().split("\n").slice(-n).map((l) => `     ${quote(redact(l), 200)}`).join("\n");
 
@@ -152,7 +152,7 @@ export function setVersion(body: string, name: string, to: (range: string) => st
   return out;
 }
 const PLAIN = /^([~^=v]?)(\d+\.\d+\.\d+[\w.+-]*)$/;
-const has = (root: string, lock: string, r: Route, version = r.from!) => parseLock(lock, readFileSync(join(root, lock), "utf8")).all.some((p) => p.name.toLowerCase() === r.name!.toLowerCase() && p.version === version);
+export const has = (root: string, lock: string, r: Route, version = r.from!) => parseLock(lock, readFileSync(join(root, lock), "utf8")).all.some((p) => p.name.toLowerCase() === r.name!.toLowerCase() && p.version === version);
 
 /** Which packages ask for this one, from an npm lock file. */
 function wantedBy(root: string, lock: string, name: string): string[] {
@@ -211,28 +211,32 @@ export interface Fix {
   /** The exact content that was tested. */
   tested?: { tree: string; after: Record<string, Result>; notes: string[]; clean: boolean };
   pr?: string;
+  /** The other findings this fix covers, when Watch started it by itself. */
+  also?: Finding[];
+  /** Set when nobody typed a command for it. */
+  alone?: boolean;
 }
 const store = () => join(stateDir(), "fixes.json");
-const load = (): Fix[] => { const x = readJson<unknown>(store()); return Array.isArray(x) ? (x as Fix[]) : []; };
-const save = (f: Fix) => writeJson(store(), [...load().filter((x) => x.name !== f.name), f]);
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/\.{2,}/g, ".").replace(/^[-.]+|[-.]+$/g, "").slice(0, 50).replace(/[-.]+$/, "");
+export const load = (): Fix[] => { const x = readJson<unknown>(store()); return Array.isArray(x) ? (x as Fix[]) : []; };
+export const save = (f: Fix) => writeJson(store(), [...load().filter((x) => x.name !== f.name), f]);
+export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/\.{2,}/g, ".").replace(/^[-.]+|[-.]+$/g, "").slice(0, 50).replace(/[-.]+$/, "");
 const key = (p: Locked) => `${p.ecosystem}:${p.name}@${p.version}`;
-const real = (ps: Locked[]) => ps.filter((p) => !p.sample).map(key);
+export const real = (ps: Locked[]) => ps.filter((p) => !p.sample).map(key);
 
 /** The versions of the package that are left, without those that were older to begin with. */
-const nowAt = (root: string, r: Route) => [...new Set(readRepo(root).locked.filter((p) => !p.sample && p.ecosystem === r.ecosystem && p.name.toLowerCase() === r.name!.toLowerCase() && (compare(p.version, r.to!) ?? 0) >= 0).map((p) => p.version))].join(", ") || r.to!;
+export const nowAt = (root: string, r: Route) => [...new Set(readRepo(root).locked.filter((p) => !p.sample && p.ecosystem === r.ecosystem && p.name.toLowerCase() === r.name!.toLowerCase() && (compare(p.version, r.to!) ?? 0) >= 0).map((p) => p.version))].join(", ") || r.to!;
 
 /** Newly installed packages that run something while installing, from npm lock files. */
-function installScripts(root: string, files: string[]): string[] {
+export function installScripts(root: string, files: string[]): string[] {
   return files.filter((f) => MANAGER[basename(f)] === "npm" && !isSample(f)).flatMap((f) => { const ps = readJson(join(root, f))?.packages; return isObject(ps) ? Object.entries(ps).filter(([p, v]) => p && isObject(v) && v.hasInstallScript).map(([p, v]) => `${p.slice(p.lastIndexOf("node_modules/") + 13)}@${(v as { version?: string }).version}`) : []; });
 }
 
-function gitIn(go: Run, cwd: string) {
+export function gitIn(go: Run, cwd: string) {
   const maybe = (...args: string[]): string | null => { const r = go("git", args, cwd); return r.code === 0 ? r.out.trim() : null; };
   return { maybe, must: (...args: string[]): string => { const r = go("git", args, cwd); return r.code === 0 ? r.out.trim() : stop(`git ${args[0]} failed:\n${lastLines(r)}`); } };
 }
 
-function runChecks(fix: Fix, when: "before" | "after", go: Run, say: (s: string) => void): Record<string, Result> {
+export function runChecks(fix: Fix, when: "before" | "after", go: Run, say: (s: string) => void): Record<string, Result> {
   const out: Record<string, Result> = {}, logs = join(stateDir(), "fixes", `${fix.name}-logs`);
   mkdirSync(logs, { recursive: true, mode: 0o700 });
   let ready = true;
@@ -249,13 +253,23 @@ function runChecks(fix: Fix, when: "before" | "after", go: Run, say: (s: string)
   return out;
 }
 /** Git looks in the folders above when a copy is damaged. Never run anything on what it finds there. */
-function own(fix: Fix, go: Run): ReturnType<typeof gitIn> {
+export function own(fix: Fix, go: Run): ReturnType<typeof gitIn> {
   const g = gitIn(go, fix.dir), top = existsSync(join(fix.dir, ".git")) ? g.maybe("rev-parse", "--show-toplevel") : null;
   if (!top || realpathSync(top) !== realpathSync(fix.dir) || dirname(fix.dir) !== join(stateDir(), "fixes")) stop(`Watch's copy in ${tilde(fix.dir)} is missing or damaged. Look at it, then remove it.`);
   return g;
 }
+/** Throws Watch's own copy away with everything in it, and its branch if that was never pushed. */
+export function discard(fix: Pick<Fix, "name" | "project" | "dir" | "branch">, go: Run): void {
+  if (dirname(fix.dir) !== join(stateDir(), "fixes") || !fix.branch.startsWith("watch/")) stop(`Not Watch's own copy: ${tilde(fix.dir)}`);
+  const g = gitIn(go, fix.project);
+  if (existsSync(fix.dir)) g.maybe("worktree", "remove", "--force", fix.dir);
+  g.maybe("worktree", "prune");
+  if (g.maybe("rev-parse", "--verify", "-q", `refs/remotes/origin/${fix.branch}`) === null) g.maybe("branch", "-D", fix.branch);
+  rmSync(`${fix.dir}-logs`, { recursive: true, force: true });
+  writeJson(store(), load().filter((x) => x.name !== fix.name));
+}
 /** Puts the folder back to what is staged, after checks that write files. Only ever used in Watch's own copy. */
-function tidy(fix: Fix, go: Run): void { const g = own(fix, go); g.must("checkout-index", "-a", "-f"); g.must("clean", "-fdq"); }
+export function tidy(fix: Fix, go: Run): void { const g = own(fix, go); g.must("checkout-index", "-a", "-f"); g.must("clean", "-fdq"); }
 
 export const worse = (before: Record<string, Result>, after: Record<string, Result>) => Object.keys(after).filter((k) => after[k] !== "passed" && before[k] === "passed");
 
@@ -275,12 +289,13 @@ function target(f: Finding, only?: string): string {
 }
 
 /** "Fixed in" says where one problem ends. That release can be withdrawn or have a problem of its own, so take the first one after it that has neither. */
-export async function goodVersion(f: Finding, get: typeof fetch): Promise<{ finding: Finding; why?: string }> {
+export async function goodVersion(f: Finding, get: typeof fetch, minDays = 0): Promise<{ finding: Finding; why?: string; young?: boolean }> {
   const r = route(f);
   if (r.kind !== "package") return { finding: f };
   const info = await (r.ecosystem === "npm" ? npmInfo(r.name!, get) : pypiInfo(r.name!, get));
   if (!info.ok) return stop(`Could not look up the versions of ${r.name}: ${info.error}. Try again later.`);
-  const list = info.value.versions.filter((v) => isStable(v.version) && !isMajor(r.from!, v.version) && (compare(v.version, r.to!) ?? -1) >= 0).sort((a, b) => compare(a.version, b.version) ?? 0), usable = list.filter((v) => !v.deprecated).slice(0, 100);
+  const list = info.value.versions.filter((v) => isStable(v.version) && !isMajor(r.from!, v.version) && (compare(v.version, r.to!) ?? -1) >= 0).sort((a, b) => compare(a.version, b.version) ?? 0), old = (v: { date?: string }) => !minDays || (v.date !== undefined && daysSince(v.date) >= minDays), usable = list.filter((v) => !v.deprecated && old(v)).slice(0, 100);
+  if (!usable.length && list.some((v) => !v.deprecated)) return { finding: { ...f, available: undefined }, why: `The fixed version of ${r.name} is less than a day old.`, young: true };
   const a = usable.length ? await advisories(usable.map((v) => ({ ecosystem: r.ecosystem!, name: r.name!, version: v.version })), pickFix, get) : null;
   if (a && !a.ok) return stop(`Could not look up the versions of ${r.name}: osv.dev: ${a.error}. Try again later.`);
   if (a?.ok && a.value.incomplete) stop(`Could not look up the versions of ${r.name}: ${a.value.incomplete}. Try again later.`);
@@ -301,13 +316,11 @@ async function plan(n: string, only: string | undefined, get: typeof fetch, say:
   say(r.kind === "package" ? "Go ahead: fix start" : "Ask first: agree the change with the user before fix start.");
 }
 
-async function start(n: string, only: string | undefined, extra: string[], go: Run, get: typeof fetch, say: (s: string) => void): Promise<void> {
-  const { finding: f, why: chosen } = await goodVersion(pick(n), get), r = route(f);
-  if (chosen) say(chosen);
-  if (r.kind === "no") stop(r.why);
-  const project = target(f, only), here = gitIn(go, project), top = here.maybe("rev-parse", "--show-toplevel");
+/** Where a fix starts: the newest shared version of the project, on a branch of its own. Changes nothing yet, except that git fetches. */
+export function origin(project: string, id: string, go: Run, say: (s: string) => void) {
+  const here = gitIn(go, project), top = here.maybe("rev-parse", "--show-toplevel");
   if (!top) return stop(`${tilde(project)} is not in git, so there is no branch to put a fix on.`);
-  const prefix = here.must("rev-parse", "--show-prefix").replace(/\/$/, ""), id = slug(r.kind === "package" ? `${r.name}-${r.to}` : f.item) || "fix", name = `${slug(basename(project))}-${id}`, branch = `watch/${id}`, dir = join(stateDir(), "fixes", name);
+  const prefix = here.must("rev-parse", "--show-prefix").replace(/\/$/, ""), name = `${slug(basename(project))}-${id}`, branch = `watch/${id}`, dir = join(stateDir(), "fixes", name);
   const open = load().find((x) => x.name === name);
   if (open) stop(`Already started: ${name}, in ${tilde(open.dir)}${open.pr ? `. Pull request: ${open.pr}` : ""}. To start over: fix drop ${name}`);
   if (existsSync(dir)) stop(`${tilde(dir)} is in the way. Look at it, then move it.`);
@@ -325,6 +338,15 @@ async function start(n: string, only: string | undefined, extra: string[], go: R
     base = here.must("rev-parse", `refs/remotes/origin/${baseBranch}`);
   } else { base = here.must("rev-parse", "HEAD"); baseBranch = here.maybe("symbolic-ref", "--short", "HEAD") ?? "HEAD"; say("This project has no origin, so the fix starts from its last commit and can't become a pull request."); }
   const github = url?.match(/^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
+  const make = () => { mkdirSync(dirname(dir), { recursive: true, mode: 0o700 }); here.must("worktree", "add", "-q", "-b", branch, dir, base); }, undo = () => { here.maybe("worktree", "remove", "--force", dir); here.maybe("branch", "-D", branch); };
+  return { prefix, name, branch, dir, base, baseBranch, github, make, undo };
+}
+
+async function start(n: string, only: string | undefined, extra: string[], go: Run, get: typeof fetch, say: (s: string) => void): Promise<void> {
+  const { finding: f, why: chosen } = await goodVersion(pick(n), get), r = route(f);
+  if (chosen) say(chosen);
+  if (r.kind === "no") stop(r.why);
+  const project = target(f, only), { prefix, name, branch, dir, base, baseBranch, github, make, undo } = origin(project, slug(r.kind === "package" ? `${r.name}-${r.to}` : f.item) || "fix", go, say);
   if (github && r.name) {
     const prs = go("gh", ["pr", "list", "--repo", github, "--state", "open", "--search", `${r.name} in:title`, "--json", "url,title", "--limit", "5"], project);
     let list: { url: string; title: string }[] | null = null;
@@ -332,9 +354,8 @@ async function start(n: string, only: string | undefined, extra: string[], go: R
     say(list === null ? "Could not look for an open pull request about this package." : list.length ? `Open pull requests that may already fix this: ${list.map((p) => `${p.url} (${quote(p.title, 80)})`).join(", ")}` : "No open pull request names this package.");
   }
 
-  mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
-  here.must("worktree", "add", "-q", "-b", branch, dir, base);
-  const root = join(dir, prefix), undo = () => { here.maybe("worktree", "remove", "--force", dir); here.maybe("branch", "-D", branch); };
+  make();
+  const root = join(dir, prefix);
   try {
     if (!existsSync(root)) stop(`${baseBranch} on origin has no ${prefix}, so there is nothing to fix there.`);
     const repo = readRepo(root), end = f.id.match(/^(?:secret|login|route|workflow):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
@@ -364,8 +385,8 @@ function current(name: string | undefined): Fix {
   return open.find((x) => x.name === name) ?? stop(open.length ? `Which fix?\n${open.map((x) => `  ${x.name}`).join("\n")}` : "No fix has been started.");
 }
 
-async function check(fix: Fix, go: Run, f: typeof fetch, say: (s: string) => void): Promise<number> {
-  const g = own(fix, go), root = join(fix.dir, fix.prefix), notes: string[] = [], r = route(fix.finding);
+export async function check(fix: Fix, go: Run, f: typeof fetch, say: (s: string) => void): Promise<number> {
+  const g = own(fix, go), root = join(fix.dir, fix.prefix), notes: string[] = [];
   delete fix.tested; save(fix);
   g.must("add", "-A");
   const tree = g.must("write-tree");
@@ -388,10 +409,17 @@ async function check(fix: Fix, go: Run, f: typeof fetch, say: (s: string) => voi
         clean = false; notes.push(`${quote(k, 120)} has known vulnerabilities of its own: ${list.map((x) => x.id).join(", ")}.`);
       }
     }
+    // Nobody is there to look, so a version from the last day waits. Stolen packages are mostly found in their first hours.
+    if (fix.alone) for (const p of ask) {
+      const info = await (p.ecosystem === "npm" ? npmInfo(p.name, f) : pypiInfo(p.name, f)), date = info.ok ? info.value.versions.find((v) => v.version === p.version)?.date : undefined;
+      if (!date) stop(`Nothing was installed: the age of ${quote(key(p), 120)} is unknown.`);
+      else if (daysSince(date) < 1) stop(`Nothing was installed: ${quote(key(p), 120)} is less than a day old.`);
+    }
     const scripts = installScripts(root, repo.files).filter((x) => !fix.scripts.includes(x) && added.some((p) => key(p) === `npm:${x}`));
     if (scripts.length) notes.push(`These new versions run a script when installed: ${scripts.map((x) => quote(x, 80)).join(", ")}.`);
   }
-  if (r.name && real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`)) stop(`${r.name} ${r.from} is still there.`);
+  const left = real(repo.locked);
+  for (const r of [fix.finding, ...(fix.also ?? [])].map(route)) if (r.name && left.includes(`${r.ecosystem}:${r.name}@${r.from}`)) stop(`${r.name} ${r.from} is still there.`);
 
   say("The project's checks after the fix:");
   const after = runChecks(fix, "after", go, say), bad = worse(fix.before, after);
@@ -405,8 +433,9 @@ async function check(fix: Fix, go: Run, f: typeof fetch, say: (s: string) => voi
 }
 
 export function prBody(fix: Fix, note: string | undefined, files: string[], added: string[], removed: string[]): string {
-  const f = fix.finding, t = fix.tested!, repo = basename(fix.project), out = ["## What this fixes", "", `${quote(f.item, 140)}: ${quote(f.change, 400)}`];
-  if (f.source_url) out.push("", `Source: ${f.source_url}`);
+  const f = fix.finding, t = fix.tested!, repo = basename(fix.project), every = [f, ...(fix.also ?? [])], out = ["## What this fixes", ""];
+  if (every.length === 1) out.push(`${quote(f.item, 140)}: ${quote(f.change, 400)}`, ...(f.source_url ? ["", `Source: ${f.source_url}`] : []));
+  else out.push("| Package | Fixed in | Problem |", "| --- | --- | --- |", ...every.map((x) => `| ${quote(x.item, 140)} | ${quote(x.available, 60)} | ${quote(x.change, 200)}${x.source_url ? ` ([source](${x.source_url}))` : ""} |`));
   const where = (f.matches ?? []).filter((m) => m.repo === repo).slice(0, 10);
   if (where.length) out.push("", `Found in: ${where.map((m) => `${quote(m.file, 160)}:${m.line}`).join(", ")}`);
   if (note) out.push("", note.trim());
@@ -423,15 +452,15 @@ export function prBody(fix: Fix, note: string | undefined, files: string[], adde
   const tests = files.filter((x) => /(^|\/)(tests?|specs?|__tests__|e2e)\/|[._-](test|spec)\.|(^|\/)test_[^/]*$/i.test(x));
   if (tests.length) out.push("", `This also changes tests: ${tests.slice(0, 10).map((x) => quote(x, 120)).join(", ")}`);
   for (const n of t.notes) out.push("", quote(n, 400));
-  out.push("", "---", "Prepared with [MAXME Watch](https://github.com/maxme-dev/maxme-watch). Read it before you merge.");
+  out.push("", "---", `Prepared ${fix.alone ? "automatically " : ""}with [MAXME Watch](https://github.com/maxme-dev/maxme-watch). Read it before you merge. Merging may put a site live.`);
   return out.join("\n") + "\n";
 }
 const tested = (fix: Fix) => fix.checks.some((c) => /(^|: )test$|^pytest$/.test(c.label) && fix.tested?.after[c.label] === "passed");
 
-function pullRequest(fix: Fix, title: string | undefined, note: string | undefined, go: Run, say: (s: string) => void): void {
+export function pullRequest(fix: Fix, title: string | undefined, note: string | undefined, go: Run, say: (s: string) => void): void {
   if (fix.pr) stop(`It has a pull request already: ${fix.pr}`);
   const g = own(fix, go), r = route(fix.finding), t = fix.tested ?? stop(`Test it first: fix test ${fix.name}`);
-  const head = title ?? (fix.auto ? `Update ${r.name} from ${r.from} to ${fix.now ?? r.to}` : stop('Give it a title: --title "..."'));
+  const head = title ?? (fix.auto && fix.also?.length ? `Update ${fix.also.length + 1} packages with known vulnerabilities` : fix.auto ? `Update ${r.name} from ${r.from} to ${fix.now ?? r.to}` : stop('Give it a title: --title "..."'));
   if (worse(fix.before, t.after).length) stop(`Worked before the fix and doesn't now: ${worse(fix.before, t.after).join(", ")}. Nothing was pushed.`);
   if (g.must("symbolic-ref", "--short", "HEAD") !== fix.branch) stop(`The folder is no longer on ${fix.branch}.`);
   if (g.maybe("diff", "--quiet") === null || g.must("ls-files", "--others", "--exclude-standard") || g.must("write-tree") !== t.tree) stop(`Something changed after the test. Run it again: fix test ${fix.name}`);

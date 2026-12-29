@@ -1,6 +1,7 @@
 // Runs at the start of a session. The notice reads local files only. The daily check goes online, if you turned it on.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { autoFix } from "./auto.js";
 import { daily, markTold, news } from "./daily.js";
 import { appliesTo, inventory } from "./inventory.js";
 import { loadBaseline, loadConfig, loadDaily, loadScan, saveBaseline } from "./state.js";
@@ -47,6 +48,12 @@ export function sessionStart(): void {
 
 /** Runs in the background, next to the session. Claude Code passes its output to Claude with the next prompt. */
 export async function sessionDaily(): Promise<void> {
-  const cwd = hookFolder(), line = cwd === null ? null : await daily(cwd);
+  const cwd = hookFolder();
+  if (cwd === null) return;
+  const found = await daily(cwd);
+  let made = 0;
+  try { made = await autoFix(); } catch { /* the report says what is still open */ }
+  // Counts only: names and addresses come from other people's packages and projects.
+  const line = [found, made && !loadConfig().exclude.some((x) => appliesTo(x, cwd)) ? `MAXME Watch opened ${made} pull request${made > 1 ? "s" : ""} with package fixes. The user merges, nobody else. /maxme-watch:check shows the link${made > 1 ? "s" : ""}.` : ""].filter(Boolean).join(" ");
   if (line) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: line } }) + "\n");
 }
