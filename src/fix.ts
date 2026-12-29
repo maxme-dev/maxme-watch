@@ -4,13 +4,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { checkLogins, checkSecrets, secretsIn } from "./code.js";
-import { advisories, type Locked } from "./net.js";
+import { advisories, npmInfo, pypiInfo, type Locked } from "./net.js";
 import { pickFix, privateScopes } from "./packages.js";
 import { isSample, LOCKS, parseLock, readRepo } from "./repos.js";
 import { isPrivate, loadConfig, loadScan, stateDir } from "./state.js";
 import type { Finding } from "./types.js";
 import { isObject, quote, readJson, redact, tilde, writeJson } from "./util.js";
-import { compare, isMajor, parseVersion } from "./versions.js";
+import { compare, isMajor, isStable, parseVersion } from "./versions.js";
 
 // ---- Running commands. Tests swap this for one without a network.
 
@@ -263,19 +263,36 @@ function target(f: Finding, only?: string): string {
   return stop(only ? `Not a watched project: ${tilde(only)}` : `Say which project, with --in <folder>:\n${(found.length ? found : repos).map((r) => `  ${tilde(r)}`).join("\n")}`);
 }
 
-function plan(n: string, only: string | undefined, say: (s: string) => void): void {
-  const f = pick(n), r = route(f);
+/** "Fixed in" says where one problem ends. That release can be withdrawn or have a problem of its own, so take the first one after it that has neither. */
+export async function goodVersion(f: Finding, get: typeof fetch): Promise<{ finding: Finding; why?: string }> {
+  const r = route(f);
+  if (r.kind !== "package") return { finding: f };
+  const info = await (r.ecosystem === "npm" ? npmInfo(r.name!, get) : pypiInfo(r.name!, get));
+  if (!info.ok) return stop(`Could not look up the versions of ${r.name}: ${info.error}. Try again later.`);
+  const list = info.value.versions.filter((v) => isStable(v.version) && !isMajor(r.from!, v.version) && (compare(v.version, r.to!) ?? -1) >= 0).sort((a, b) => compare(a.version, b.version) ?? 0), usable = list.filter((v) => !v.deprecated).slice(0, 100);
+  const a = usable.length ? await advisories(usable.map((v) => ({ ecosystem: r.ecosystem!, name: r.name!, version: v.version })), pickFix, get) : null;
+  if (a && !a.ok) return stop(`Could not look up the versions of ${r.name}: osv.dev: ${a.error}. Try again later.`);
+  if (a?.ok && a.value.incomplete) stop(`Could not look up the versions of ${r.name}: ${a.value.incomplete}. Try again later.`);
+  const good = usable.find((v) => !(a?.ok && a.value.found.has(`${r.ecosystem}:${r.name}@${v.version}`)))?.version;
+  if (!good) return { finding: { ...f, available: undefined }, why: `Every version of ${r.name} from ${r.to} on, up to the next major one, is withdrawn or has a known vulnerability.` };
+  return { finding: { ...f, available: good }, why: good === r.to ? undefined : `Not ${r.to}, where the reported problem is fixed: ${list.find((v) => v.version === r.to)?.deprecated ? "that release is marked as withdrawn or deprecated" : "that release is not available or has a known vulnerability of its own"}.` };
+}
+
+async function plan(n: string, only: string | undefined, get: typeof fetch, say: (s: string) => void): Promise<void> {
+  const { finding: f, why } = await goodVersion(pick(n), get), r = route(f);
   say(`${quote(f.item, 140)}: ${quote(f.change, 400)}`);
   if (r.kind === "no") { say(r.why); return; }
   say(`Project: ${tilde(target(f, only))}`);
   if (r.kind === "package") say(`Change: ${r.name} ${r.from} to ${r.to}`);
+  if (why) say(why);
   say(r.why);
   if (f.source_url) say(`Source: ${f.source_url}`);
   say(r.kind === "package" ? "Go ahead: fix start" : "Ask first: agree the change with the user before fix start.");
 }
 
-function start(n: string, only: string | undefined, extra: string[], go: Run, say: (s: string) => void): void {
-  const f = pick(n), r = route(f);
+async function start(n: string, only: string | undefined, extra: string[], go: Run, get: typeof fetch, say: (s: string) => void): Promise<void> {
+  const { finding: f, why: chosen } = await goodVersion(pick(n), get), r = route(f);
+  if (chosen) say(chosen);
   if (r.kind === "no") stop(r.why);
   const project = target(f, only), here = gitIn(go, project), top = here.maybe("rev-parse", "--show-toplevel");
   if (!top) return stop(`${tilde(project)} is not in git, so there is no branch to put a fix on.`);
@@ -372,7 +389,7 @@ async function check(fix: Fix, go: Run, f: typeof fetch, say: (s: string) => voi
   fix.tested = { tree, after, notes, clean };
   save(fix);
   if (bad.length) { say(`Worked before the fix and doesn't now: ${bad.join(", ")}. Correct the fix and test again, or stop. No pull request can be opened like this.`); return 1; }
-  say(`Nothing that worked before is broken. Next: fix pr ${fix.name}`);
+  say(`Nothing that worked before is broken.${clean ? "" : " Because of the notes above, the pull request will be a draft. Tell the user about them first."} Next: fix pr ${fix.name}`);
   return 0;
 }
 
@@ -409,14 +426,23 @@ function pullRequest(fix: Fix, title: string | undefined, note: string | undefin
   if (g.maybe("diff", "--quiet") === null || g.must("ls-files", "--others", "--exclude-standard") || g.must("write-tree") !== t.tree) stop(`Something changed after the test. Run it again: fix test ${fix.name}`);
   const diff = g.must("diff", "--cached", "--no-ext-diff", "--no-textconv", fix.base), lines = [...diff.split("\n").filter((l) => l.startsWith("+")), head, note ?? ""];
   if (lines.some((l) => secretsIn(l).some((s) => s.sure))) stop("The change or its text holds what looks like a real key. Nothing was committed or pushed.");
-  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) g.must("commit", "-q", "-m", head, "-m", "Prepared with MAXME Watch.");
+  // A public commit shows its author's address for good. Use it only if this project's history shows it already.
+  const seen = fix.github ? go("gh", ["repo", "view", fix.github, "--json", "visibility", "--jq", ".visibility"], fix.dir) : undefined;
+  const hidden = seen?.code === 0 && /^(?:PRIVATE|INTERNAL)$/.test(seen.out.trim()), as: string[] = [];
+  const shown = (email: string) => /@users\.noreply\.github\.com$/.test(email) || (g.maybe("log", "--format=%ae%n%ce", fix.base) ?? "").split("\n").includes(email);
+  if (seen?.code === 0 && !hidden && !shown(g.maybe("config", "user.email") ?? "")) {
+    const me = go("gh", ["api", "user", "--jq", '"\\(.id)+\\(.login)@users.noreply.github.com"'], fix.dir).out.trim();
+    if (!/^\d+\+[\w-]+(?:\[bot\])?@users\.noreply\.github\.com$/.test(me)) stop("This project is public and your git address isn't in it yet. Watch could not get your GitHub no-reply address, so it committed nothing. Set one for this project: git config user.email <address>");
+    as.push("-c", `user.email=${me}`); say("The project is public, so the commit uses your GitHub no-reply address.");
+  }
+  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) g.must(...as, "commit", "-q", "-m", head, "-m", "Prepared with MAXME Watch.");
   if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) stop(`A commit hook changed the files. Test again: fix test ${fix.name}`);
 
   const kept = `The fix is committed on ${fix.branch}, on this computer only.`;
-  if (!fix.github) return say(`${kept} This project's origin is not on github.com, so Watch can't open a pull request.`);
-  const seen = go("gh", ["repo", "view", fix.github, "--json", "visibility", "--jq", ".visibility"], fix.dir);
-  if (seen.code !== 0) stop(`${kept} ${seen.missing ? "GitHub's command-line tool, gh, is not installed." : `GitHub could not be asked about the project:\n${lastLines(seen)}`}`);
-  if (sensitive(fix.finding) && !/^(?:PRIVATE|INTERNAL)$/.test(seen.out.trim())) return say(`${kept} It was not pushed: the project is public, and a pull request would show everyone the problem before it is fixed. Merge it yourself, or use a private security advisory on GitHub.`);
+  if (!fix.github) return say(`${kept} This project has no origin on github.com, so Watch can't open a pull request.`);
+  if (seen!.code !== 0) stop(`${kept} ${seen!.missing ? "GitHub's command-line tool, gh, is not installed." : `GitHub could not be asked about the project:\n${lastLines(seen!)}`}`);
+  if (!hidden && g.must("log", "--format=%ae%n%ce", `${fix.base}..HEAD`).split("\n").some((e) => !shown(e))) stop(`${kept} It was not pushed: a commit on it shows an email address that this public project doesn't have yet.`);
+  if (sensitive(fix.finding) && !hidden) return say(`${kept} It was not pushed: the project is public, and a pull request would show everyone the problem before it is fixed. Merge it yourself, or use a private security advisory on GitHub.`);
 
   const repo = readRepo(join(fix.dir, fix.prefix)), now = real(repo.locked), files = g.must("diff", "--name-only", fix.base, "HEAD").split("\n");
   const body = prBody(fix, note, files, now.filter((x) => !fix.locked.includes(x)), fix.locked.filter((x) => !now.includes(x)));
@@ -456,8 +482,8 @@ export async function fix(args: string[], tools: Tools = {}): Promise<number> {
     const [what, id] = rest;
     if ((what === "plan" || what === "start") && !id) stop(`Which finding? fix ${what} <number>`);
     switch (what) {
-      case "plan": plan(id, only, say); return 0;
-      case "start": start(id, only, extra, go, say); return 0;
+      case "plan": await plan(id, only, tools.fetch ?? fetch, say); return 0;
+      case "start": await start(id, only, extra, go, tools.fetch ?? fetch, say); return 0;
       case "test": return await check(current(id), go, tools.fetch ?? fetch, say);
       case "pr": pullRequest(current(id), title, note, go, say); return 0;
       case "drop": drop(current(id), go, say); return 0;

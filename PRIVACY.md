@@ -30,10 +30,11 @@ A full check runs when you ask for one, and once a day by itself if you turned t
 
 | Where | What |
 | --- | --- |
-| api.osv.dev | Names and versions of the new packages, without the private ones |
+| registry.npmjs.org, pypi.org | The name of the package to update |
+| api.osv.dev | Names and versions of the package to update and of the new packages, without the private ones |
 | Your package manager's registry | What your package manager normally sends to install the project |
 | Your project's own git server | A download request. For a pull request, a branch with the change |
-| github.com, through your own `gh` | A search for open pull requests that name the package, a question whether the project is public, and the pull request: the finding, file names and lines, package versions and the results of your checks |
+| github.com, through your own `gh` | A search for open pull requests that name the package, questions about whether the project is public and what your no-reply address is, and the pull request: the finding, file names and lines, package versions and the results of your checks |
 
 It also runs your project's install, tests, lint and build. What those send is up to your project.
 

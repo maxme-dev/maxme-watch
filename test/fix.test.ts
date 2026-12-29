@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { applyPackage, findChecks, fix, projects, route, setVersion, worse, type Ran, type Run } from "../src/fix.js";
+import { applyPackage, findChecks, fix, projects, route, setVersion, worse, goodVersion, type Ran, type Run } from "../src/fix.js";
 import { saveConfig, saveScan, stateDir } from "../src/state.js";
 import type { Finding } from "../src/types.js";
 
@@ -24,8 +24,15 @@ const git = (cwd: string, ...args: string[]) => { const r = spawnSync("git", ["-
 const manifest = (range: string, scripts: Record<string, string> = { test: "node t.js", lint: "eslint ." }) => JSON.stringify({ name: "app", scripts, dependencies: { left: range, other: "^2.0.0" } }, null, 2) + "\n";
 const lock = (version: string) => JSON.stringify({ lockfileVersion: 3, packages: { "": {}, "node_modules/left": { version }, "node_modules/other": { version: "2.0.0", dependencies: { left: "^1.0.0" } } } }, null, 2) + "\n";
 
+/** npm and osv.dev, for one package. */
+const registry = (versions: Record<string, { deprecated?: string }>, unsafe: string[] = []) => (async (u: string, i?: { body: string }) => {
+  if (String(u).includes("registry.npmjs.org")) return new Response(JSON.stringify({ versions }));
+  if (!String(u).includes("querybatch")) return new Response(JSON.stringify({ id: "GHSA-1" }));
+  return new Response(JSON.stringify({ results: (JSON.parse(i!.body) as { queries: { version: string }[] }).queries.map((q) => (unsafe.includes(q.version) ? { vulns: [{ id: "GHSA-1" }] } : {})) }));
+}) as unknown as typeof fetch;
+
 /** A project with an origin that looks like GitHub, a pretend npm, and a pretend gh. Git is real. */
-function world(o: { files?: Record<string, string>; script?: (name: string, cwd: string) => Ran; visibility?: string; npm?: (args: string[], cwd: string) => Ran | undefined } = {}) {
+function world(o: { files?: Record<string, string>; script?: (name: string, cwd: string) => Ran; visibility?: string; me?: string; npm?: (args: string[], cwd: string) => Ran | undefined } = {}) {
   const project = folder({ "package.json": manifest("^1.2.0"), "package-lock.json": lock("1.2.0"), "app.js": "1\n", ...o.files }), origin = folder({});
   git(origin, "init", "-q", "--bare", "-b", "main");
   git(project, "init", "-q", "-b", "main"); git(project, "config", "user.name", "T"); git(project, "config", "user.email", "t@example.com");
@@ -37,6 +44,7 @@ function world(o: { files?: Record<string, string>; script?: (name: string, cwd:
       const r = spawnSync("git", args, { cwd, encoding: "utf8", input: "" });
       return { ...ok(args[0] === "remote" ? "https://github.com/acme/app.git" : r.stdout + r.stderr), code: r.status };
     }
+    if (cmd === "gh" && args[0] === "api") return ok(o.me ?? "123+me@users.noreply.github.com");
     if (cmd === "gh") return args[0] === "repo" ? ok(`${o.visibility ?? "PRIVATE"}\n`) : args[1] === "list" ? ok("[]") : ok("https://github.com/acme/app/pull/7\n");
     if (shell) return ok();
     const special = o.npm?.(args, cwd);
@@ -45,7 +53,7 @@ function world(o: { files?: Record<string, string>; script?: (name: string, cwd:
     if (args[0] === "run") { writeFileSync(join(cwd, "made-by-checks.txt"), "x"); return o.script?.(args[1], cwd) ?? ok(); }
     return ok();
   };
-  const fetchOk = (async () => new Response(JSON.stringify({ results: [{}] }))) as unknown as typeof fetch;
+  const fetchOk = registry({ "1.2.0": {}, "1.2.3": {} });
   saveConfig({ ...cfg, repos: [project] });
   rmSync(join(stateDir(), "fixes.json"), { force: true });
   const go = async (args: string[], f = fetchOk) => { const errors: string[] = [], was = console.error; console.error = (s: string) => { errors.push(String(s)); }; try { const code = await fix(args, { run, fetch: f, say: (s) => said.push(s) }); return { code, error: errors.join("\n") }; } finally { console.error = was; } };
@@ -209,4 +217,25 @@ test("fix: a damaged copy never leads git to a folder above it", async () => {
     assert.ok(existsSync(join(stateDir(), "precious.txt")));
     assert.equal(git(stateDir(), "ls-files"), "");
   } finally { rmSync(join(stateDir(), ".git"), { recursive: true, force: true }); }
+});
+
+test("fix: skips a fixed version that is withdrawn or has a problem of its own", async () => {
+  const at = async (get: typeof fetch) => goodVersion(vulnerable("a"), get);
+  assert.equal((await at(registry({ "1.2.3": {}, "1.2.4": {} }))).finding.available, "1.2.3");
+  const r = await at(registry({ "2.0.0": {}, "1.2.5": {}, "1.2.3": { deprecated: "Bad release" }, "1.2.4": {}, "1.2.6": {}, "1.2.5-beta.1": {} }, ["1.2.4"]));
+  assert.equal(r.finding.available, "1.2.5"); assert.match(r.why!, /withdrawn/);
+  const none = await at(registry({ "1.2.3": {}, "2.0.0": {} }, ["1.2.3"]));
+  assert.equal(route(none.finding).kind, "hand");
+  await assert.rejects(at((async () => { throw new Error("offline"); }) as unknown as typeof fetch), /Could not look up/);
+});
+
+test("fix: a public project never gets an email address it didn't have", async () => {
+  for (const [visibility, me, email] of [["PUBLIC", undefined, "123+me@users.noreply.github.com"], ["PRIVATE", undefined, "work@corp.example"], ["PUBLIC", "", null]] as const) {
+    const w = world({ visibility, me });
+    git(w.project, "config", "user.email", "work@corp.example");
+    await w.go(["start", "1"]); await w.go(["test"]);
+    const r = await w.go(["pr"]);
+    if (email) { assert.equal(r.code, 0); assert.equal(git(w.project, "log", "-1", "--format=%ae %ce", "watch/left-1.2.3"), `${email} ${email}`); }
+    else { assert.match(r.error, /no-reply address/); assert.equal(git(w.project, "rev-parse", "watch/left-1.2.3"), git(w.project, "rev-parse", "main")); assert.ok(!lastPr(w)); }
+  }
 });

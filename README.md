@@ -89,7 +89,7 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 1. It starts from the newest version on your git server, on a new branch such as `watch/lodash-4.17.21`. If the problem is already solved there, it says so and stops.
 2. It runs the project's own tests, lint and build, to learn what works before the change.
 3. It makes the change. Small updates to vulnerable packages happen by themselves. For anything else, Claude shows you the plan first and waits for your yes.
-4. It looks up every new package version before installing it, then runs the same checks again.
+4. It takes the first fixed version that is not withdrawn and has no known vulnerability of its own. It looks up every new package version before installing it, then runs the same checks again.
 5. It opens a pull request with the results. If something worked before and doesn't now, it opens none.
 
 | Finding | What happens |
@@ -101,6 +101,7 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 | Key in the code | You make a new key and switch off the old one. Then the same as login code |
 
 - The pull request is a draft unless Watch made the change itself, the project's tests passed and every other check did too
+- In a public project, the commit uses your GitHub no-reply address, unless the project's history already shows your usual one
 - It never merges, deploys, pushes to your main branch or replaces a key
 - It leaves out scripts that look like they deploy, publish or change a database, and says which. It goes by their text, so a script that hides this can still run
 - The checks run your project's code and its packages on your computer, as they do when you run them yourself

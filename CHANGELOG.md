@@ -4,6 +4,7 @@
 
 - `/maxme-watch:fix` now does the work and opens a pull request. It starts from the newest shared version in a separate copy, runs the project's checks before and after, and looks up new package versions before installing them
 - Small updates to vulnerable packages need no hand work with npm, pnpm, uv and pinned `requirements.txt` files. Everything else gets a plan you agree to first, and a draft
+- It skips a fixed version that is withdrawn or has a vulnerability of its own, and keeps your email address out of public projects
 - No pull request if something that worked before is broken. Never a merge, and never a push to the main branch
 - Fixes for logins and keys in public projects stay on your computer
 - The daily check still only looks
