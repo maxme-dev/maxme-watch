@@ -50,21 +50,23 @@ async function head(r: Response): Promise<Uint8Array> {
 
 export async function checkExposed({ host, url }: Home, f: Fetch = fetch): Promise<Finding[]> {
   const origin = new URL(url).origin, list = probes(new URL(url).hostname), common = { check: "site" as const, item: `website ${host}`, checked_at: today(), action: "review" as const };
-  let missed = 0, inARow = 0;
+  const unclear: string[] = [];
+  let inARow = 0;
   const open = (await mapLimit(list, 2, async (p): Promise<Probe[]> => {
-    if (inARow >= 4) { missed++; return []; } // the site stopped answering, so don't keep knocking
+    const skip = (why: string) => { unclear.push(`${p.path}: ${why}`); inARow++; return []; };
+    if (inARow >= 4) { unclear.push(`${p.path}: not asked, because the site stopped answering`); return []; } // the site stopped answering, so don't keep knocking
     try {
       const r = await f(origin + p.path, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { "user-agent": "maxme-watch", range: `bytes=0-${START - 1}`, "accept-encoding": "identity" } });
       // A firewall that asks a question, or a server in trouble, says nothing about the file.
-      if (r.status === 429 || r.status >= 500 || r.headers.has("cf-mitigated") || r.headers.has("x-vercel-mitigated")) { await r.body?.cancel(); missed++; inARow++; return []; }
+      if (r.status === 429 || r.status >= 500 || r.headers.has("cf-mitigated") || r.headers.has("x-vercel-mitigated")) { await r.body?.cancel(); return skip(r.status === 429 ? "too many requests" : r.status >= 500 ? `HTTP ${r.status}` : "a firewall stopped it"); }
       inARow = 0;
       if (!r.ok) { await r.body?.cancel(); return []; }
       return p.is(await head(r)) ? [p] : [];
-    } catch { missed++; inARow++; return []; }
+    } catch (e) { return skip((e as Error).name === "TimeoutError" ? "timed out" : "could not connect"); }
   })).flat();
   const out: Finding[] = [];
   if (open.length) out.push({ ...common, id: `files:${host}`, outcome: "security", change: `Anyone can download ${open.length > 1 ? `${open.length} files` : "a file"} that should not be public`, entries: open.map((p) => `${p.path}: ${KINDS[p.kind]}`),
     next: "Take it off the site first, and clear the cache of a service such as Cloudflare. Then act as if others have it: replace every password and key in it, and if it holds people's data, find out what you have to tell them." });
-  if (missed) out.push({ ...common, id: `unknown:files:${host}`, outcome: "unknown", change: `Not checked for public files: ${missed} of ${list.length} names got no clear answer, maybe because a firewall stopped the check` });
+  if (unclear.length) out.push({ ...common, id: `unknown:files:${host}`, outcome: "unknown", change: `Not checked for public files: ${unclear.length} of ${list.length} names got no clear answer`, entries: unclear });
   return out;
 }

@@ -842,7 +842,7 @@ var at = (url, base) => {
   }
 };
 var SHARED = [
-  [/(?:^|\.)jsdelivr\.net$/, (p) => p[0] === "npm" ? p[1]?.startsWith("@") ? 3 : 2 : p[0] === "gh" ? 3 : p.length],
+  [/(?:^|\.)jsdelivr\.net$/, (p) => p[0] === "npm" ? p[1]?.startsWith("@") ? 3 : 2 : p[0] === "gh" ? 3 : p[0] === "ghost" ? 2 : p.length],
   [/^(?:cdnjs\.cloudflare\.com|firebasestorage\.googleapis\.com)$/, () => 3],
   [/^(?:unpkg\.com|esm\.sh|esm\.run|cdn\.skypack\.dev)$/, (p) => p[0]?.startsWith("@") ? 2 : 1],
   [/^(?:raw\.githubusercontent\.com|(?:raw|rawcdn)\.githack\.com|gitlab\.com|bitbucket\.org)$/, () => 2],
@@ -1996,19 +1996,23 @@ async function head(r) {
 }
 async function checkExposed({ host, url }, f = fetch) {
   const origin = new URL(url).origin, list3 = probes(new URL(url).hostname), common = { check: "site", item: `website ${host}`, checked_at: today(), action: "review" };
-  let missed = 0, inARow = 0;
+  const unclear = [];
+  let inARow = 0;
   const open2 = (await mapLimit(list3, 2, async (p) => {
+    const skip = (why) => {
+      unclear.push(`${p.path}: ${why}`);
+      inARow++;
+      return [];
+    };
     if (inARow >= 4) {
-      missed++;
+      unclear.push(`${p.path}: not asked, because the site stopped answering`);
       return [];
     }
     try {
       const r = await f(origin + p.path, { redirect: "manual", signal: AbortSignal.timeout(15e3), headers: { "user-agent": "maxme-watch", range: `bytes=0-${START - 1}`, "accept-encoding": "identity" } });
       if (r.status === 429 || r.status >= 500 || r.headers.has("cf-mitigated") || r.headers.has("x-vercel-mitigated")) {
         await r.body?.cancel();
-        missed++;
-        inARow++;
-        return [];
+        return skip(r.status === 429 ? "too many requests" : r.status >= 500 ? `HTTP ${r.status}` : "a firewall stopped it");
       }
       inARow = 0;
       if (!r.ok) {
@@ -2016,10 +2020,8 @@ async function checkExposed({ host, url }, f = fetch) {
         return [];
       }
       return p.is(await head(r)) ? [p] : [];
-    } catch {
-      missed++;
-      inARow++;
-      return [];
+    } catch (e) {
+      return skip(e.name === "TimeoutError" ? "timed out" : "could not connect");
     }
   })).flat();
   const out = [];
@@ -2031,7 +2033,7 @@ async function checkExposed({ host, url }, f = fetch) {
     entries: open2.map((p) => `${p.path}: ${KINDS[p.kind]}`),
     next: "Take it off the site first, and clear the cache of a service such as Cloudflare. Then act as if others have it: replace every password and key in it, and if it holds people's data, find out what you have to tell them."
   });
-  if (missed) out.push({ ...common, id: `unknown:files:${host}`, outcome: "unknown", change: `Not checked for public files: ${missed} of ${list3.length} names got no clear answer, maybe because a firewall stopped the check` });
+  if (unclear.length) out.push({ ...common, id: `unknown:files:${host}`, outcome: "unknown", change: `Not checked for public files: ${unclear.length} of ${list3.length} names got no clear answer`, entries: unclear });
   return out;
 }
 

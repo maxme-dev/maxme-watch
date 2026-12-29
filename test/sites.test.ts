@@ -63,6 +63,7 @@ test("page code: a shared host counts per package, without the version", () => {
   assert.equal(p("https://cdn.jsdelivr.net/npm/lib@1.2.3/dist/a.js"), "cdn.jsdelivr.net/npm/lib");
   assert.equal(p("https://cdn.jsdelivr.net/npm/@org/lib@2/a.js"), "cdn.jsdelivr.net/npm/@org/lib");
   assert.equal(p("https://cdn.jsdelivr.net/gh/someone/repo@main/a.js"), "cdn.jsdelivr.net/gh/someone/repo");
+  assert.equal(p("https://cdn.jsdelivr.net/ghost/portal@~2.5/umd/portal.min.js"), "cdn.jsdelivr.net/ghost/portal");
   assert.equal(p("https://unpkg.com/lib@3/a.js"), "unpkg.com/lib");
   assert.equal(p("https://storage.googleapis.com/bucket/a.js"), "storage.googleapis.com/bucket");
   assert.equal(p("https://plain.test/any/path.js?v=1"), "plain.test");
@@ -162,6 +163,7 @@ test("public files: a firewall or a dead site is not checked, and isn't pressed 
   const out = await checkExposed(home(""), wall), all = probes("www.acme.test").length;
   assert.deepEqual(out.map((x) => [x.id, x.outcome]), [["unknown:files:acme.test", "unknown"]]);
   assert.match(out[0].change, new RegExp(`${all} of ${all}`));
+  assert.match(out[0].entries![0], /^\/\.env.*: a firewall stopped it$/);
   assert.ok(n < 8, String(n));
   assert.deepEqual(await checkExposed(home(""), web({})), []);
 });

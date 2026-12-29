@@ -19,7 +19,7 @@ const at = (url: string, base: string) => { try { return new URL(url, base); } c
 
 /** Anyone can put a file on these, so the address alone says nothing. The number is how many parts of the path name whose file it is. */
 const SHARED: [RegExp, (p: string[]) => number][] = [
-  [/(?:^|\.)jsdelivr\.net$/, (p) => (p[0] === "npm" ? (p[1]?.startsWith("@") ? 3 : 2) : p[0] === "gh" ? 3 : p.length)],
+  [/(?:^|\.)jsdelivr\.net$/, (p) => (p[0] === "npm" ? (p[1]?.startsWith("@") ? 3 : 2) : p[0] === "gh" ? 3 : p[0] === "ghost" ? 2 : p.length)],
   [/^(?:cdnjs\.cloudflare\.com|firebasestorage\.googleapis\.com)$/, () => 3],
   [/^(?:unpkg\.com|esm\.sh|esm\.run|cdn\.skypack\.dev)$/, (p) => (p[0]?.startsWith("@") ? 2 : 1)],
   [/^(?:raw\.githubusercontent\.com|(?:raw|rawcdn)\.githack\.com|gitlab\.com|bitbucket\.org)$/, () => 2],
