@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { checkPackages } from "../src/packages.js";
-import { page, savePage, summary, who } from "../src/page.js";
+import { kindOf, page, savePage, summary, who } from "../src/page.js";
 import { digest } from "../src/report.js";
 import { parseLock, readRepo } from "../src/repos.js";
 import { sortFindings } from "../src/scan.js";
@@ -142,10 +142,19 @@ test("report: counts, the first five and the reasons, and the page is only yours
   assert.ok(!digest(scan([finding({ outcome: "unknown" })])).includes("Scores:"));
 });
 
-test("page: the font and the logo are inside it, so it loads nothing, and no score is red", () => {
+test("page: the font and the logo are inside it, so it loads nothing, and no label has the brand red", () => {
   const html = page(scan([bad({ severity: "CRITICAL", listed: true }, { scopes: ["a"], rating: { score: 90, why: [] } })]));
   assert.match(html, /@font-face\{font-family:Archivo;[^}]*url\(data:font\/woff2;base64,/);
   assert.deepEqual((html.match(/url\((?!data:)[^)]*\)|\ssrc="[^"]*"|@import/g) ?? []), []);
   assert.match(html, /<svg class="logo"/);
-  assert.doesNotMatch(html.match(/\.now\{[^}]*\}/)![0], /brand|accent|#/);
+  assert.doesNotMatch(html.match(/\.now\{[^}]*\}/)![0], /brand|accent|e4002b/);
+});
+
+test("page: every finding says its type and how soon to look in words, and what couldn't be checked has neither", () => {
+  const k = (id: string, check: Finding["check"], outcome: Finding["outcome"] = "notice") => kindOf(finding({ id, check, outcome }));
+  assert.deepEqual([k("security:npm:a@1.0.0", "package", "security"), k("secret:/x/a:f:k", "code"), k("keys:a.com", "site"), k("left:history:x", "computer"), k("login:/x/a:f", "code"), k("site:a.com", "site"), k("cloud:x", "cloud"), k("model:gpt-4", "api", "deadline"), k("major:a", "package"), k("eol:cli:node", "tooling", "deadline"), k("update:plugin:a", "tooling", "update"), k("unknown:osv", "package", "unknown")],
+    ["package", "key", "key", "key", "code", "web", "web", "old", "old", "old", "setup", undefined]);
+  const html = page(scan([bad({ severity: "HIGH", listed: true }, { scopes: ["a"], rating: { score: 60, why: [] } }), finding({ id: "unknown:osv", outcome: "unknown", item: "osv" })]));
+  assert.equal(html.match(/<span class="k">Vulnerable package<\/span>/g)!.length, 3, "the count, the first few and the list");
+  assert.match(html, /<span class="s week">This week<b>60<\/b><\/span>/); assert.equal(html.match(/<span class="k">/g)!.length, 3);
 });

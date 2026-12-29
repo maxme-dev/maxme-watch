@@ -2,7 +2,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { route } from "./fix.js";
-import { bandOf, BANDS } from "./score.js";
+import { bandOf, BANDS, type Band } from "./score.js";
 import { stateDir, type Scan } from "./state.js";
 import type { Finding } from "./types.js";
 import { quote } from "./util.js";
@@ -28,6 +28,19 @@ const WHO: Record<Who, (n: number) => string> = {
   none: () => "Nothing to do now",
 };
 
+/** What kind of problem it is, in words. */
+export type Kind = "package" | "key" | "code" | "web" | "old" | "setup";
+export const KINDS: [Kind, string][] = [["package", "Vulnerable package"], ["key", "Exposed key or file"], ["code", "Risky code"], ["web", "Website or cloud"], ["old", "Old or changing"], ["setup", "Claude and tools"]];
+/** Undefined for what couldn't be checked: nobody knows whether that is a problem. */
+export function kindOf(f: Finding): Kind | undefined {
+  if (f.outcome === "unknown") return undefined;
+  if (/^(?:secret|keys|keys-test|keys-open|files|left):/.test(f.id)) return "key";
+  if (f.id.startsWith("security:") || f.advisory || f.id.startsWith("samples:")) return "package";
+  if (f.check === "code") return "code";
+  if (f.check === "site" || f.check === "cloud") return "web";
+  return f.check === "api" || f.check === "package" || f.outcome === "deadline" || f.outcome === "broken" ? "old" : "setup";
+}
+
 /** The fix in a few words, for a list. */
 export function short(f: Finding): string {
   const w = who(f);
@@ -51,19 +64,22 @@ export function summary(s: Scan, path?: string): string[] {
   return [`Scores: ${count.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating!.score}: ${quote(f.item, 100)} (finding ${n})`), ...(path ? ["", `The whole report as a page: ${path}`] : []), ""];
 }
 
-// MAXME's design system: red is only for the logo's check mark and links, never for a score. How dark a score's box is says how soon to look.
-const CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#000;--muted:#5c5c5c;--line:#d6d6d6;--fill:#f2f2f2;--brand:#e4002b;--accent:#e4002b}
-@media(prefers-color-scheme:dark){:root{--bg:#0e0e0e;--ink:#f4f4f4;--muted:#a9a9a9;--line:#3a3a3a;--fill:#1b1b1b;--accent:#ff4d63}}
+// MAXME's design system: the brand red is only for the logo's check mark and links. A label's color says how soon to look, always with the words next to it. The type of problem is in plain gray words.
+const CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#000;--muted:#5c5c5c;--line:#d6d6d6;--fill:#f2f2f2;--brand:#e4002b;--accent:#e4002b;--now:#b81d28;--now-bg:#fdeced;--week:#855900;--week-bg:#fdf3dc}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0e0e;--ink:#f4f4f4;--muted:#a9a9a9;--line:#3a3a3a;--fill:#1b1b1b;--accent:#ff4d63;--now:#ff8b84;--now-bg:#3a1517;--week:#e3b341;--week-bg:#33260a}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,Helvetica,Arial,sans-serif}main{max-width:960px;margin:0 auto;padding:48px 20px}
 h1,h2{font-weight:800;font-stretch:112%;letter-spacing:-.02em;line-height:1.05}h1{font-size:52px;margin:32px 0 16px}h2{font-size:38px;margin:48px 0 16px;border-top:6px solid var(--ink);padding-top:16px}h3{font-size:21px;font-weight:700;line-height:1.2;margin:32px 0 8px;overflow-wrap:anywhere}
 .logo{display:block;height:28px;width:auto}.logo path{fill:var(--ink)}.logo .check{fill:var(--brand)}
 p{margin:8px 0;max-width:72ch}.lead{font-size:19px;line-height:1.45}.dim{color:var(--muted)}a{color:var(--accent)}code{font:14px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.counts{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:32px 0;padding:0;list-style:none}.counts li{border-top:6px solid var(--ink);padding-top:12px}.counts b{display:block;font-size:38px;font-weight:800;font-stretch:112%;line-height:1.05;letter-spacing:-.02em}.counts .t{display:block;font-weight:700;margin:4px 0 8px}
-.s{display:inline-block;min-width:36px;padding:2px 6px;border:2px solid var(--line);font-size:14px;font-weight:800;line-height:1.3;text-align:center;align-self:start;font-variant-numeric:tabular-nums}.now{background:var(--ink);border-color:var(--ink);color:var(--bg)}.week{border-color:var(--ink)}.later{background:var(--fill)}.low{color:var(--muted)}
+.bar{display:flex;gap:3px;height:12px;margin:32px 0 20px}.bar span{min-width:6px}.b-now{background:var(--now)}.b-week{background:#d29922}.b-later{background:var(--muted)}.b-low{background:var(--line)}
+.counts{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:0 0 32px;padding:0;list-style:none}.counts b{display:block;font-size:38px;font-weight:800;font-stretch:112%;line-height:1.05;letter-spacing:-.02em;margin-bottom:8px}.counts .dim{display:block;font-size:14px;margin-top:4px}
+.s{display:inline-block;padding:3px 8px;border:1px solid;font-size:14px;font-weight:700;line-height:1.3;white-space:nowrap;align-self:start;justify-self:start;font-variant-numeric:tabular-nums}.s::before{content:"";display:inline-block;width:6px;height:6px;border-radius:3px;background:currentColor;margin-right:7px;vertical-align:2px}.s b{margin-left:6px}.now{color:var(--now);background:var(--now-bg)}.week{color:var(--week);background:var(--week-bg)}.later{color:var(--ink);background:var(--fill);border-color:var(--line)}.low{color:var(--muted);border-color:var(--line)}
+.k{font-size:14px;color:var(--muted);white-space:nowrap}
+.kinds{display:flex;flex-wrap:wrap;gap:4px 20px;margin:12px 0 0;padding:0;list-style:none}.kinds b{margin-left:6px;font-size:14px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:12px 20px 12px 0;border-bottom:1px solid var(--line)}th{font-size:14px;font-weight:700;color:var(--muted);border-bottom:2px solid var(--ink)}th:last-child,td:last-child{padding-right:0}.wide{overflow-x:auto}
-details{border-bottom:1px solid var(--line)}summary{cursor:pointer;display:grid;grid-template-columns:36px 1fr auto;gap:0 16px;padding:12px 0;list-style:none;overflow-wrap:anywhere}summary::-webkit-details-marker{display:none}summary::after{content:"+";font-weight:800;font-size:21px;line-height:1.2;width:20px;text-align:center}details[open]>summary::after{content:"-"}summary:hover{background:var(--fill)}.name{min-width:0;font-weight:700}.name .dim{font-weight:400}.fix{display:block;color:var(--muted);font-size:14px;font-weight:400}
-details>div{padding:0 0 20px 52px}.more>div{padding-left:0}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;min-width:0}
-@media(max-width:640px){h1{font-size:38px}h2{font-size:28px}.counts{grid-template-columns:1fr 1fr}details>div{padding-left:0}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}th,td{padding-right:14px}table{min-width:640px}}`;
+details{border-bottom:1px solid var(--line)}summary{cursor:pointer;display:grid;grid-template-columns:140px 1fr auto 20px;gap:0 16px;padding:12px 0;list-style:none;overflow-wrap:anywhere}summary::-webkit-details-marker{display:none}summary::after{content:"+";grid-column:4;font-weight:800;font-size:21px;line-height:1.2;width:20px;text-align:center}details[open]>summary::after{content:"-"}summary:hover{background:var(--fill)}.name{min-width:0;font-weight:700}.name .dim{font-weight:400}.fix{display:block;color:var(--muted);font-size:14px;font-weight:400}
+details>div{padding:0 0 20px 156px}.more>div{padding-left:0}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;min-width:0}
+@media(max-width:640px){h1{font-size:38px}h2{font-size:28px}.counts{grid-template-columns:1fr 1fr}details>div{padding-left:0}summary{grid-template-columns:1fr auto 20px;gap:6px 12px}summary::after{grid-column:3;grid-row:1}summary .s{grid-column:1;grid-row:1}summary .k{grid-column:2;grid-row:1}.name{grid-column:1/-1;grid-row:2}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}th,td{padding-right:14px}table{min-width:640px}}`;
 
 const LOGO = `<svg class="logo" viewBox="0 0 373 60" role="img" aria-label="MAXME"><path d="M0 0h15v60h-15z"/><path d="M69 0h15v60h-15z"/><path class="check" d="M20 14L36 32L64 0V24L36 56L20 38Z"/><path d="M91 60L115 0H133L157 60H140L124 17L108 60Z"/><path d="M109 36H139L143 49H105Z"/><path d="M165 0H184L197 18.5L210 0H229L206.8 29.5L230 60H211L197 41L183 60H164L187.2 29.5Z"/><path d="M239 60V0H255L277 27L299 0H315V60H300V22.5L277 50.5L254 22.5V60Z"/><path d="M326 0h47v14h-32v9.5h28v13h-28v9.5h32v14h-47z"/></svg>`;
 
@@ -76,7 +92,12 @@ function font(): string {
 }
 
 const up = (t: string) => t.slice(0, 1).toUpperCase() + t.slice(1);
-const mark = (f: Finding) => (f.rating ? `<span class="s ${bandOf(f.rating.score).band}">${f.rating.score}</span>` : "");
+/** In the lists, where "With the next update" is too long. */
+const SHORT: Partial<Record<Band, string>> = { later: "Next update" };
+const band = (b: (typeof BANDS)[number], score?: number) => `<span class="s ${b.band}">${score === undefined ? b.title : `${SHORT[b.band] ?? b.title}<b>${score}</b>`}</span>`;
+const mark = (f: Finding) => (f.rating ? band(bandOf(f.rating.score), f.rating.score) : "");
+const label = (words: string) => `<span class="k">${words}</span>`;
+const tag = (f: Finding) => { const k = KINDS.find(([x]) => x === kindOf(f)); return k ? label(k[1]) : ""; };
 const safeLink = (u: string | undefined) => (u && /^https:\/\/[^\s"'<>\\]+$/.test(u) ? u : undefined);
 
 function item(f: Finding, n: number): string {
@@ -96,12 +117,13 @@ function item(f: Finding, n: number): string {
   if (f.confidence) rows.push(["How sure", f.confidence === "low" ? "Less certain. Check it before acting" : f.advisory ? "The version matches. Whether your project uses the affected part isn't checked" : "The pattern matches"]);
   const link = safeLink(f.source_url);
   if (link) rows.push(["Source", `<a href="${link.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(link, 200)}</a>`]);
-  return `<details><summary>${mark(f) || "<span></span>"}<span class="name">${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${f.advisory ? `${esc(f.advisory.severity.slice(0, 1) + f.advisory.severity.slice(1).toLowerCase(), 20)}. ` : ""}${esc(short(f), 200)}</span></span></summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
+  return `<details><summary>${mark(f) || "<span></span>"}<span class="name">${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${f.advisory ? `${esc(f.advisory.severity.slice(0, 1) + f.advisory.severity.slice(1).toLowerCase(), 20)}. ` : ""}${esc(short(f), 200)}</span></span>${tag(f)}</summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
 }
 
 export function page(s: Scan): string {
   const every = s.findings.map((f, i) => ({ f, n: i + 1 })).filter((x) => x.f.outcome !== "ignore"), by = (a: (typeof every)[0], b: (typeof every)[0]) => (b.f.rating?.score ?? -1) - (a.f.rating?.score ?? -1) || a.n - b.n;
   const rated = every.filter((x) => x.f.rating).sort(by), approve = every.filter((x) => !x.f.rating && who(x.f) === "approve"), unknown = every.filter((x) => x.f.outcome === "unknown"), rest = every.filter((x) => !x.f.rating && !approve.includes(x) && !unknown.includes(x));
+  const kinds = KINDS.flatMap(([k, title]) => { const n = every.filter((x) => kindOf(x.f) === k).length; return n ? [`<li>${label(title)}<b>${n}</b></li>`] : []; });
   const groups = new Map<string, typeof every>();
   for (const x of rated) for (const p of projectsOf(x.f).length ? projectsOf(x.f) : [""]) groups.set(p, [...(groups.get(p) ?? []), x]);
   const own = groups.get("") ?? [];
@@ -117,9 +139,11 @@ export function page(s: Scan): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MAXME Watch report, ${esc(s.at.slice(0, 10))}</title><style>${font()}${CSS}</style></head>
 <body><main>${LOGO}<h1>MAXME Watch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
 ${s.firstRun ? "<p>This is the first check. What you have now was recorded as the starting point. Watch has not judged whether it is safe.</p>" : ""}
-<ul class="counts">${BANDS.map((b, i) => `<li><b>${rated.filter((x) => bandOf(x.f.rating!.score) === b).length}</b><span class="t">${b.title}</span><span class="s ${b.band}">${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}</span></li>`).join("")}</ul>
+${rated.length ? `<div class="bar" aria-hidden="true">${BANDS.map((b) => { const n = rated.filter((x) => bandOf(x.f.rating!.score) === b).length; return n ? `<span class="b-${b.band}" style="flex-grow:${n}"></span>` : ""; }).join("")}</div>` : ""}
+<ul class="counts">${BANDS.map((b, i) => `<li><b>${rated.filter((x) => bandOf(x.f.rating!.score) === b).length}</b>${band(b)}<span class="dim">Score ${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}</span></li>`).join("")}</ul>
 <p class="lead">A score says how soon to look. Watch compares versions and looks for patterns, so a high score doesn't prove that something can be attacked, and a low one doesn't mean safe.${unknown.length ? ` ${unknown.length} thing${unknown.length > 1 ? "s" : ""} could not be checked, and ${unknown.length > 1 ? "have" : "has"} no score.` : ""}</p>
-${rated.length ? `<h2>First to look at</h2><div class="wide"><table><thead><tr><th>Score</th><th>Finding</th><th>Project</th><th>Why</th><th>Fix</th></tr></thead><tbody>${rated.slice(0, 5).map(({ f, n }) => `<tr><td>${mark(f)}</td><td>${esc(f.item, 100)} <span class="dim">(${n})</span></td><td>${projectsOf(f).slice(0, 4).map((p) => esc(p, 60)).join(", ")}</td><td>${up(f.rating!.why.map((w) => esc(w)).join("; "))}</td><td>${esc(short(f), 200)}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nothing with a score was found.</p>"}
+${kinds.length ? `<ul class="kinds" aria-label="Types of problems">${kinds.join("")}</ul>` : ""}
+${rated.length ? `<h2>First to look at</h2><div class="wide"><table><thead><tr><th>Score</th><th>Finding</th><th>Project</th><th>Why</th><th>Fix</th></tr></thead><tbody>${rated.slice(0, 5).map(({ f, n }) => `<tr><td>${mark(f)}</td><td>${esc(f.item, 100)} <span class="dim">(${n})</span><br>${tag(f)}</td><td>${projectsOf(f).slice(0, 4).map((p) => esc(p, 60)).join(", ")}</td><td>${up(f.rating!.why.map((w) => esc(w)).join("; "))}</td><td>${esc(short(f), 200)}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nothing with a score was found.</p>"}
 ${projects.length ? `<h2>By project</h2>${projects.join("\n")}` : ""}
 ${section("This computer, websites and accounts", own)}
 ${section("Waiting for your approval", approve, "New or changed parts of your Claude setup get no score. Watch can't tell whether they are harmful.")}

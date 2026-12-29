@@ -161,7 +161,18 @@ What could not be checked gets no score, and neither do new or changed parts of 
 
 Each check you run also saves the report as `~/.maxme-watch/report.html`. It is grouped by project, and says for each finding what to do and who does it. Its font and logo are inside the file, so it loads nothing from the internet, and only your user account can read it. Ask Claude to "open the Watch report", or run `node <path>/watch.mjs report --open`.
 
-The darker the box around a score, the sooner to look. Red is only MAXME's brand color there, never a warning.
+Each finding has a label that says how soon to look, with its score: red for "Look now", amber for "This week", gray for the rest. The type of problem is next to it in words:
+
+| Type | What it covers |
+| --- | --- |
+| Vulnerable package | Packages with a known vulnerability, or reported as malicious |
+| Exposed key or file | Keys in code, on a website or left on your computer, and files that should not be public |
+| Risky code | Logins that are easy to fake, open API addresses, unsafe GitHub Actions |
+| Website or cloud | Missing protections, unknown code on a website, Supabase and Vercel settings |
+| Old or changing | Retiring AI models, API changes, deprecated packages and tools, major versions behind |
+| Claude and tools | Plugins, skills, MCP servers, hooks and command-line tools |
+
+What could not be checked has neither.
 
 ## How you get notified
 

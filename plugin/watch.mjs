@@ -562,15 +562,15 @@ function apiNames(raw) {
 function parseFeed(xml) {
   if (!/<(rss|feed)[\s>]/i.test(xml.slice(0, 2e3))) return null;
   return [...xml.matchAll(/<(item|entry)[\s>]([\s\S]*?)<\/\1>/g)].map(([, , x]) => {
-    const tag = (...names) => {
+    const tag2 = (...names) => {
       for (const n of names) {
         const m = x.match(new RegExp(`<${n}(?:\\s[^>]*)?>([\\s\\S]*?)</${n}>`));
         if (m) return plain(m[1]);
       }
       return "";
     };
-    const when = Date.parse(tag("pubDate", "published", "updated")), raw = tag("content:encoded", "content", "description", "summary"), title = strip(tag("title"));
-    return { title, link: x.match(/<link[^>]*\shref="([^"]+)"/)?.[1] ?? strip(tag("link")), date: Number.isNaN(when) ? void 0 : new Date(when).toISOString(), body: strip(raw), names: apiNames(`${tag("title")}
+    const when = Date.parse(tag2("pubDate", "published", "updated")), raw = tag2("content:encoded", "content", "description", "summary"), title = strip(tag2("title"));
+    return { title, link: x.match(/<link[^>]*\shref="([^"]+)"/)?.[1] ?? strip(tag2("link")), date: Number.isNaN(when) ? void 0 : new Date(when).toISOString(), body: strip(raw), names: apiNames(`${tag2("title")}
 ${raw}`), short: false };
   });
 }
@@ -860,8 +860,8 @@ var plain2 = (s) => s.replace(/&#(?:x([\da-f]{1,6})|(\d{1,7}));?/gi, (_, h, d) =
   const n = h ? parseInt(h, 16) : Number(d);
   return n <= 1114111 ? String.fromCodePoint(n) : "";
 }).replace(/&colon;/gi, ":").replace(/&sol;/gi, "/").replace(/&period;/gi, ".").replace(/&amp;/gi, "&").trim();
-function attr(tag, name) {
-  const m = tag.match(new RegExp(String.raw`(?:^|[\s"'/])${name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`, "i"));
+function attr(tag2, name) {
+  const m = tag2.match(new RegExp(String.raw`(?:^|[\s"'/])${name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`, "i"));
   return m ? plain2(m[1] ?? m[2] ?? m[3]) : void 0;
 }
 var at = (url, base) => {
@@ -2136,13 +2136,13 @@ function cursorRules(repo) {
 }
 function startupItems(repos) {
   const items = [], problems = [];
-  const read4 = (file2, look2, key3 = `startup:${file2}`, label = tilde(file2)) => {
+  const read4 = (file2, look2, key3 = `startup:${file2}`, label2 = tilde(file2)) => {
     let body;
     try {
       body = text2(file2);
       if (body === void 0) return;
       const r = look2(body);
-      if (r.powers.length || r.raw) items.push({ key: key3, label, hash: sha(r.raw), powers: r.powers });
+      if (r.powers.length || r.raw) items.push({ key: key3, label: label2, hash: sha(r.raw), powers: r.powers });
     } catch {
       problems.push(`${tilde(file2)} could not be read, so what it starts was not checked`);
     }
@@ -2249,13 +2249,13 @@ var newest = (vs) => vs.filter((v) => parseVersion(v)).sort((a, b) => compare(b,
 // src/tooling.ts
 function snapshot(inv) {
   const items = [], problems = [];
-  const folder = (key3, label, path, version) => {
+  const folder = (key3, label2, path, version) => {
     try {
       const t = readTree(path);
       let read4;
-      items.push({ does: () => read4 ??= behaviours(t), key: key3, label, version, hash: t.hash, powers: powers(t), files: fileHashes(t) });
+      items.push({ does: () => read4 ??= behaviours(t), key: key3, label: label2, version, hash: t.hash, powers: powers(t), files: fileHashes(t) });
     } catch {
-      problems.push(`${label}: its files could not be read`);
+      problems.push(`${label2}: its files could not be read`);
     }
   };
   for (const p of inv.plugins) for (const i of p.installs) {
@@ -2750,12 +2750,12 @@ function findChecks(root, files, near) {
     if (!isObject(scripts)) continue;
     for (const s of WANTED) {
       if (typeof scripts[s] !== "string" || /no test specified/.test(scripts[s])) continue;
-      const label = `${folderOf2(m) ? `${folderOf2(m)}: ` : ""}${s}`;
+      const label2 = `${folderOf2(m) ? `${folderOf2(m)}: ` : ""}${s}`;
       if (RISKY.test(scriptText(scripts, s))) {
-        skipped.push(`${label} (it may deploy, publish or change a database)`);
+        skipped.push(`${label2} (it may deploy, publish or change a database)`);
         continue;
       }
-      checks.push({ dir: folderOf2(m), label, cmd: [pm, "run", s] });
+      checks.push({ dir: folderOf2(m), label: label2, cmd: [pm, "run", s] });
     }
   }
   const python = [...locks].find((l) => MANAGER[basename4(l)] === "uv");
@@ -3211,6 +3211,15 @@ var WHO = {
   approve: (n) => `You decide: /maxme-watch:approve ${n}`,
   none: () => "Nothing to do now"
 };
+var KINDS2 = [["package", "Vulnerable package"], ["key", "Exposed key or file"], ["code", "Risky code"], ["web", "Website or cloud"], ["old", "Old or changing"], ["setup", "Claude and tools"]];
+function kindOf(f) {
+  if (f.outcome === "unknown") return void 0;
+  if (/^(?:secret|keys|keys-test|keys-open|files|left):/.test(f.id)) return "key";
+  if (f.id.startsWith("security:") || f.advisory || f.id.startsWith("samples:")) return "package";
+  if (f.check === "code") return "code";
+  if (f.check === "site" || f.check === "cloud") return "web";
+  return f.check === "api" || f.check === "package" || f.outcome === "deadline" || f.outcome === "broken" ? "old" : "setup";
+}
 function short(f) {
   const w = who(f);
   if (f.advisory && f.action !== "remove") return !f.available ? "No single version fixes everything reported" : w === "watch" ? `Update to ${f.available}. Watch can prepare it` : `Update to ${f.available}, a major update to plan first`;
@@ -3228,18 +3237,21 @@ function summary(s, path) {
   const top = [...rated].sort((a, b) => b.f.rating.score - a.f.rating.score || a.n - b.n).slice(0, 5);
   return [`Scores: ${count.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating.score}: ${quote(f.item, 100)} (finding ${n})`), ...path ? ["", `The whole report as a page: ${path}`] : [], ""];
 }
-var CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#000;--muted:#5c5c5c;--line:#d6d6d6;--fill:#f2f2f2;--brand:#e4002b;--accent:#e4002b}
-@media(prefers-color-scheme:dark){:root{--bg:#0e0e0e;--ink:#f4f4f4;--muted:#a9a9a9;--line:#3a3a3a;--fill:#1b1b1b;--accent:#ff4d63}}
+var CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#000;--muted:#5c5c5c;--line:#d6d6d6;--fill:#f2f2f2;--brand:#e4002b;--accent:#e4002b;--now:#b81d28;--now-bg:#fdeced;--week:#855900;--week-bg:#fdf3dc}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0e0e;--ink:#f4f4f4;--muted:#a9a9a9;--line:#3a3a3a;--fill:#1b1b1b;--accent:#ff4d63;--now:#ff8b84;--now-bg:#3a1517;--week:#e3b341;--week-bg:#33260a}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,Helvetica,Arial,sans-serif}main{max-width:960px;margin:0 auto;padding:48px 20px}
 h1,h2{font-weight:800;font-stretch:112%;letter-spacing:-.02em;line-height:1.05}h1{font-size:52px;margin:32px 0 16px}h2{font-size:38px;margin:48px 0 16px;border-top:6px solid var(--ink);padding-top:16px}h3{font-size:21px;font-weight:700;line-height:1.2;margin:32px 0 8px;overflow-wrap:anywhere}
 .logo{display:block;height:28px;width:auto}.logo path{fill:var(--ink)}.logo .check{fill:var(--brand)}
 p{margin:8px 0;max-width:72ch}.lead{font-size:19px;line-height:1.45}.dim{color:var(--muted)}a{color:var(--accent)}code{font:14px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.counts{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:32px 0;padding:0;list-style:none}.counts li{border-top:6px solid var(--ink);padding-top:12px}.counts b{display:block;font-size:38px;font-weight:800;font-stretch:112%;line-height:1.05;letter-spacing:-.02em}.counts .t{display:block;font-weight:700;margin:4px 0 8px}
-.s{display:inline-block;min-width:36px;padding:2px 6px;border:2px solid var(--line);font-size:14px;font-weight:800;line-height:1.3;text-align:center;align-self:start;font-variant-numeric:tabular-nums}.now{background:var(--ink);border-color:var(--ink);color:var(--bg)}.week{border-color:var(--ink)}.later{background:var(--fill)}.low{color:var(--muted)}
+.bar{display:flex;gap:3px;height:12px;margin:32px 0 20px}.bar span{min-width:6px}.b-now{background:var(--now)}.b-week{background:#d29922}.b-later{background:var(--muted)}.b-low{background:var(--line)}
+.counts{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:0 0 32px;padding:0;list-style:none}.counts b{display:block;font-size:38px;font-weight:800;font-stretch:112%;line-height:1.05;letter-spacing:-.02em;margin-bottom:8px}.counts .dim{display:block;font-size:14px;margin-top:4px}
+.s{display:inline-block;padding:3px 8px;border:1px solid;font-size:14px;font-weight:700;line-height:1.3;white-space:nowrap;align-self:start;justify-self:start;font-variant-numeric:tabular-nums}.s::before{content:"";display:inline-block;width:6px;height:6px;border-radius:3px;background:currentColor;margin-right:7px;vertical-align:2px}.s b{margin-left:6px}.now{color:var(--now);background:var(--now-bg)}.week{color:var(--week);background:var(--week-bg)}.later{color:var(--ink);background:var(--fill);border-color:var(--line)}.low{color:var(--muted);border-color:var(--line)}
+.k{font-size:14px;color:var(--muted);white-space:nowrap}
+.kinds{display:flex;flex-wrap:wrap;gap:4px 20px;margin:12px 0 0;padding:0;list-style:none}.kinds b{margin-left:6px;font-size:14px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:12px 20px 12px 0;border-bottom:1px solid var(--line)}th{font-size:14px;font-weight:700;color:var(--muted);border-bottom:2px solid var(--ink)}th:last-child,td:last-child{padding-right:0}.wide{overflow-x:auto}
-details{border-bottom:1px solid var(--line)}summary{cursor:pointer;display:grid;grid-template-columns:36px 1fr auto;gap:0 16px;padding:12px 0;list-style:none;overflow-wrap:anywhere}summary::-webkit-details-marker{display:none}summary::after{content:"+";font-weight:800;font-size:21px;line-height:1.2;width:20px;text-align:center}details[open]>summary::after{content:"-"}summary:hover{background:var(--fill)}.name{min-width:0;font-weight:700}.name .dim{font-weight:400}.fix{display:block;color:var(--muted);font-size:14px;font-weight:400}
-details>div{padding:0 0 20px 52px}.more>div{padding-left:0}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;min-width:0}
-@media(max-width:640px){h1{font-size:38px}h2{font-size:28px}.counts{grid-template-columns:1fr 1fr}details>div{padding-left:0}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}th,td{padding-right:14px}table{min-width:640px}}`;
+details{border-bottom:1px solid var(--line)}summary{cursor:pointer;display:grid;grid-template-columns:140px 1fr auto 20px;gap:0 16px;padding:12px 0;list-style:none;overflow-wrap:anywhere}summary::-webkit-details-marker{display:none}summary::after{content:"+";grid-column:4;font-weight:800;font-size:21px;line-height:1.2;width:20px;text-align:center}details[open]>summary::after{content:"-"}summary:hover{background:var(--fill)}.name{min-width:0;font-weight:700}.name .dim{font-weight:400}.fix{display:block;color:var(--muted);font-size:14px;font-weight:400}
+details>div{padding:0 0 20px 156px}.more>div{padding-left:0}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;min-width:0}
+@media(max-width:640px){h1{font-size:38px}h2{font-size:28px}.counts{grid-template-columns:1fr 1fr}details>div{padding-left:0}summary{grid-template-columns:1fr auto 20px;gap:6px 12px}summary::after{grid-column:3;grid-row:1}summary .s{grid-column:1;grid-row:1}summary .k{grid-column:2;grid-row:1}.name{grid-column:1/-1;grid-row:2}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}th,td{padding-right:14px}table{min-width:640px}}`;
 var LOGO = `<svg class="logo" viewBox="0 0 373 60" role="img" aria-label="MAXME"><path d="M0 0h15v60h-15z"/><path d="M69 0h15v60h-15z"/><path class="check" d="M20 14L36 32L64 0V24L36 56L20 38Z"/><path d="M91 60L115 0H133L157 60H140L124 17L108 60Z"/><path d="M109 36H139L143 49H105Z"/><path d="M165 0H184L197 18.5L210 0H229L206.8 29.5L230 60H211L197 41L183 60H164L187.2 29.5Z"/><path d="M239 60V0H255L277 27L299 0H315V60H300V22.5L277 50.5L254 22.5V60Z"/><path d="M326 0h47v14h-32v9.5h28v13h-28v9.5h32v14h-47z"/></svg>`;
 function font() {
   for (const at2 of ["./fonts/archivo.woff2", "../plugin/fonts/archivo.woff2"]) {
@@ -3251,7 +3263,14 @@ function font() {
   return "";
 }
 var up = (t) => t.slice(0, 1).toUpperCase() + t.slice(1);
-var mark = (f) => f.rating ? `<span class="s ${bandOf(f.rating.score).band}">${f.rating.score}</span>` : "";
+var SHORT = { later: "Next update" };
+var band = (b, score) => `<span class="s ${b.band}">${score === void 0 ? b.title : `${SHORT[b.band] ?? b.title}<b>${score}</b>`}</span>`;
+var mark = (f) => f.rating ? band(bandOf(f.rating.score), f.rating.score) : "";
+var label = (words2) => `<span class="k">${words2}</span>`;
+var tag = (f) => {
+  const k = KINDS2.find(([x]) => x === kindOf(f));
+  return k ? label(k[1]) : "";
+};
 var safeLink = (u) => u && /^https:\/\/[^\s"'<>\\]+$/.test(u) ? u : void 0;
 function item(f, n) {
   const rows = [];
@@ -3270,11 +3289,15 @@ function item(f, n) {
   if (f.confidence) rows.push(["How sure", f.confidence === "low" ? "Less certain. Check it before acting" : f.advisory ? "The version matches. Whether your project uses the affected part isn't checked" : "The pattern matches"]);
   const link = safeLink(f.source_url);
   if (link) rows.push(["Source", `<a href="${link.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(link, 200)}</a>`]);
-  return `<details><summary>${mark(f) || "<span></span>"}<span class="name">${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${f.advisory ? `${esc(f.advisory.severity.slice(0, 1) + f.advisory.severity.slice(1).toLowerCase(), 20)}. ` : ""}${esc(short(f), 200)}</span></span></summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
+  return `<details><summary>${mark(f) || "<span></span>"}<span class="name">${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${f.advisory ? `${esc(f.advisory.severity.slice(0, 1) + f.advisory.severity.slice(1).toLowerCase(), 20)}. ` : ""}${esc(short(f), 200)}</span></span>${tag(f)}</summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
 }
 function page(s) {
   const every = s.findings.map((f, i) => ({ f, n: i + 1 })).filter((x) => x.f.outcome !== "ignore"), by = (a, b) => (b.f.rating?.score ?? -1) - (a.f.rating?.score ?? -1) || a.n - b.n;
   const rated = every.filter((x) => x.f.rating).sort(by), approve2 = every.filter((x) => !x.f.rating && who(x.f) === "approve"), unknown3 = every.filter((x) => x.f.outcome === "unknown"), rest = every.filter((x) => !x.f.rating && !approve2.includes(x) && !unknown3.includes(x));
+  const kinds = KINDS2.flatMap(([k, title]) => {
+    const n = every.filter((x) => kindOf(x.f) === k).length;
+    return n ? [`<li>${label(title)}<b>${n}</b></li>`] : [];
+  });
   const groups = /* @__PURE__ */ new Map();
   for (const x of rated) for (const p of projectsOf(x.f).length ? projectsOf(x.f) : [""]) groups.set(p, [...groups.get(p) ?? [], x]);
   const own2 = groups.get("") ?? [];
@@ -3292,9 +3315,14 @@ function page(s) {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MAXME Watch report, ${esc(s.at.slice(0, 10))}</title><style>${font()}${CSS}</style></head>
 <body><main>${LOGO}<h1>MAXME Watch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
 ${s.firstRun ? "<p>This is the first check. What you have now was recorded as the starting point. Watch has not judged whether it is safe.</p>" : ""}
-<ul class="counts">${BANDS.map((b, i) => `<li><b>${rated.filter((x) => bandOf(x.f.rating.score) === b).length}</b><span class="t">${b.title}</span><span class="s ${b.band}">${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}</span></li>`).join("")}</ul>
+${rated.length ? `<div class="bar" aria-hidden="true">${BANDS.map((b) => {
+    const n = rated.filter((x) => bandOf(x.f.rating.score) === b).length;
+    return n ? `<span class="b-${b.band}" style="flex-grow:${n}"></span>` : "";
+  }).join("")}</div>` : ""}
+<ul class="counts">${BANDS.map((b, i) => `<li><b>${rated.filter((x) => bandOf(x.f.rating.score) === b).length}</b>${band(b)}<span class="dim">Score ${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}</span></li>`).join("")}</ul>
 <p class="lead">A score says how soon to look. Watch compares versions and looks for patterns, so a high score doesn't prove that something can be attacked, and a low one doesn't mean safe.${unknown3.length ? ` ${unknown3.length} thing${unknown3.length > 1 ? "s" : ""} could not be checked, and ${unknown3.length > 1 ? "have" : "has"} no score.` : ""}</p>
-${rated.length ? `<h2>First to look at</h2><div class="wide"><table><thead><tr><th>Score</th><th>Finding</th><th>Project</th><th>Why</th><th>Fix</th></tr></thead><tbody>${rated.slice(0, 5).map(({ f, n }) => `<tr><td>${mark(f)}</td><td>${esc(f.item, 100)} <span class="dim">(${n})</span></td><td>${projectsOf(f).slice(0, 4).map((p) => esc(p, 60)).join(", ")}</td><td>${up(f.rating.why.map((w) => esc(w)).join("; "))}</td><td>${esc(short(f), 200)}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nothing with a score was found.</p>"}
+${kinds.length ? `<ul class="kinds" aria-label="Types of problems">${kinds.join("")}</ul>` : ""}
+${rated.length ? `<h2>First to look at</h2><div class="wide"><table><thead><tr><th>Score</th><th>Finding</th><th>Project</th><th>Why</th><th>Fix</th></tr></thead><tbody>${rated.slice(0, 5).map(({ f, n }) => `<tr><td>${mark(f)}</td><td>${esc(f.item, 100)} <span class="dim">(${n})</span><br>${tag(f)}</td><td>${projectsOf(f).slice(0, 4).map((p) => esc(p, 60)).join(", ")}</td><td>${up(f.rating.why.map((w) => esc(w)).join("; "))}</td><td>${esc(short(f), 200)}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nothing with a score was found.</p>"}
 ${projects2.length ? `<h2>By project</h2>${projects2.join("\n")}` : ""}
 ${section("This computer, websites and accounts", own2)}
 ${section("Waiting for your approval", approve2, "New or changed parts of your Claude setup get no score. Watch can't tell whether they are harmful.")}
@@ -4159,7 +4187,7 @@ var ZIP = starts(80, 75, 3, 4);
 var GZIP = starts(31, 139);
 var SQLITE = text4(/^SQLite format 3/);
 var LISTING = (b) => /<title>\s*(?:Index of|Directory listing for) \//i.test(new TextDecoder().decode(b));
-var KINDS2 = {
+var KINDS3 = {
   settings: "a settings file, which usually holds passwords and keys",
   code: "the project's git data, from which its code and history can be rebuilt",
   copy: "a copy of the database or the site",
@@ -4240,7 +4268,7 @@ async function checkExposed({ host: host2, url }, f = fetch) {
     id: `files:${host2}`,
     outcome: "security",
     change: `Anyone can download ${open3.length > 1 ? `${open3.length} files` : "a file"} that should not be public`,
-    entries: open3.map((p) => `${p.path}: ${KINDS2[p.kind]}`),
+    entries: open3.map((p) => `${p.path}: ${KINDS3[p.kind]}`),
     next: "Take it off the site first, and clear the cache of a service such as Cloudflare. Then act as if others have it: replace every password and key in it, and if it holds people's data, find out what you have to tell them."
   });
   if (unclear.length) out.push({ ...common, id: `unknown:files:${host2}`, outcome: "unknown", change: `Not checked for public files: ${unclear.length} of ${list4.length} names got no clear answer`, entries: unclear });
@@ -4620,7 +4648,7 @@ var line = (args) => `node "${resolve3(process.argv[1] ?? "watch.mjs")}" ${args}
 var canApprove = (f) => f.outcome !== "ignore" && Boolean(f.plugin || f.baselineKeys);
 var many2 = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 var looksRisky = (f) => canApprove(f) && Boolean(f.new_behaviour?.some((d) => d.strong));
-var KINDS3 = [
+var KINDS4 = [
   { title: "Look at the scripts first", has: looksRisky, all: null },
   { title: "Can run or act by themselves", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => ["hook", "script", "permission"].includes(p.type) || p.type === "network" && f.baselineKeys?.some((k) => k.startsWith("settings:")))), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
   { title: "MCP servers", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => p.type === "mcp")), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
@@ -4713,7 +4741,7 @@ async function approveInForms(args, ask2, install2 = applyPlugin, take = accept)
   };
   let single = items;
   if (items.length > 1) {
-    const kinds = KINDS3.map((k) => ({ ...k, items: [] }));
+    const kinds = KINDS4.map((k) => ({ ...k, items: [] }));
     for (const i of items) kinds.find((k) => k.has(i.f)).items.push(i);
     const some = kinds.filter((k) => k.items.length);
     const a = await show(
