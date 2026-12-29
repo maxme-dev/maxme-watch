@@ -8,7 +8,9 @@ import { applyPackage, findChecks, fix, projects, route, setVersion, worse, good
 import { saveConfig, saveScan, stateDir } from "../src/state.js";
 import type { Finding } from "../src/types.js";
 
-const made: string[] = [];
+// The test files run side by side, so this one keeps its own state.
+process.env.MAXME_WATCH_DIR = mkdtempSync(join(tmpdir(), "watch-fix-state-"));
+const made: string[] = [process.env.MAXME_WATCH_DIR];
 after(() => made.forEach((d) => rmSync(d, { recursive: true, force: true })));
 function folder(files: Record<string, string>): string {
   const d = realpathSync(mkdtempSync(join(tmpdir(), "watch-fix-"))); made.push(d);
