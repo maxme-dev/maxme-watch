@@ -36,7 +36,7 @@ Part of a real one, shortened:
 4. tools of MCP server vercel: Not checked: could not connect
 ```
 
-Each finding about your projects also gets a score from 0 to 100, with the reasons. The same report is saved as a page on your computer, grouped by project, with the recommended fix and who does it. The guide explains [how the score works](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#the-score).
+Each finding about your projects also gets a score from 0 to 100 and a level, Critical, High, Medium or Low, with the reasons. The same report is saved as a page on your computer, grouped by project, with the recommended fix and who does it. The guide explains [how the score works](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#the-score).
 
 ## How it works
 

@@ -4,8 +4,8 @@ import type { Finding, Rating } from "./types.js";
 import { daysSince, isObject } from "./util.js";
 
 export type Band = "now" | "week" | "later" | "low";
-export const BANDS: { band: Band; from: number; title: string }[] = [
-  { band: "now", from: 80, title: "Look now" }, { band: "week", from: 60, title: "This week" }, { band: "later", from: 30, title: "With the next update" }, { band: "low", from: 0, title: "Low" },
+export const BANDS: { band: Band; from: number; title: string; when: string }[] = [
+  { band: "now", from: 80, title: "Critical", when: "Look now" }, { band: "week", from: 60, title: "High", when: "Look this week" }, { band: "later", from: 30, title: "Medium", when: "With the next update" }, { band: "low", from: 0, title: "Low", when: "When you have time" },
 ];
 export const bandOf = (score: number) => BANDS.find((b) => score >= b.from)!;
 
@@ -24,7 +24,7 @@ const SEVERITY: Record<string, number> = { CRITICAL: 70, HIGH: 50, MODERATE: 30,
 function rateAdvisory(f: Finding, ctx: Context): Rating {
   const a = f.advisory!;
   if (a.severity === "MALICIOUS") return { score: 100, why: ["the package itself is reported as malicious"] };
-  const known = SEVERITY[a.severity], why = [known === undefined ? "no published severity" : `${a.severity.toLowerCase()} severity`], site = f.scopes?.find((s) => runsSite(s, ctx.sites));
+  const known = SEVERITY[a.severity], why = [known === undefined ? "no published severity" : `published as ${a.severity.toLowerCase()}`], site = f.scopes?.find((s) => runsSite(s, ctx.sites));
   let score = known ?? 50;
   const add = (n: number, reason: string) => { score += n; why.push(reason); };
   if (a.listed) add(10, "your project lists it itself"); else add(-10, "brought in by another package");

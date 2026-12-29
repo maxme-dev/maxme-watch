@@ -1171,10 +1171,10 @@ import { join as join7 } from "node:path";
 
 // src/score.ts
 var BANDS = [
-  { band: "now", from: 80, title: "Look now" },
-  { band: "week", from: 60, title: "This week" },
-  { band: "later", from: 30, title: "With the next update" },
-  { band: "low", from: 0, title: "Low" }
+  { band: "now", from: 80, title: "Critical", when: "Look now" },
+  { band: "week", from: 60, title: "High", when: "Look this week" },
+  { band: "later", from: 30, title: "Medium", when: "With the next update" },
+  { band: "low", from: 0, title: "Low", when: "When you have time" }
 ];
 var bandOf = (score) => BANDS.find((b) => score >= b.from);
 var runsSite = (project, sites) => {
@@ -1188,7 +1188,7 @@ var SEVERITY = { CRITICAL: 70, HIGH: 50, MODERATE: 30, MEDIUM: 30, LOW: 10 };
 function rateAdvisory(f, ctx) {
   const a = f.advisory;
   if (a.severity === "MALICIOUS") return { score: 100, why: ["the package itself is reported as malicious"] };
-  const known2 = SEVERITY[a.severity], why = [known2 === void 0 ? "no published severity" : `${a.severity.toLowerCase()} severity`], site = f.scopes?.find((s) => runsSite(s, ctx.sites));
+  const known2 = SEVERITY[a.severity], why = [known2 === void 0 ? "no published severity" : `published as ${a.severity.toLowerCase()}`], site = f.scopes?.find((s) => runsSite(s, ctx.sites));
   let score = known2 ?? 50;
   const add = (n, reason) => {
     score += n;
@@ -2836,8 +2836,8 @@ p{margin:8px 0;max-width:72ch}.lead{font-size:19px;line-height:1.45}.dim{color:v
 .k{font-size:14px;color:var(--muted);white-space:nowrap}
 .kinds{display:flex;flex-wrap:wrap;gap:4px 20px;margin:12px 0 0;padding:0;list-style:none}.kinds b{margin-left:6px;font-size:14px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:12px 20px 12px 0;border-bottom:1px solid var(--line)}th{font-size:14px;font-weight:700;color:var(--muted);border-bottom:2px solid var(--ink)}th:last-child,td:last-child{padding-right:0}.wide{overflow-x:auto}
-details{border-bottom:1px solid var(--line)}summary{cursor:pointer;display:grid;grid-template-columns:140px 1fr auto 20px;gap:0 16px;padding:12px 0;list-style:none;overflow-wrap:anywhere}summary::-webkit-details-marker{display:none}summary::after{content:"+";grid-column:4;font-weight:800;font-size:21px;line-height:1.2;width:20px;text-align:center}details[open]>summary::after{content:"-"}summary:hover{background:var(--fill)}.name{min-width:0;font-weight:700}.name .dim{font-weight:400}.fix{display:block;color:var(--muted);font-size:14px;font-weight:400}
-details>div{padding:0 0 20px 156px}.more>div{padding-left:0}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;min-width:0}
+details{border-bottom:1px solid var(--line)}summary{cursor:pointer;display:grid;grid-template-columns:112px 1fr auto 20px;gap:0 16px;padding:12px 0;list-style:none;overflow-wrap:anywhere}summary::-webkit-details-marker{display:none}summary::after{content:"+";grid-column:4;font-weight:800;font-size:21px;line-height:1.2;width:20px;text-align:center}details[open]>summary::after{content:"-"}summary:hover{background:var(--fill)}.name{min-width:0;font-weight:700}.name .dim{font-weight:400}.fix{display:block;color:var(--muted);font-size:14px;font-weight:400}
+details>div{padding:0 0 20px 128px}.more>div{padding-left:0}dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;min-width:0}
 @media(max-width:640px){h1{font-size:38px}h2{font-size:28px}.counts{grid-template-columns:1fr 1fr}details>div{padding-left:0}summary{grid-template-columns:1fr auto 20px;gap:6px 12px}summary::after{grid-column:3;grid-row:1}summary .s{grid-column:1;grid-row:1}summary .k{grid-column:2;grid-row:1}.name{grid-column:1/-1;grid-row:2}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}th,td{padding-right:14px}table{min-width:640px}}`;
 var LOGO = `<svg class="logo" viewBox="0 0 373 60" role="img" aria-label="MAXME"><path d="M0 0h15v60h-15z"/><path d="M69 0h15v60h-15z"/><path class="check" d="M20 14L36 32L64 0V24L36 56L20 38Z"/><path d="M91 60L115 0H133L157 60H140L124 17L108 60Z"/><path d="M109 36H139L143 49H105Z"/><path d="M165 0H184L197 18.5L210 0H229L206.8 29.5L230 60H211L197 41L183 60H164L187.2 29.5Z"/><path d="M239 60V0H255L277 27L299 0H315V60H300V22.5L277 50.5L254 22.5V60Z"/><path d="M326 0h47v14h-32v9.5h28v13h-28v9.5h32v14h-47z"/></svg>`;
 function font() {
@@ -2850,8 +2850,7 @@ function font() {
   return "";
 }
 var up = (t) => t.slice(0, 1).toUpperCase() + t.slice(1);
-var SHORT = { later: "Next update" };
-var band = (b, score) => `<span class="s ${b.band}">${score === void 0 ? b.title : `${SHORT[b.band] ?? b.title}<b>${score}</b>`}</span>`;
+var band = (b, score) => `<span class="s ${b.band}">${score === void 0 ? b.title : `${b.title}<b>${score}</b>`}</span>`;
 var mark = (f) => f.rating ? band(bandOf(f.rating.score), f.rating.score) : "";
 var label = (words2) => `<span class="k">${words2}</span>`;
 var tag = (f) => {
@@ -2876,7 +2875,7 @@ function item(f, n) {
   if (f.confidence) rows.push(["How sure", f.confidence === "low" ? "Less certain. Check it before acting" : f.advisory ? "The version matches. Whether your project uses the affected part isn't checked" : "The pattern matches"]);
   const link = safeLink(f.source_url);
   if (link) rows.push(["Source", `<a href="${link.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(link, 200)}</a>`]);
-  return `<details><summary>${mark(f) || "<span></span>"}<span class="name">${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${f.advisory ? `${esc(f.advisory.severity.slice(0, 1) + f.advisory.severity.slice(1).toLowerCase(), 20)}. ` : ""}${esc(short(f), 200)}</span></span>${tag(f)}</summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
+  return `<details><summary>${mark(f) || "<span></span>"}<span class="name">${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${esc(short(f), 200)}</span></span>${tag(f)}</summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
 }
 function page(s, autos = []) {
   const every = s.findings.map((f, i) => ({ f, n: i + 1 })).filter((x) => x.f.outcome !== "ignore"), by = (a, b) => (b.f.rating?.score ?? -1) - (a.f.rating?.score ?? -1) || a.n - b.n;
@@ -2907,7 +2906,7 @@ ${rated.length ? `<div class="bar" aria-hidden="true">${BANDS.map((b) => {
     const n = rated.filter((x) => bandOf(x.f.rating.score) === b).length;
     return n ? `<span class="b-${b.band}" style="flex-grow:${n}"></span>` : "";
   }).join("")}</div>` : ""}
-<ul class="counts">${BANDS.map((b, i) => `<li><b>${rated.filter((x) => bandOf(x.f.rating.score) === b).length}</b>${band(b)}<span class="dim">Score ${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}</span></li>`).join("")}</ul>
+<ul class="counts">${BANDS.map((b, i) => `<li><b>${rated.filter((x) => bandOf(x.f.rating.score) === b).length}</b>${band(b)}<span class="dim">Score ${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}<br>${b.when}</span></li>`).join("")}</ul>
 <p class="lead">A score says how soon to look. Watch compares versions and looks for patterns, so a high score doesn't prove that something can be attacked, and a low one doesn't mean safe.${unknown3.length ? ` ${unknown3.length} thing${unknown3.length > 1 ? "s" : ""} could not be checked, and ${unknown3.length > 1 ? "have" : "has"} no score.` : ""}</p>
 ${kinds.length ? `<ul class="kinds" aria-label="Types of problems">${kinds.join("")}</ul>` : ""}
 ${rated.length ? `<h2>First to look at</h2><div class="wide"><table><thead><tr><th>Score</th><th>Finding</th><th>Project</th><th>Why</th><th>Fix</th></tr></thead><tbody>${rated.slice(0, 5).map(({ f, n }) => `<tr><td>${mark(f)}</td><td>${esc(f.item, 100)} <span class="dim">(${n})</span><br>${tag(f)}</td><td>${projectsOf(f).slice(0, 4).map((p) => esc(p, 60)).join(", ")}</td><td>${up(f.rating.why.map((w) => esc(w)).join("; "))}</td><td>${esc(short(f), 200)}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nothing with a score was found.</p>"}

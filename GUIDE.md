@@ -153,12 +153,14 @@ To approve updates before they arrive, turn auto-update off for each marketplace
 
 Every finding about your projects, websites, accounts and computer gets a score from 0 to 100. It says **how soon to look**, not how likely an attack is. The report always gives the reasons.
 
-| Score | Meaning |
-| --- | --- |
-| 80 to 100 | Look now |
-| 60 to 79 | This week |
-| 30 to 59 | With the next update |
-| Under 30 | Low |
+| Level | Score | When to look |
+| --- | --- | --- |
+| Critical | 80 to 100 | Now |
+| High | 60 to 79 | This week |
+| Medium | 30 to 59 | With the next update |
+| Low | Under 30 | When you have time |
+
+This is Watch's own level for your projects. It can differ from the severity that was published for a package, because Watch also looks at how you use it.
 
 A vulnerable package starts from its published severity: critical 70, high 50, moderate 30, low 10. Without a published severity it starts from 50. Then:
 
@@ -179,7 +181,7 @@ What could not be checked gets no score, and neither do new or changed parts of 
 
 Each check you run also saves the report as `~/.maxme-watch/report.html`. It is grouped by project, and says for each finding what to do and who does it. Its font and logo are inside the file, so it loads nothing from the internet, and only your user account can read it. Ask Claude to "open the Watch report", or run `node <path>/watch.mjs report --open`.
 
-Each finding has a label that says how soon to look, with its score: red for "Look now", amber for "This week", gray for the rest. The type of problem is next to it in words:
+Each finding has a label with its level and score: red for Critical, amber for High, gray for Medium and Low. The type of problem is next to it in words:
 
 | Type | What it covers |
 | --- | --- |
