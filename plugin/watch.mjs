@@ -980,7 +980,7 @@ async function checkScripts(home, f = fetch, read4) {
     if (failed > done) return out;
     allow(host2, [...found.keys()], "first run");
   }
-  const base = loadBaseline()[scriptsKey(host2)], known = Object.keys(base.files ?? {}), fresh = [...found.keys()].filter((x) => !known.includes(x));
+  const base = loadBaseline()[scriptsKey(host2)], known2 = Object.keys(base.files ?? {}), fresh = [...found.keys()].filter((x) => !known2.includes(x));
   const where = (x) => {
     const on2 = found.get(x) ?? [];
     return on2.length ? `${x}, on ${on2[0]}${on2.length > 1 ? ` and ${on2.length - 1} more of the pages read` : ""}` : x;
@@ -994,12 +994,12 @@ async function checkScripts(home, f = fetch, read4) {
     change: `Its pages load code from ${fresh.length > 1 ? `${fresh.length} places` : "a place"} they didn't use before`,
     next: "If you added it, such as a new analytics tool, accept it. If you don't know it, treat it as a break-in: don't open the address, take the code out, and find out how it got in. Change the passwords and keys of the site too."
   });
-  if (base.approved_by === "first run" && known.length) out.push({
+  if (base.approved_by === "first run" && known2.length) out.push({
     ...common,
     id: `scripts-start:${host2}`,
     outcome: "notice",
-    ...list3(known),
-    change: `Its pages already load code from ${known.length > 1 ? `${known.length} places` : "one place"}. This is the starting point, and Watch can't tell whether it is safe`,
+    ...list3(known2),
+    change: `Its pages already load code from ${known2.length > 1 ? `${known2.length} places` : "one place"}. This is the starting point, and Watch can't tell whether it is safe`,
     next: "Look for one you don't know. If you know them all, accept this and it won't be shown again."
   });
   return out;
@@ -1008,7 +1008,7 @@ async function checkScripts(home, f = fetch, read4) {
 // src/mcp.ts
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
-var CLIENT = { name: "maxme-watch", version: "0.9.0" };
+var CLIENT = { name: "maxme-watch", version: "0.10.0" };
 var LIMIT2 = 8 * 1024 * 1024;
 var canon = (x) => Array.isArray(x) ? x.map(canon) : isObject(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x;
 async function read(r, id) {
@@ -2267,9 +2267,9 @@ var HOW = {
   poetry: "Poetry: poetry config solver.min-release-age 7"
 };
 async function checkCooldown(repos, ask2 = installed) {
-  const known = /* @__PURE__ */ new Map(), version = (t) => {
-    if (!known.has(t)) known.set(t, ask2(t));
-    return known.get(t);
+  const known2 = /* @__PURE__ */ new Map(), version = (t) => {
+    if (!known2.has(t)) known2.set(t, ask2(t));
+    return known2.get(t);
   };
   const entries = [], tools = /* @__PURE__ */ new Set();
   for (const r of repos) for (const f of r.files.filter((x) => LOCKS.has(basename4(x)) && !isSample(x))) {
@@ -2300,11 +2300,13 @@ async function checkCooldown(repos, ask2 = installed) {
 
 // src/code.ts
 import { extname as extname4 } from "node:path";
-var SECRETS = [
+
+// src/keykinds.ts
+var KINDS = [
   { name: "AWS access key", find: /\bAKIA[A-Z0-9]{16}\b/g },
   { name: "GitHub token", find: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{60,})/g },
   { name: "Anthropic key", find: /\bsk-ant-[\w-]{24,}/g },
-  { name: "OpenAI key", find: /\bsk-(?!ant-)(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[A-Z])(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
+  { name: "OpenAI key", find: /\bsk-(?!ant-|or-v1-)(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[A-Z])(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
   { name: "Stripe live key", find: /\b[sr]k_live_[A-Za-z0-9]{16,}/g },
   { name: "Stripe test key", find: /\b[sr]k_test_[A-Za-z0-9]{16,}/g, test: true },
   { name: "Slack token", find: /\bxox[abeprs]-[A-Za-z0-9-]{20,}/g },
@@ -2314,12 +2316,69 @@ var SECRETS = [
   { name: "SendGrid key", find: /\bSG\.[\w-]{16,}\.[\w-]{32,}/g },
   { name: "Telegram bot token", find: /\b\d{8,10}:AA[\w-]{33}\b/g },
   { name: "Supabase secret key", find: /\b(?:sb_secret_[\w-]{20,}|sbp_[a-f0-9]{40})\b/g },
-  { name: "Database password", find: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^:\s/@"'`]+:[^@\s"'`]{6,}@[\w.-]+/g }
+  { name: "Database password", find: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^:\s/@"'`]{1,100}:[^@\s"'`]{6,300}@[\w.-]+/g },
+  // AI services
+  { name: "Google API key", find: /\bAIza[\w-]{35}(?![\w-])/g, open: true },
+  { name: "Google Gemini key", find: /\bAQ\.Ab8RN6[\w-]{44}(?![\w-])/g },
+  { name: "OpenRouter key", find: /\bsk-or-v1-[0-9a-f]{64}\b/g },
+  { name: "Groq key", find: /\bgsk_[A-Za-z0-9]{52}\b/g },
+  { name: "xAI key", find: /\bxai-[\w-]{70,}/g },
+  { name: "Perplexity key", find: /\bpplx-[A-Za-z0-9]{48}\b/g },
+  { name: "Hugging Face token", find: /\bhf_(?=[a-z]*[A-Z])(?=[A-Z]*[a-z])[A-Za-z]{34}\b/g },
+  { name: "Replicate token", find: /\br8_[A-Za-z0-9]{37}\b/g },
+  { name: "NVIDIA key", find: /\bnvapi-[\w-]{60,}/g },
+  { name: "Pinecone key", find: /\bpcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}\b/g },
+  { name: "LangSmith key", find: /\blsv2_(?:pt|sk)_[0-9a-f]{32}_[0-9a-f]{10}\b/g },
+  { name: "Tavily key", find: /\btvly-(?:[A-Za-z0-9]{6}-)?[A-Za-z0-9]{32,42}\b/g },
+  { name: "Firecrawl key", find: /\bfc-[a-f0-9]{32}\b/g },
+  // Hosting, databases and packages
+  { name: "GitLab token", find: /\bgl(?:pat|dt|rt|ptt|soat|ft|imt|agent|cbt|ffct|oas)-(?=[\w-]{0,40}\d)[\w-]{20,}/g },
+  { name: "Vercel token", find: /\bvc[pickar]_[\w-]{56}(?![\w-])/g },
+  { name: "Cloudflare token", find: /\bcf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8}\b/g },
+  { name: "DigitalOcean token", find: /\bdo[opr]_v1_[a-f0-9]{64}\b/g },
+  { name: "Neon key", find: /\bnapi_[A-Za-z0-9]{64}\b/g },
+  { name: "PlanetScale password", find: /\bpscale_(?:pw|tkn|oauth)_[\w=.-]{32,}/g },
+  { name: "Render key", find: /\brnd_(?=[A-Za-z]*\d)[A-Za-z0-9]{28}\b/g },
+  { name: "Fly.io token", find: /\bFlyV1 [\w=\-,/+]{100,}/g },
+  { name: "Heroku key", find: /\bHRKU-AA[\w-]{58}(?![\w-])/g },
+  { name: "Terraform token", find: /\b[A-Za-z0-9]{14}\.atlasv1\.[\w=-]{60,}/g },
+  { name: "Databricks token", find: /\bdapi[a-f0-9]{32}\b/g },
+  { name: "Docker token", find: /\bdckr_[po]at_[\w-]{27,}/g },
+  { name: "Doppler token", find: /\bdp\.(?:pt|st|ct|sa|scim|audit)\.[\w.-]{40,}/g },
+  { name: "PyPI token", find: /\bpypi-AgEIcHlwaS5vcmc[\w-]{50,}/g },
+  { name: "RubyGems key", find: /\brubygems_[a-f0-9]{48}\b/g },
+  { name: "Azure storage key", find: /\bAccountKey=[A-Za-z0-9+/]{86}==/g },
+  { name: "Tailscale key", find: /\btskey-[a-z]+-?[A-Za-z0-9]{4,}CNTRL-[A-Za-z0-9]{20,}/g },
+  // Work tools, shops and messages
+  { name: "Linear key", find: /\blin_(?:api|oauth)_[A-Za-z0-9]{40}\b/g },
+  { name: "Notion token", find: /\bntn_[0-9]{11}[A-Za-z0-9]{35}\b/g },
+  { name: "Figma token", find: /\bfig[dor]_(?=[\w-]{0,40}\d)[\w-]{38,}/g },
+  { name: "Airtable token", find: /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{64}\b/g },
+  { name: "Atlassian token", find: /\bATAT[\w=-]{100,}/g },
+  { name: "Postman key", find: /\bPMAK-[a-f0-9]{24}-[a-f0-9]{34}\b/gi },
+  { name: "Shopify token", find: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b/g },
+  { name: "Square token", find: /\bsq0(?:atp|csp)-[\w-]{22,60}(?![\w-])|(?<![\w/+-])EAAA(?=[\w-]{0,59}\d)[\w-]{60}(?![\w/+=-])/g },
+  { name: "Slack app or session token", find: /\bxapp-\d-[A-Z0-9]+-\d+-[a-z0-9]{20,}|\bxox[dc]-[\w%/+-]{40,}/g },
+  { name: "Discord webhook address", find: /\bdiscord(?:app)?\.com\/api(?:\/v\d+)?\/webhooks\/\d{17,19}\/[\w-]{68}/g },
+  { name: "Teams webhook address", find: /\.webhook\.office\.com\/webhookb2\/[\w-]{36}@[\w-]{36}\/IncomingWebhook\/\w{32}/g },
+  { name: "Brevo key", find: /\bxkeysib-[a-f0-9]{64}-[A-Za-z0-9]{16}\b/g },
+  { name: "Polar token", find: /\bpolar_(?:oat|pat|at_[ou])_[\w-]{20,}/g },
+  { name: "Mapbox secret token", find: /\bsk\.eyJ1Ijoi[\w-]{15,}\.[\w-]{22}/g },
+  { name: "1Password service token", find: /\bops_eyJ[\w+/]{250,}/g },
+  // Monitoring
+  { name: "Sentry token", find: /\bsntry(?:u_[a-f0-9]{64}|s_eyJ[\w+/=]{40,})/g },
+  { name: "PostHog personal key", find: /\bphx_[\w-]{41,}/g },
+  { name: "Grafana token", find: /\bglsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}\b|\bglc_eyJ[\w+/=]{40,}/g }
 ];
+
+// src/code.ts
 var JWT = /\beyJ[\w-]{10,}\.(eyJ[\w-]{10,})\.[\w-]{20,}/g;
 var PRIVATE_KEY = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:\\[rn]|["'`,+\s])*[A-Za-z0-9+/=]{40,}/;
 var NAMED = /(?:secret|token|api_?key|passw(?:or)?d|private_?key|access_?key)\w*["']?\s*(?::\s*string\s*)?[:=]\s*(["'`])([^"'`\s]{16,})\1/gi;
 var ENV = /^\s*(?:export\s+)?(\w*(?:SECRET|TOKEN|KEY|PASSW(?:OR)?D)\w*)\s*=\s*["']?([^"'\s#]{16,})/;
+var YAML = /^\s*(?:-\s+)?["']?([\w.-]*(?:secret|token|api[_-]?key|passw(?:or)?d|private[_-]?key|access[_-]?key)\w*)["']?\s*:\s*([^"'\s#{}[\]$&*!|>][^"'\s#{}[\]$]{15,})\s*(?:#.*)?$/i;
+var FALLBACK = /\b(\w{0,60}(?:secret|token|api_?key|passw(?:or)?d|private_?key|access_?key)\w*)["'\])]*\s*(?:\|\||\?\?|,)\s*(["'`])([^"'`\s]{16,})\2/gi;
+var IN_URL = /\bhttps?:\/\/[^:\s/@"'`]{1,100}:([^@\s"'`/]{8,300})@[\w.-]+/g;
 var PUBLIC_NAME = /^(?:NEXT_PUBLIC|VITE|PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC)_|PUBLISHABLE|PUBLIC_KEY|SITE_KEY/i;
 var PLACEHOLDER = /example|placeholder|changeme|change[-_]me|replace|redacted|dummy|sample|your[-_]|my[-_]|xxx|\*\*\*|\.\.\.|<|\$\{|\{\{|%\(|123456|abcdef|user:pass|:password@|:postgres@|localhost|127\.0\.0\.1/i;
 function entropy(s) {
@@ -2336,14 +2395,27 @@ function serviceRole(payload) {
     return false;
   }
 }
-function secretsIn(line2, env = false) {
-  const out = /* @__PURE__ */ new Map(), add = (name, sure, test = false) => out.set(name, { name, sure, test });
-  for (const s of SECRETS) for (const m of line2.matchAll(s.find)) if (!fake(m[0])) add(s.name, true, s.test);
-  for (const m of line2.matchAll(JWT)) if (serviceRole(m[1])) add("Supabase service role key", true);
+function known(text5) {
+  const out = /* @__PURE__ */ new Map(), add = (name, test = false, open2 = false) => out.set(name, { name, sure: true, test, open: open2 });
+  for (const s of KINDS) for (const m of text5.matchAll(s.find)) if (!fake(m[0])) {
+    add(s.name, s.test, s.open);
+    break;
+  }
+  for (const m of text5.matchAll(JWT)) if (serviceRole(m[1])) {
+    add("Supabase service role key");
+    break;
+  }
+  return out;
+}
+function secretsIn(line2, file2 = "") {
+  const out = known(line2);
   if (!out.size) {
-    for (const m of line2.matchAll(NAMED)) if (!fake(m[2]) && random(m[2])) add("Possible key or password", false);
-    const e = env ? line2.match(ENV) : null;
-    if (e && !PUBLIC_NAME.test(e[1]) && !fake(e[2]) && random(e[2])) add("Possible key or password", false);
+    const maybe = (name = "Possible key or password") => out.set(name, { name, sure: false, test: false, open: false });
+    for (const m of line2.matchAll(NAMED)) if (!fake(m[2]) && random(m[2])) maybe();
+    for (const m of line2.matchAll(FALLBACK)) if (!PUBLIC_NAME.test(m[1]) && !fake(m[3]) && random(m[3])) maybe();
+    for (const m of line2.matchAll(IN_URL)) if (!fake(m[0])) maybe("Possible password in a web address");
+    const e = file2 === "env" ? line2.match(ENV) : file2 === "yaml" ? line2.match(YAML) : null;
+    if (e && !PUBLIC_NAME.test(e[1]) && !fake(e[2]) && random(e[2])) maybe();
   }
   return [...out.values()];
 }
@@ -2351,14 +2423,16 @@ var privateKey = (body) => {
   const m = body.match(PRIVATE_KEY);
   return m && !/example|xxxx|\.\.\./i.test(m[0]) ? m : null;
 };
-var liveSecrets = (body) => [...secretsIn(body).filter((s) => s.sure), ...privateKey(body) ? [{ name: "Private key", sure: true, test: false }] : []];
+var liveSecrets = (body) => [...known(body).values(), ...privateKey(body) ? [{ name: "Private key", sure: true, test: false, open: false }] : []];
+var OPEN_KEY = "This kind of key may be public, as for a map or Firebase, but only if it is limited";
+var OPEN_NEXT = "Look at the key in Google Cloud. Limit it to your own website or app, and to the services it needs. If it has no limits, or can use Gemini, make a new one and keep it on the server.";
 var DOCS = /* @__PURE__ */ new Set([".md", ".mdx", ".txt", ".html"]);
 function checkSecrets(repos) {
   const out = [];
   for (const repo of repos) {
     const hits = /* @__PURE__ */ new Map();
-    const see = (name, sure, test, at2) => {
-      const k = `${at2.file}\0${name}`, h = hits.get(k) ?? { name, file: at2.file, sure, test, matches: [] };
+    const see = (name, sure, test, at2, open2 = false) => {
+      const k = `${at2.file}\0${name}`, h = hits.get(k) ?? { name, file: at2.file, sure, test, open: open2, matches: [] };
       h.matches.push({ repo: repo.name, ...at2 });
       hits.set(k, h);
     };
@@ -2366,7 +2440,7 @@ function checkSecrets(repos) {
     scanLines(repo, { comments: true, extra: DOCS }, (line2, at2) => {
       if (isSample(at2.file) || !repo.git && envFile(at2.file)) return;
       const doc = DOCS.has(extname4(at2.file).toLowerCase());
-      for (const s of secretsIn(line2, envFile(at2.file))) if (s.sure || !doc && at2.kind !== "test") see(s.name, s.sure && at2.kind !== "test", s.test || at2.kind === "test", at2);
+      for (const s of secretsIn(line2, envFile(at2.file) ? "env" : /\.ya?ml$/i.test(at2.file) ? "yaml" : "")) if (s.sure || !doc && at2.kind !== "test") see(s.name, s.sure && at2.kind !== "test", s.test || at2.kind === "test", at2, s.open);
     });
     for (const f of repo.files) {
       if (isSample(f) || !/\.(?:pem|key|p8|json|[cm]?[jt]sx?|py|rb|go|ya?ml|toml|sh|env)$|(^|\/)(?:\.env[^/]*|id_[a-z0-9]+)$/i.test(f) || !repo.git && (envFile(f) || /\.(?:pem|key|p8)$/i.test(f))) continue;
@@ -2377,13 +2451,15 @@ function checkSecrets(repos) {
       id: `secret:${repo.path}:${h.file}:${h.name}`,
       check: "code",
       item: `${h.name} in ${repo.name}/${h.file}`,
-      outcome: h.test ? "notice" : "security",
+      outcome: h.test || h.open ? "notice" : "security",
       action: "replace",
       checked_at: today(),
       confidence: h.sure ? "high" : "low",
       matches: h.matches,
-      change: h.sure ? "Written in the file, where anyone who can read the code can use it" : `This looks like a key or password written in ${h.matches[0].kind === "test" ? "a test, where most are made up" : "the file"}`,
-      next: `${h.sure ? "" : "Open the file to see if it is real. Some keys are meant to be public. If it is a secret: "}Make a new one, switch the old one off, and keep the new one outside the code. Deleting the line isn't enough, because git keeps the old version.`
+      ...h.open && h.sure ? { change: OPEN_KEY, next: OPEN_NEXT } : {
+        change: h.sure ? "Written in the file, where anyone who can read the code can use it" : `This looks like a key or password written in ${h.matches[0].kind === "test" ? "a test, where most are made up" : "the file"}`,
+        next: `${h.sure ? "" : "Open the file to see if it is real. Some keys are meant to be public. If it is a secret: "}Make a new one, switch the old one off, and keep the new one outside the code. Deleting the line isn't enough, because git keeps the old version.`
+      }
     });
   }
   return out;
@@ -2463,7 +2539,7 @@ var ZIP = starts(80, 75, 3, 4);
 var GZIP = starts(31, 139);
 var SQLITE = text4(/^SQLite format 3/);
 var LISTING = (b) => /<title>\s*(?:Index of|Directory listing for) \//i.test(new TextDecoder().decode(b));
-var KINDS = {
+var KINDS2 = {
   settings: "a settings file, which usually holds passwords and keys",
   code: "the project's git data, from which its code and history can be rebuilt",
   copy: "a copy of the database or the site",
@@ -2544,7 +2620,7 @@ async function checkExposed({ host: host2, url }, f = fetch) {
     id: `files:${host2}`,
     outcome: "security",
     change: `Anyone can download ${open2.length > 1 ? `${open2.length} files` : "a file"} that should not be public`,
-    entries: open2.map((p) => `${p.path}: ${KINDS[p.kind]}`),
+    entries: open2.map((p) => `${p.path}: ${KINDS2[p.kind]}`),
     next: "Take it off the site first, and clear the cache of a service such as Cloudflare. Then act as if others have it: replace every password and key in it, and if it holds people's data, find out what you have to tell them."
   });
   if (unclear.length) out.push({ ...common, id: `unknown:files:${host2}`, outcome: "unknown", change: `Not checked for public files: ${unclear.length} of ${list3.length} names got no clear answer`, entries: unclear });
@@ -2768,7 +2844,7 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
   const found = /* @__PURE__ */ new Map(), files = /* @__PURE__ */ new Set();
   const look = (text5, where) => {
     for (const s of liveSecrets(text5)) {
-      const x = found.get(s.name) ?? { test: s.test, places: /* @__PURE__ */ new Set() };
+      const x = found.get(s.name) ?? { test: s.test, open: s.open, places: /* @__PURE__ */ new Set() };
       x.places.add(where);
       found.set(s.name, x);
     }
@@ -2819,11 +2895,11 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
       miss();
     }
   });
-  const out = [], entries = (test2) => [...found].filter(([, x]) => x.test === test2).map(([name, x]) => {
+  const out = [], entries = (want) => [...found].filter(([, x]) => want(x)).map(([name, x]) => {
     const at2 = [...x.places].sort();
     return `${name}, in ${at2[0]}${at2.length > 1 ? ` and ${at2.length - 1} more` : ""}`;
   }).sort();
-  const live = entries(false), test = entries(true);
+  const live = entries((x) => !x.test && !x.open), test = entries((x) => x.test), open2 = entries((x) => x.open);
   if (live.length) out.push({
     ...common,
     id: `keys:${host2}`,
@@ -2840,6 +2916,7 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
     change: "It hands every visitor a test key. That costs no money, but a live key in the same place would be public too",
     next: "Move the code that needs it to the server before you switch to a live key."
   });
+  if (open2.length) out.push({ ...common, action: "review", id: `keys-open:${host2}`, outcome: "notice", entries: open2, change: OPEN_KEY, next: OPEN_NEXT });
   const lost = pages.filter((p) => "failed" in p).length;
   if (unread || lost) out.push({ ...common, action: "review", id: `unknown:keys:${host2}`, outcome: "unknown", change: `Not checked for keys: ${[lost && `${lost} of ${pages.length} pages`, unread && `${unread} of ${all2.length} script files`].filter(Boolean).join(" and ")} could not be read in full` });
   return out;
@@ -3032,13 +3109,13 @@ async function scan(cfg = loadConfig(), save2 = true) {
       return r.findings;
     }),
     guarded("remote MCP servers", "tooling", async () => {
-      const r = await toolSnapshots(inv), known = loadBaseline() ?? {}, fresh = r.items.filter((s) => !known[s.key]);
+      const r = await toolSnapshots(inv), known2 = loadBaseline() ?? {}, fresh = r.items.filter((s) => !known2[s.key]);
       if (fresh.length && save2) {
-        saveBaseline({ ...known, ...Object.fromEntries(fresh.map((s) => [s.key, toBaseline(s, "first run")])) });
+        saveBaseline({ ...known2, ...Object.fromEntries(fresh.map((s) => [s.key, toBaseline(s, "first run")])) });
         if (!firstRun) notes.push(`${fresh.length} remote MCP server${fresh.length > 1 ? "s'" : "'s"} tools were recorded as the starting point.`);
       }
       if (r.signin.length) notes.push(`These MCP servers need a sign-in, so changes to their tools can't be seen: ${r.signin.map((x) => quote(x, 60)).join(", ")}.`);
-      return [...changedSince(known, r.items.filter((s) => known[s.key])), ...r.findings];
+      return [...changedSince(known2, r.items.filter((s) => known2[s.key])), ...r.findings];
     }),
     guarded("packages", "package", async () => {
       const r = await checkPackages(repos, cfg);
@@ -3784,7 +3861,7 @@ var line = (args) => `node "${resolve3(process.argv[1] ?? "watch.mjs")}" ${args}
 var canApprove = (f) => f.outcome !== "ignore" && Boolean(f.plugin || f.baselineKeys);
 var many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 var looksRisky = (f) => canApprove(f) && Boolean(f.new_behaviour?.some((d) => d.strong));
-var KINDS2 = [
+var KINDS3 = [
   { title: "Look at the scripts first", has: looksRisky, all: null },
   { title: "Can run or act by themselves", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => ["hook", "script", "permission"].includes(p.type) || p.type === "network" && f.baselineKeys?.some((k) => k.startsWith("settings:")))), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
   { title: "MCP servers", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => p.type === "mcp")), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
@@ -3877,7 +3954,7 @@ async function approveInForms(args, ask2, install2 = applyPlugin, take = accept)
   };
   let single = items;
   if (items.length > 1) {
-    const kinds = KINDS2.map((k) => ({ ...k, items: [] }));
+    const kinds = KINDS3.map((k) => ({ ...k, items: [] }));
     for (const i of items) kinds.find((k) => k.has(i.f)).items.push(i);
     const some = kinds.filter((k) => k.items.length);
     const a = await show(
@@ -4033,8 +4110,8 @@ var isNews = (f) => ["security", "deadline", "affects", "broken", "update"].incl
 function news() {
   const d = loadDaily(), last = loadScan();
   if (!d || last && last.at >= d.at) return [];
-  const known = /* @__PURE__ */ new Set([...(last?.findings ?? []).map(key2), ...d.told]);
-  return d.findings.filter((f) => isNews(f) && !known.has(key2(f)));
+  const known2 = /* @__PURE__ */ new Set([...(last?.findings ?? []).map(key2), ...d.told]);
+  return d.findings.filter((f) => isNews(f) && !known2.has(key2(f)));
 }
 function markTold(fs) {
   const d = loadDaily();
