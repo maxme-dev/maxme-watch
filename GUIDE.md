@@ -33,7 +33,7 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 | AI models | Retired and retiring models named in your code, with file, line, date and suggested replacement |
 | Vendor changelogs | Entries from OpenAI, Anthropic, Supabase and Vercel that look like breaking changes, for projects that use them. If an entry names a field or endpoint found in your code, you get the file and line. You can add other vendors |
 | Packages | Known vulnerabilities, deprecated packages, and major versions behind, for npm and Python. Packages listed only in sample files, such as an agent skill's examples or test fixtures, are one note instead of an alarm each |
-| Keys in code | Passwords, tokens and private keys written in a project's files. You get the kind, file and line, never the key itself |
+| Keys in code | Passwords, tokens and private keys written in a project's files. Watch knows 62 kinds by their shape, such as OpenAI, Stripe, Google, GitHub and Vercel, and guesses at others from the name next to them. You get the kind, file and line, never the key itself |
 | Logins | Code that reads a cookie such as `admin_session` or `user_id` with no sign that its value is checked, for JavaScript, TypeScript and Python |
 | API addresses | A list to read, not an alarm: Next.js API routes and Supabase functions that change data, send something or cost money, with no sign that the caller is checked |
 | GitHub Actions | Workflows that could run a stranger's code or text while your keys are there, and outside actions without a fixed version |
@@ -111,7 +111,7 @@ Each check then does four things, without signing in. Only add sites you run.
 
 - **Protections:** reads what the home page tells browsers.
 - **Unknown code:** reads the home page and up to 19 more, from its links and the sitemap, and lists where they load code from. The first check shows you that list, because Watch can't tell whether it is safe. After that you hear only about a new place. Accept it with `/maxme-watch:approve` if you added it.
-- **Secret keys:** looks in those pages, and in the script files they name on your own address, for keys that belong on a server, such as a Stripe live key or a Supabase service role key. It names the kind and the file, never the key, and never tries one. Keys that are meant to be public are left alone.
+- **Secret keys:** looks in those pages, and in the script files they name on your own address, for keys that belong on a server, such as a Stripe live key or a Supabase service role key. It names the kind and the file, never the key, and never tries one. Most keys that are meant to be public are left alone. A Google API key is a note, because it is only safe in public when you have limited it.
 - **Public files:** asks for about 40 names that attackers try too, such as `/.env`, `/.git/HEAD` and `/backup.sql`. It reads the first 4 KB at most, to tell a real file from an error page, and keeps none of it.
 
 A firewall can take this for an attack and block your address for a while. The report then says what could not be checked.

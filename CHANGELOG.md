@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+
+- Watch now names 62 kinds of key instead of 14, in your code and on the websites you added. New are, for example, Google, GitLab, Vercel, Cloudflare, Hugging Face, OpenRouter, Notion, Linear, Shopify, Docker, PyPI and Sentry
+- A Google API key is only a note, because many are public on purpose. It tells you what to limit
+- In code it also finds a key written without quotes in a YAML file, as a fallback such as `process.env.X || "..."`, or as a password in a web address
+- A very large or hostile script on a website can no longer keep the key check busy for minutes
+- The new formats were checked against the rules of Betterleaks (MIT). See NOTICE.md
+
 ## 0.9.0
 
 - When a plugin or skill changes, Watch now says what its scripts newly do, with file and line. First come the things a harmful update would need: downloading and running code, hiding what runs, reading keys or passwords, making itself start again later, and bringing files that can't be read. Then the ordinary ones, such as a new program it starts

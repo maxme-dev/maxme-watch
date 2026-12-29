@@ -425,8 +425,8 @@ test("keys in code: public keys, placeholders and ordinary text are left alone",
   assert.deepEqual(secretsIn(jwt("anon")), []);
   assert.equal(secretsIn(jwt("service_role"))[0].name, "Supabase service role key");
   for (const s of ['const tokenUrl = "https://acme.test/oauth2/token/v1"', 'secret: "my-secret-goes-here-123"', 'const TOKEN_FILE = "./config/tokens-2026.json"', "password: string", `sk-${"x".repeat(40)}`]) assert.deepEqual(secretsIn(s), [], s);
-  assert.deepEqual(secretsIn(`NEXT_PUBLIC_MAP_KEY=${mix(30)}`, true), []);
-  assert.equal(secretsIn(`MAP_KEY=${mix(30)}`, true).length, 1);
+  assert.deepEqual(secretsIn(`NEXT_PUBLIC_MAP_KEY=${mix(30)}`, "env"), []);
+  assert.equal(secretsIn(`MAP_KEY=${mix(30)}`, "env").length, 1);
 });
 
 test("logins: a cookie that names a person has to be checked", () => {

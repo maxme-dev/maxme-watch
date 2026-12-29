@@ -1,34 +1,24 @@
 // Check 4: two risks in your own code. Keys and passwords left in files, and logins that trust a cookie nobody checked. No network.
 import { extname } from "node:path";
+import { KINDS } from "./keykinds.js";
 import { isSample, scanLines, sourceText, type Repo } from "./repos.js";
 import type { Finding, Match } from "./types.js";
 import { today } from "./util.js";
 
 // ---- Keys and passwords. What was found is never put in a finding, so it can't reach a report, a saved file or Claude.
 
-interface Secret { name: string; find: RegExp; test?: boolean }
-const SECRETS: Secret[] = [
-  { name: "AWS access key", find: /\bAKIA[A-Z0-9]{16}\b/g },
-  { name: "GitHub token", find: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{60,})/g },
-  { name: "Anthropic key", find: /\bsk-ant-[\w-]{24,}/g },
-  { name: "OpenAI key", find: /\bsk-(?!ant-)(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[A-Z])(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
-  { name: "Stripe live key", find: /\b[sr]k_live_[A-Za-z0-9]{16,}/g },
-  { name: "Stripe test key", find: /\b[sr]k_test_[A-Za-z0-9]{16,}/g, test: true },
-  { name: "Slack token", find: /\bxox[abeprs]-[A-Za-z0-9-]{20,}/g },
-  { name: "Slack webhook address", find: /hooks\.slack\.com\/services\/T\w+\/B\w+\/\w{16,}/g },
-  { name: "npm token", find: /\bnpm_[A-Za-z0-9]{36}\b/g },
-  { name: "Resend key", find: /\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}\b/g },
-  { name: "SendGrid key", find: /\bSG\.[\w-]{16,}\.[\w-]{32,}/g },
-  { name: "Telegram bot token", find: /\b\d{8,10}:AA[\w-]{33}\b/g },
-  { name: "Supabase secret key", find: /\b(?:sb_secret_[\w-]{20,}|sbp_[a-f0-9]{40})\b/g },
-  { name: "Database password", find: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^:\s/@"'`]+:[^@\s"'`]{6,}@[\w.-]+/g },
-];
 const JWT = /\beyJ[\w-]{10,}\.(eyJ[\w-]{10,})\.[\w-]{20,}/g;
 const PRIVATE_KEY = /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:\\[rn]|["'`,+\s])*[A-Za-z0-9+/=]{40,}/;
 /** A quoted value given to something named like a secret. */
 const NAMED = /(?:secret|token|api_?key|passw(?:or)?d|private_?key|access_?key)\w*["']?\s*(?::\s*string\s*)?[:=]\s*(["'`])([^"'`\s]{16,})\1/gi;
 /** The same in a .env file, where quotes are optional. */
 const ENV = /^\s*(?:export\s+)?(\w*(?:SECRET|TOKEN|KEY|PASSW(?:OR)?D)\w*)\s*=\s*["']?([^"'\s#]{16,})/;
+/** The same in a YAML file, without quotes. */
+const YAML = /^\s*(?:-\s+)?["']?([\w.-]*(?:secret|token|api[_-]?key|passw(?:or)?d|private[_-]?key|access[_-]?key)\w*)["']?\s*:\s*([^"'\s#{}[\]$&*!|>][^"'\s#{}[\]$]{15,})\s*(?:#.*)?$/i;
+/** A value to fall back on: process.env.JWT_SECRET || "...", or os.environ.get("JWT_SECRET", "..."). */
+const FALLBACK = /\b(\w{0,60}(?:secret|token|api_?key|passw(?:or)?d|private_?key|access_?key)\w*)["'\])]*\s*(?:\|\||\?\?|,)\s*(["'`])([^"'`\s]{16,})\2/gi;
+/** A password inside a web address. */
+const IN_URL = /\bhttps?:\/\/[^:\s/@"'`]{1,100}:([^@\s"'`/]{8,300})@[\w.-]+/g;
 const PUBLIC_NAME = /^(?:NEXT_PUBLIC|VITE|PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC)_|PUBLISHABLE|PUBLIC_KEY|SITE_KEY/i;
 const PLACEHOLDER = /example|placeholder|changeme|change[-_]me|replace|redacted|dummy|sample|your[-_]|my[-_]|xxx|\*\*\*|\.\.\.|<|\$\{|\{\{|%\(|123456|abcdef|user:pass|:password@|:postgres@|localhost|127\.0\.0\.1/i;
 
@@ -46,15 +36,25 @@ function serviceRole(payload: string): boolean {
   try { return (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { role?: unknown }).role === "service_role"; } catch { return false; }
 }
 
-/** What kinds of secret a line holds. */
-export function secretsIn(line: string, env = false): { name: string; sure: boolean; test: boolean }[] {
-  const out = new Map<string, { name: string; sure: boolean; test: boolean }>(), add = (name: string, sure: boolean, test = false) => out.set(name, { name, sure, test });
-  for (const s of SECRETS) for (const m of line.matchAll(s.find)) if (!fake(m[0])) add(s.name, true, s.test);
-  for (const m of line.matchAll(JWT)) if (serviceRole(m[1])) add("Supabase service role key", true);
+export interface Held { name: string; sure: boolean; test: boolean; open: boolean }
+/** Secrets that can be told by their shape. */
+function known(text: string): Map<string, Held> {
+  const out = new Map<string, Held>(), add = (name: string, test = false, open = false) => out.set(name, { name, sure: true, test, open });
+  for (const s of KINDS) for (const m of text.matchAll(s.find)) if (!fake(m[0])) { add(s.name, s.test, s.open); break; }
+  for (const m of text.matchAll(JWT)) if (serviceRole(m[1])) { add("Supabase service role key"); break; }
+  return out;
+}
+
+/** What kinds of secret a line holds. The guesses are only for lines: on a whole squeezed file they are slow and mostly wrong. */
+export function secretsIn(line: string, file: "env" | "yaml" | "" = ""): Held[] {
+  const out = known(line);
   if (!out.size) {
-    for (const m of line.matchAll(NAMED)) if (!fake(m[2]) && random(m[2])) add("Possible key or password", false);
-    const e = env ? line.match(ENV) : null;
-    if (e && !PUBLIC_NAME.test(e[1]) && !fake(e[2]) && random(e[2])) add("Possible key or password", false);
+    const maybe = (name = "Possible key or password") => out.set(name, { name, sure: false, test: false, open: false });
+    for (const m of line.matchAll(NAMED)) if (!fake(m[2]) && random(m[2])) maybe();
+    for (const m of line.matchAll(FALLBACK)) if (!PUBLIC_NAME.test(m[1]) && !fake(m[3]) && random(m[3])) maybe();
+    for (const m of line.matchAll(IN_URL)) if (!fake(m[0])) maybe("Possible password in a web address");
+    const e = file === "env" ? line.match(ENV) : file === "yaml" ? line.match(YAML) : null;
+    if (e && !PUBLIC_NAME.test(e[1]) && !fake(e[2]) && random(e[2])) maybe();
   }
   return [...out.values()];
 }
@@ -62,16 +62,18 @@ export function secretsIn(line: string, env = false): { name: string; sure: bool
 /** A private key in a text, unless it is an example. */
 const privateKey = (body: string) => { const m = body.match(PRIVATE_KEY); return m && !/example|xxxx|\.\.\./i.test(m[0]) ? m : null; };
 /** Kinds of secret in a page or script of a live site. Only the ones with a shape of their own: in squeezed code, everything else looks random. */
-export const liveSecrets = (body: string) => [...secretsIn(body).filter((s) => s.sure), ...(privateKey(body) ? [{ name: "Private key", sure: true, test: false }] : [])];
+export const liveSecrets = (body: string) => [...known(body).values(), ...(privateKey(body) ? [{ name: "Private key", sure: true, test: false, open: false }] : [])];
 
+/** Google uses one kind of key for maps on a public page and for paid services. */
+export const OPEN_KEY = "This kind of key may be public, as for a map or Firebase, but only if it is limited", OPEN_NEXT = "Look at the key in Google Cloud. Limit it to your own website or app, and to the services it needs. If it has no limits, or can use Gemini, make a new one and keep it on the server.";
 const DOCS = new Set([".md", ".mdx", ".txt", ".html"]);
 
 export function checkSecrets(repos: Repo[]): Finding[] {
   const out: Finding[] = [];
   for (const repo of repos) {
-    const hits = new Map<string, { name: string; file: string; sure: boolean; test: boolean; matches: Match[] }>();
-    const see = (name: string, sure: boolean, test: boolean, at: Omit<Match, "repo">) => {
-      const k = `${at.file}\0${name}`, h = hits.get(k) ?? { name, file: at.file, sure, test, matches: [] };
+    const hits = new Map<string, { name: string; file: string; sure: boolean; test: boolean; open: boolean; matches: Match[] }>();
+    const see = (name: string, sure: boolean, test: boolean, at: Omit<Match, "repo">, open = false) => {
+      const k = `${at.file}\0${name}`, h = hits.get(k) ?? { name, file: at.file, sure, test, open, matches: [] };
       h.matches.push({ repo: repo.name, ...at });
       hits.set(k, h);
     };
@@ -80,7 +82,7 @@ export function checkSecrets(repos: Repo[]): Finding[] {
       // Outside git nothing says which files are shared, and a .env file is where keys belong.
       if (isSample(at.file) || (!repo.git && envFile(at.file))) return;
       const doc = DOCS.has(extname(at.file).toLowerCase());
-      for (const s of secretsIn(line, envFile(at.file))) if (s.sure || (!doc && at.kind !== "test")) see(s.name, s.sure && at.kind !== "test", s.test || at.kind === "test", at);
+      for (const s of secretsIn(line, envFile(at.file) ? "env" : /\.ya?ml$/i.test(at.file) ? "yaml" : "")) if (s.sure || (!doc && at.kind !== "test")) see(s.name, s.sure && at.kind !== "test", s.test || at.kind === "test", at, s.open);
     });
     for (const f of repo.files) {
       if (isSample(f) || !/\.(?:pem|key|p8|json|[cm]?[jt]sx?|py|rb|go|ya?ml|toml|sh|env)$|(^|\/)(?:\.env[^/]*|id_[a-z0-9]+)$/i.test(f) || (!repo.git && (envFile(f) || /\.(?:pem|key|p8)$/i.test(f)))) continue;
@@ -88,9 +90,10 @@ export function checkSecrets(repos: Repo[]): Finding[] {
       if (body && m) see("Private key", true, false, { file: f, line: body.slice(0, m.index).split("\n").length, kind: "config" });
     }
     for (const h of hits.values()) out.push({
-      id: `secret:${repo.path}:${h.file}:${h.name}`, check: "code", item: `${h.name} in ${repo.name}/${h.file}`, outcome: h.test ? "notice" : "security", action: "replace", checked_at: today(), confidence: h.sure ? "high" : "low", matches: h.matches,
+      id: `secret:${repo.path}:${h.file}:${h.name}`, check: "code", item: `${h.name} in ${repo.name}/${h.file}`, outcome: h.test || h.open ? "notice" : "security", action: "replace", checked_at: today(), confidence: h.sure ? "high" : "low", matches: h.matches,
+      ...(h.open && h.sure ? { change: OPEN_KEY, next: OPEN_NEXT } : {
       change: h.sure ? "Written in the file, where anyone who can read the code can use it" : `This looks like a key or password written in ${h.matches[0].kind === "test" ? "a test, where most are made up" : "the file"}`,
-      next: `${h.sure ? "" : "Open the file to see if it is real. Some keys are meant to be public. If it is a secret: "}Make a new one, switch the old one off, and keep the new one outside the code. Deleting the line isn't enough, because git keeps the old version.`,
+      next: `${h.sure ? "" : "Open the file to see if it is real. Some keys are meant to be public. If it is a secret: "}Make a new one, switch the old one off, and keep the new one outside the code. Deleting the line isn't enough, because git keeps the old version.` }),
     });
   }
   return out;

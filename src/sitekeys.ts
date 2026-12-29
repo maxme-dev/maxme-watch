@@ -1,5 +1,5 @@
 // Check 5d: secret keys that your websites hand to every visitor. It reads the pages and the script files on the site's own address, only looks for the shape of a key, and never tries one.
-import { liveSecrets } from "./code.js";
+import { liveSecrets, OPEN_KEY, OPEN_NEXT } from "./code.js";
 import type { Fetch } from "./net.js";
 import { ownScripts, type Page } from "./pages.js";
 import { readText, type Home } from "./sites.js";
@@ -9,8 +9,8 @@ import { mapLimit, today } from "./util.js";
 const FILES = 150;
 export async function checkKeys({ host, url }: Home, pages: Page[], f: Fetch = fetch): Promise<Finding[]> {
   const origin = new URL(url).origin, common = { check: "site" as const, item: `website ${host}`, checked_at: today(), action: "replace" as const };
-  const found = new Map<string, { test: boolean; places: Set<string> }>(), files = new Set<string>();
-  const look = (text: string, where: string) => { for (const s of liveSecrets(text)) { const x = found.get(s.name) ?? { test: s.test, places: new Set() }; x.places.add(where); found.set(s.name, x); } };
+  const found = new Map<string, { test: boolean; open: boolean; places: Set<string> }>(), files = new Set<string>();
+  const look = (text: string, where: string) => { for (const s of liveSecrets(text)) { const x = found.get(s.name) ?? { test: s.test, open: s.open, places: new Set() }; x.places.add(where); found.set(s.name, x); } };
   for (const p of pages) if ("html" in p) {
     look(p.html, `the page ${new URL(p.url).pathname}`);
     for (const s of ownScripts(p.html, p.url)) files.add(s);
@@ -41,12 +41,13 @@ export async function checkKeys({ host, url }: Home, pages: Page[], f: Fetch = f
       miss();
     } catch { miss(); }
   });
-  const out: Finding[] = [], entries = (test: boolean) => [...found].filter(([, x]) => x.test === test).map(([name, x]) => { const at = [...x.places].sort(); return `${name}, in ${at[0]}${at.length > 1 ? ` and ${at.length - 1} more` : ""}`; }).sort();
-  const live = entries(false), test = entries(true);
+  const out: Finding[] = [], entries = (want: (x: { test: boolean; open: boolean }) => boolean) => [...found].filter(([, x]) => want(x)).map(([name, x]) => { const at = [...x.places].sort(); return `${name}, in ${at[0]}${at.length > 1 ? ` and ${at.length - 1} more` : ""}`; }).sort();
+  const live = entries((x) => !x.test && !x.open), test = entries((x) => x.test), open = entries((x) => x.open);
   if (live.length) out.push({ ...common, id: `keys:${host}`, outcome: "security", entries: live, change: `It hands every visitor ${live.length > 1 ? `${live.length} kinds of secret key` : "a secret key"}`,
     next: "Act as if others have it: make a new one, switch the old one off, and look at what it was used for. Then move the code that needs it to the server. Taking it off the page is not enough. If the page only shows a made-up key, as in a manual, hide this one." });
   if (test.length) out.push({ ...common, id: `keys-test:${host}`, outcome: "notice", entries: test, change: "It hands every visitor a test key. That costs no money, but a live key in the same place would be public too",
     next: "Move the code that needs it to the server before you switch to a live key." });
+  if (open.length) out.push({ ...common, action: "review", id: `keys-open:${host}`, outcome: "notice", entries: open, change: OPEN_KEY, next: OPEN_NEXT });
   const lost = pages.filter((p) => "failed" in p).length;
   if (unread || lost) out.push({ ...common, action: "review", id: `unknown:keys:${host}`, outcome: "unknown", change: `Not checked for keys: ${[lost && `${lost} of ${pages.length} pages`, unread && `${unread} of ${all.length} script files`].filter(Boolean).join(" and ")} could not be read in full` });
   return out;
