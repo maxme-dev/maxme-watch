@@ -49,6 +49,6 @@ When you run a check in Claude Code, its report becomes part of that conversatio
 
 ## What it keeps
 
-Files in `~/.maxme-watch`: your settings, the starting point, your decisions, the last report, the last daily check and downloaded plugin copies. While a fix is open, also a copy of that project and the logs of its checks. `fix drop` removes both. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. A key found in your code or on your website is never saved or shown: only its kind and where it is. What is inside a public file on your website isn't either: only its name and kind. Delete the folder at any time to remove everything.
+Files in `~/.maxme-watch`: your settings, the starting point (with a list of what your plugins' and skills' scripts do, such as "starts git", but none of their text), your decisions, the last report, the last daily check and downloaded plugin copies. While a fix is open, also a copy of that project and the logs of its checks. `fix drop` removes both. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. A key found in your code or on your website is never saved or shown: only its kind and where it is. What is inside a public file on your website isn't either: only its name and kind. Delete the folder at any time to remove everything.
 
 Questions: [open an issue](https://github.com/maxme-dev/maxme-watch/issues).

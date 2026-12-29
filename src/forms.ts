@@ -31,7 +31,9 @@ export const canApprove = (f: Finding) => f.outcome !== "ignore" && Boolean(f.pl
 
 const many = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 /** Kinds that get one answer together. What can run or act by itself is a kind of its own; very new versions are never accepted together. */
+const looksRisky = (f: Finding) => canApprove(f) && Boolean(f.new_behaviour?.some((d) => d.strong));
 const KINDS: { title: string; has: (f: Finding) => boolean; all: ((n: number) => string) | null }[] = [
+  { title: "Look at the scripts first", has: looksRisky, all: null },
   { title: "Can run or act by themselves", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => ["hook", "script", "permission"].includes(p.type) || (p.type === "network" && f.baselineKeys?.some((k) => k.startsWith("settings:"))))), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
   { title: "MCP servers", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => p.type === "mcp")), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
   { title: "Other changes", has: (f) => !f.plugin && canApprove(f), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },

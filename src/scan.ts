@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { tally } from "./behaviour.js";
 import { checkModels, checkVendors, retirements } from "./api.js";
 import { checkClis } from "./clis.js";
 import { checkClouds } from "./cloud.js";
@@ -22,10 +23,11 @@ import { checkWorkflows } from "./workflows.js";
 
 const ORDER: Outcome[] = ["security", "changed", "deadline", "affects", "broken", "update", "notice", "wait", "unknown", "ignore"];
 
-export const toBaseline = (s: Snapshot, by: BaselineEntry["approved_by"]): BaselineEntry => ({ hash: s.hash, label: s.label, version: s.version, powers: s.powers, files: s.files, approved_at: new Date().toISOString(), approved_by: by });
+export const toBaseline = (s: Snapshot, by: BaselineEntry["approved_by"]): BaselineEntry => ({ hash: s.hash, label: s.label, version: s.version, powers: s.powers, files: s.files, ...(s.does ? { does: tally(s.does()) } : {}), approved_at: new Date().toISOString(), approved_by: by });
 
+const serious = (f: Finding) => Boolean(f.new_behaviour?.some((d) => d.strong));
 export function sortFindings(fs: Finding[]): Finding[] {
-  return [...fs].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || Number(Boolean(b.new_powers?.length)) - Number(Boolean(a.new_powers?.length)) || a.item.localeCompare(b.item));
+  return [...fs].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || Number(serious(b)) - Number(serious(a)) || Number(Boolean(b.new_powers?.length)) - Number(Boolean(a.new_powers?.length)) || a.item.localeCompare(b.item));
 }
 
 /** Keeps one check's crash from hiding the others. */
@@ -41,6 +43,9 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
   const inv = inventory(present), now = snapshot(inv), was = loadBaseline(), firstRun = !was;
   const start = Object.fromEntries(now.items.map((s) => [s.key, toBaseline(s, "first run")])), more = adopt(was ?? start, now.items), base = more ?? was!;
   if (more && (was || save)) saveBaseline(more);
+  // Entries from before 0.9.0 have no record of what the scripts do. Nothing changed in these, so it can be added.
+  const old = was ? now.items.filter((s) => s.does && base[s.key]?.hash === s.hash && !base[s.key].does) : [];
+  if (old.length && save) { for (const s of old) base[s.key].does = tally(s.does!()); saveBaseline(base); }
   if (was) findings.push(...changedSince(base, now.items));
   findings.push(...startingPoint(present, base, now.items));
   for (const p of [...inv.problems, ...now.problems]) findings.push({ id: `unknown:read:${p}`, check: "tooling", item: "your Claude setup", change: `Not checked: ${p}`, outcome: "unknown", action: "review", checked_at: today() });
@@ -79,6 +84,7 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
   ]);
   findings.push(...parts.flat());
 
+  if (findings.some((f) => f.new_behaviour)) notes.push("What a script does was found by reading it, not by running it. A script can hide things, so an empty list doesn't mean that it is safe.");
   notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
   if (repos.length) notes.push("The key, login, API address and GitHub Actions checks look for known patterns in the current files. They can miss things, and they don't read git history.");

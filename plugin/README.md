@@ -42,10 +42,10 @@ If a lookup fails, the report says so. It never counts as "no problems".
 
 | Area | What it reports |
 | --- | --- |
-| Plugins | New versions, with the hooks, permissions, MCP servers, scripts and web addresses each update would add. Also what changed on disk since you last accepted it, and marketplaces that update plugins without asking |
+| Plugins | New versions, with the hooks, permissions, MCP servers, scripts and web addresses each update would add, and what its scripts would newly do, with file and line. Also what changed on disk since you last accepted it, and marketplaces that update plugins without asking |
 | Command-line tools | Newer versions of Claude Code, Codex, Gemini, GitHub, Supabase, Vercel, Netlify, Wrangler, Firebase, Stripe, npm, pnpm, Bun and uv, if you have them. Also when your Node version stops getting security fixes. You can add others |
 | Remote MCP servers | Tools that were added, removed or reworded, for servers that need no sign-in |
-| Skills, MCP servers, hooks | Changes since you last accepted them, outdated or deprecated server packages, servers that can start a new version by themselves, broken links |
+| Skills, MCP servers, hooks | Changes since you last accepted them, with what a skill's changed scripts newly do, outdated or deprecated server packages, servers that can start a new version by themselves, broken links |
 | Files that run by themselves | In projects you add: a VS Code task that starts when the folder opens, hooks and MCP servers for Gemini, Cursor and Codex, Cursor rules that always apply, and skills kept in the project. Also Claude settings that start a command or send Claude's traffic to another address. The first check shows what already runs by itself, then you hear about new and changed ones |
 | AI models | Retired and retiring models named in your code, with file, line, date and suggested replacement |
 | Vendor changelogs | Entries from OpenAI, Anthropic, Supabase and Vercel that look like breaking changes, for projects that use them. If an entry names a field or endpoint found in your code, you get the file and line. You can add other vendors |
@@ -57,6 +57,20 @@ If a lookup fails, the report says so. It never counts as "no problems".
 | Waiting time | Projects whose package manager would install a version in its first hours, when a stolen package is most often still online. For npm, pnpm, Yarn, Bun, uv and Poetry, with the setting that changes it |
 | Cloud accounts | Security settings of a Supabase project or a Vercel team, such as a table anyone can read, or previews anyone can open. Only for accounts you add |
 | Your websites | Missing browser protections: HSTS, CSP, protection against being shown inside another site, and `nosniff`. Code that the pages load from a place they didn't use before. Files anyone can download that should not be public, such as `.env`, `.git` or a database copy. Secret keys in the pages or their scripts. Only for sites you add |
+
+### What scripts newly do
+
+When a plugin or skill changes, Watch compares its old and new scripts and lists what is new. These come first, under "Look at this first":
+
+- It downloads code and runs it straight away
+- It hides what it runs: decoded text run as code, scrambled names, invisible characters
+- It names a place that holds keys or passwords, such as `~/.ssh`, the macOS keychain or your browser's saved passwords
+- It names a place that makes things run by themselves later, such as `.zshrc`, start-up items, git hooks or Claude Code's settings
+- It brings a program or a `node_modules` folder that Watch can't read
+
+Then come the ordinary things: programs it starts, settings with keys that it reads, files it writes or deletes, and whether it uses the internet. An update from the first list is never installed or accepted together with others.
+
+Watch reads the scripts and never runs them. A good reason is common, so look at the line before you decide. Watch lists its own updates too: its code names many of these places because it looks for them.
 
 New releases wait 7 days before Watch suggests them. Security fixes skip the wait, never the approval.
 
@@ -209,7 +223,7 @@ To quiet it: hide a finding with `/maxme-watch:approve` and its number, or use `
 
 ## How approval works
 
-Type `/maxme-watch:approve`. A form lists what waits, with one choice for each kind: accept all of them, choose one by one, or decide later. New hooks, scripts and permissions are a kind of their own, and very new versions are never accepted together. "Choose one by one" shows everything about each finding, where you can also hide it. Nothing is chosen beforehand. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part.
+Type `/maxme-watch:approve`. A form lists what waits, with one choice for each kind: accept all of them, choose one by one, or decide later. Scripts that need a look first are a kind of their own, and so are new hooks, scripts and permissions. The first kind, and very new versions, are never accepted together. "Choose one by one" shows everything about each finding, where you can also hide it. Nothing is chosen beforehand. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part.
 
 The terminal version of Claude Code cuts off long forms, so there you get a line to paste in a terminal instead. The terminal commands `approve`, `ignore` and `snooze` still work, and refuse to run inside Claude Code.
 
@@ -233,7 +247,7 @@ A check never sends your code, file names or settings. `/maxme-watch:fix` does p
 - See connectors you added on claude.ai, or the tools of MCP servers that need a sign-in. The report names those servers
 - Check command-line tools it doesn't know. Add them yourself
 - Tell whether what you had on the first run was safe. It records that as the starting point
-- Read what a script does. It shows that a script is new or changed, not that it's harmful
+- Tell whether a script is harmful. It looks for known patterns in plugins and skills, so a script that hides well gets through, and an empty list doesn't mean safe. It doesn't read `node_modules`, instructions written for Claude, or scripts that a hook of your own starts
 - Follow every file an AI tool reads. It looks in the main folder of a project, not in folders below it. It doesn't report changes to `CLAUDE.md` or `AGENTS.md`, or a reworded skill in a project, because those change all the time
 - Promise that a fix is right. It shows what your tests say, and many projects have few. Read the pull request before you merge
 - Prove that an API change is safe for you. It looks for the names an entry mentions, so it misses changes described only in words, and calls built from variables

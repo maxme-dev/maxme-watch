@@ -1,5 +1,5 @@
 import type { Scan } from "./state.js";
-import type { Finding, Outcome, Power } from "./types.js";
+import type { Does, Finding, Outcome, Power } from "./types.js";
 import { quote } from "./util.js";
 
 const TITLES: Record<Outcome, string> = {
@@ -8,10 +8,14 @@ const TITLES: Record<Outcome, string> = {
 };
 const POWER: Record<Power["type"], string> = { hook: "runs by itself", permission: "pre-approved tool", mcp: "MCP server", network: "contacts", script: "script" };
 
+const DOES: Record<Does["kind"], string> = { download: "downloads and runs", hidden: "hides what it runs:", secret: "names or reads", startup: "names", unread: "has", run: "starts", eval: "runs", write: "", connect: "connects" };
+const says = (d: Does) => `${`${DOES[d.kind]} ${quote(d.detail, 100)}`.trim()} (${quote(d.file, 100)}${d.line ? `:${d.line}` : ""})`;
+
 /** One line for a list of findings. */
 export function brief(f: Finding, n: number): string {
   const ps = f.new_powers ?? [], more = ps.length - 2;
-  return `${n}. ${quote(f.item, 100)}${f.installed && f.available ? ` ${quote(f.installed, 30)} → ${quote(f.available, 30)}` : ""}${ps.length ? `: ${ps.slice(0, 2).map((p) => `${f.check === "site" ? "loads" : POWER[p.type]} “${quote(p.detail, 80)}”`).join("; ")}${more > 0 ? `; and ${more} more` : ""}` : ""}`;
+  const risky = f.new_behaviour?.filter((d) => d.strong) ?? [];
+  return `${n}. ${quote(f.item, 100)}${f.installed && f.available ? ` ${quote(f.installed, 30)} → ${quote(f.available, 30)}` : ""}${ps.length ? `: ${ps.slice(0, 2).map((p) => `${f.check === "site" ? "loads" : POWER[p.type]} “${quote(p.detail, 80)}”`).join("; ")}${more > 0 ? `; and ${more} more` : ""}` : ""}${risky.length ? `${ps.length ? "; " : ": "}${risky.slice(0, 2).map(says).join("; ")}${risky.length > 2 ? `; and ${risky.length - 2} more to look at` : ""}` : ""}`;
 }
 
 export function describe(f: Finding, n: number, long = false): string {
@@ -23,6 +27,11 @@ export function describe(f: Finding, n: number, long = false): string {
     const ps = [...f.new_powers].sort((a, b) => ["hook", "mcp", "permission", "network", "script"].indexOf(a.type) - ["hook", "mcp", "permission", "network", "script"].indexOf(b.type));
     add(`${f.check === "site" ? "Loads code from" : "New powers"} (${ps.length}): ${ps.slice(0, cap).map((p) => `${f.check === "site" ? "" : `${POWER[p.type]} `}“${quote(p.detail, long ? 200 : 90)}”`).join("; ")}${ps.length > cap ? `; and ${ps.length - cap} more` : ""}`);
   } else if (f.plugin) add("No new hooks, permissions, MCP servers, scripts or addresses found");
+  if (f.new_behaviour?.length) {
+    const strong = f.new_behaviour.filter((d) => d.strong), rest = f.new_behaviour.filter((d) => !d.strong), lead = f.behaviour_whole ? "in the changed files" : "new in the scripts";
+    if (strong.length) add(`Look at this first, ${lead} (${strong.length}): ${strong.slice(0, cap).map(says).join("; ")}${strong.length > cap ? `; and ${strong.length - cap} more` : ""}`);
+    if (rest.length) add(`${strong.length ? "Also" : `What is`} ${lead} (${rest.length}): ${rest.slice(0, cap).map(says).join("; ")}${rest.length > cap ? `; and ${rest.length - cap} more` : ""}`);
+  }
   if (f.changed_files?.length) add(`${f.id.startsWith("changed:tools:") ? "Tools" : "Files"} changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", …" : ""}`);
   if (f.packages?.length) add(`${f.packages.slice(0, long ? 200 : 8).map((x) => quote(x, 80)).join(", ")}${!long && f.packages.length > 8 ? `, and ${f.packages.length - 8} more (all of them: list --json)` : ""}`);
   if (f.entries?.length) { const n = long ? 60 : 4; f.entries.slice(0, n).forEach((e) => add(quote(e, 200))); if (f.entries.length > n) add(`and ${f.entries.length - n} more (all of them: list --json)`); }

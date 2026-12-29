@@ -9,13 +9,15 @@ const SCRIPT = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".py", ".sh", ".ba
 const MAX_READ = 5 * 1024 * 1024;
 
 export interface TreeFile { hash: string; text: string; script: boolean }
-export interface Tree { files: Map<string, TreeFile>; hash: string; unread: string[] }
+export interface Tree { files: Map<string, TreeFile>; hash: string; unread: string[]; packages?: boolean }
 
 export function readTree(root: string): Tree {
   const files = new Map<string, TreeFile>(), unread: string[] = [];
   const top = realpathSync(root);
+  let packages = false;
   const walk = (dir: string, prefix: string, depth: number) => {
     for (const name of readdirSync(dir).sort()) {
+      if (name === "node_modules") packages = true;
       if (SKIP.has(name)) continue;
       const full = join(dir, name), rel = prefix + name;
       let st = lstatSync(full);
@@ -40,7 +42,7 @@ export function readTree(root: string): Tree {
     }
   };
   walk(top, "", 0);
-  return { files, unread, hash: sha([...files].map(([p, f]) => `${p}\0${f.hash}`).join("\n")) };
+  return { files, unread, packages, hash: sha([...files].map(([p, f]) => `${p}\0${f.hash}`).join("\n")) };
 }
 
 export function hookPowers(hooks: unknown): Power[] {

@@ -1,6 +1,8 @@
 export type Outcome = "security" | "changed" | "deadline" | "affects" | "broken" | "update" | "notice" | "wait" | "unknown" | "ignore";
 export type Action = "update" | "replace" | "remove" | "wait" | "review";
 export interface Power { type: "hook" | "permission" | "mcp" | "network" | "script"; detail: string }
+/** Something a script does, and the first place it does it. `strong` is what a harmful update would need. */
+export interface Does { kind: "download" | "hidden" | "secret" | "startup" | "unread" | "run" | "eval" | "write" | "connect"; detail: string; file: string; line?: number; times?: number; strong?: boolean }
 export interface Match { repo: string; file: string; line: number; kind: "live" | "config" | "doc" | "test" }
 
 export interface Finding {
@@ -18,6 +20,10 @@ export interface Finding {
   scopes?: string[];
   new_powers?: Power[];
   changed_files?: string[];
+  /** What the scripts do now and didn't before. */
+  new_behaviour?: Does[];
+  /** Set when there was no earlier record, so `new_behaviour` is everything the changed files do. */
+  behaviour_whole?: boolean;
   matches?: Match[];
   packages?: string[];
   /** Changelog entries, newest first. */
@@ -50,4 +56,4 @@ export interface Inventory {
   /** The projects this was read for. */
   repos?: string[];
 }
-export interface BaselineEntry { hash: string; label: string; version?: string; powers: Power[]; files?: Record<string, string>; approved_at: string; approved_by: "first run" | "you" }
+export interface BaselineEntry { hash: string; label: string; version?: string; powers: Power[]; files?: Record<string, string>; does?: Record<string, number>; approved_at: string; approved_by: "first run" | "you" }

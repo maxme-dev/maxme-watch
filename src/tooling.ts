@@ -1,22 +1,27 @@
 // Check 1: plugins, skills, MCP servers and hooks.
 import { existsSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
+import { behaviours, gained, tally } from "./behaviour.js";
 import { checkout, inside, npmInfo, pypiInfo, repoUrl, type Checkout, type PackageInfo, type Result } from "./net.js";
 import type { Config } from "./state.js";
 import { isPrivate } from "./state.js";
 import { startupOf } from "./startup.js";
 import { addedPowers, changedFiles, describeMcp, fileHashes, hookPowers, powers, readTree, type Tree } from "./tree.js";
-import type { BaselineEntry, Finding, Inventory, Plugin } from "./types.js";
+import type { BaselineEntry, Does, Finding, Inventory, Plugin } from "./types.js";
 import { daysSince, isObject, mapLimit, quote, readJson, sha, tilde, today } from "./util.js";
 import { compare, isStable, newest } from "./versions.js";
 
-export interface Snapshot extends Omit<BaselineEntry, "approved_at" | "approved_by"> { key: string }
+export interface Snapshot extends Omit<BaselineEntry, "approved_at" | "approved_by" | "does"> { key: string; does?: () => Does[] }
 
 /** Everything that can change without you: what it is now, to compare with what you last accepted. No network. */
 export function snapshot(inv: Inventory): { items: Snapshot[]; problems: string[] } {
   const items: Snapshot[] = [], problems: string[] = [];
   const folder = (key: string, label: string, path: string, version?: string) => {
-    try { const t = readTree(path); items.push({ key, label, version, hash: t.hash, powers: powers(t), files: fileHashes(t) }); } catch { problems.push(`${label}: its files could not be read`); }
+    try {
+      const t = readTree(path);
+      let read: Does[] | undefined; // reading every script takes a moment, so only when something changed
+      items.push({ does: () => (read ??= behaviours(t)), key, label, version, hash: t.hash, powers: powers(t), files: fileHashes(t) });
+    } catch { problems.push(`${label}: its files could not be read`); }
   };
   for (const p of inv.plugins) for (const i of p.installs) {
     if (!existsSync(i.path)) continue; // reported as broken by the check
@@ -37,10 +42,12 @@ export function changedSince(base: Record<string, BaselineEntry>, now: Snapshot[
     const was = base[s.key];
     if (was?.hash === s.hash) continue;
     const version = was?.version && s.version && was.version !== s.version ? ` from ${quote(was.version, 40)} to ${quote(s.version, 40)}` : "";
+    const now = s.does?.() ?? [], touched = (file: string) => !was?.files || was.files[file] !== s.files?.[file];
+    const does = was?.does ? gained(was.does, now, touched) : gained({}, now, touched);
     const f: Finding = {
       id: `changed:${s.key}`, check: "tooling", item: s.label, outcome: "changed", action: "review", checked_at: today(),
       change: was ? `Changed${version} since you accepted it` : "New since you last accepted your setup",
-      installed: s.version, new_powers: addedPowers(was?.powers ?? [], s.powers), changed_files: was?.files && s.files ? changedFiles(was.files, s.files) : [],
+      installed: s.version, new_powers: addedPowers(was?.powers ?? [], s.powers), changed_files: was?.files && s.files ? changedFiles(was.files, s.files) : [], new_behaviour: does, behaviour_whole: Boolean(was && !was.does) || undefined,
       baselineKeys: [s.key], seen: { [s.key]: s.hash }, next: s.key.startsWith("tools:") ? "Claude reads these tool descriptions, so a changed one can change what it does. If you expected this, accept it. If not, turn the server off until you know why." : "If you expected this, accept it. If not, look at the files before you use it again.",
     };
     // The same plugin at the same content in several scopes is one finding.
@@ -146,12 +153,14 @@ export async function checkPlugins(inv: Inventory, cfg: Config): Promise<Finding
       // Claude Code goes by the version, so a content change under the same version never arrives.
       const behind = old.filter((o) => o.tree.hash !== next.tree.hash && o.install.version !== next.version);
       if (!behind.length) continue;
-      const gained = addedPowers(behind.flatMap((b) => powers(b.tree)).filter((x, _, all) => behind.length === 1 || all.filter((y) => y.type === x.type && y.detail === x.detail).length === behind.length), powers(next.tree));
+      const powersGained = addedPowers(behind.flatMap((b) => powers(b.tree)).filter((x, _, all) => behind.length === 1 || all.filter((y) => y.type === x.type && y.detail === x.detail).length === behind.length), powers(next.tree));
+      const before = behind.map((b) => tally(behaviours(b.tree))), had = Object.fromEntries(Object.keys(before[0]).filter((k) => before.every((b) => k in b)).map((k) => [k, Math.min(...before.map((b) => b[k]))]));
+      const does = gained(had, behaviours(next.tree), (file) => behind.some((b) => b.tree.files.get(file)?.hash !== next.tree.files.get(file)?.hash));
       const young = next.date ? daysSince(next.date) < cfg.waitDays : false;
       out.push({
         id: `update:plugin:${p.id}`, check: "tooling", item, outcome: young ? "wait" : "update", action: young ? "wait" : "update", checked_at: today(), confidence: "high",
         change: "A newer version is available", installed: [...new Set(behind.map((b) => b.install.version))].join(", "), available: next.version, released_at: next.date?.slice(0, 10), source_url: next.url,
-        scopes: behind.map((b) => b.install.scope + (b.install.projectPath ? ` ${tilde(b.install.projectPath)}` : "")), new_powers: gained,
+        scopes: behind.map((b) => b.install.scope + (b.install.projectPath ? ` ${tilde(b.install.projectPath)}` : "")), new_powers: powersGained, new_behaviour: does,
         changed_files: changedFiles(fileHashes(behind[0].tree), fileHashes(next.tree)),
         plugin: { id: p.id, hash: next.tree.hash, installs: behind.map((b) => ({ scope: b.install.scope, projectPath: b.install.projectPath })) },
         next: next.tree.unread.length ? `${next.tree.unread.length} linked files could not be compared; open the source first.` : !next.date ? "Its release date is unknown, so the waiting period was not checked." : undefined,

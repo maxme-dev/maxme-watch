@@ -15,7 +15,7 @@ export function sessionMessage(cwd: string): string | null {
   if (!base) return "MAXME Watch hasn't checked your setup yet. Run /maxme-watch:check.";
   const now = snapshot(inventory(cfg.repos)).items, more = adopt(base, now);
   if (more) { saveBaseline(more); base = more; }
-  const changed = changedSince(base, now), risky = changed.filter((f) => f.new_powers?.length);
+  const changed = changedSince(base, now), risky = changed.filter((f) => f.new_powers?.length || f.new_behaviour?.some((d) => d.strong));
   const fresh = news(), urgentNew = fresh.filter((f) => f.outcome === "security").length;
   const found = fresh.length ? `the daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgentNew ? `, ${urgentNew} about security` : ""}: ${fresh.slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}` : "";
   markTold(fresh);
