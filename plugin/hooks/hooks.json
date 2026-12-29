@@ -1,8 +1,13 @@
 {
-  "description": "Says at session start when something changed since you last accepted your setup",
+  "description": "Says at session start when something changed since you last accepted your setup, and runs the daily check if you turned it on",
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/watch.mjs\" session-start", "timeout": 15 }] }
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/watch.mjs\" session-start", "timeout": 15 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/watch.mjs\" session-daily", "async": true }
+        ]
+      }
     ]
   }
 }

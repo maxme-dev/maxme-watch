@@ -7,8 +7,8 @@ import { CLIS, TOOL_SOURCE } from "./clis.js";
 import { getText } from "./net.js";
 import { digest } from "./report.js";
 import { scan } from "./scan.js";
-import { sessionStart } from "./session.js";
-import { loadConfig, loadScan, saveConfig, stateDir } from "./state.js";
+import { sessionDaily, sessionStart } from "./session.js";
+import { loadBaseline, loadConfig, loadScan, saveConfig, stateDir } from "./state.js";
 import { tilde } from "./util.js";
 
 const HELP = `MAXME Watch: what changed under your Claude setup and projects.
@@ -18,6 +18,7 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   add <folder>...          watch a project
   repos                    list watched projects
   private <name>...        never send these package names anywhere (@scope/* works)
+  daily on                 run a full check by itself, in the first session of each day
   exclude <folder>...      stay quiet at session start in this folder
   vendors                  list the changelogs it can read
   vendor add <name> <address> [--package <name>] [--host <host>]
@@ -29,6 +30,7 @@ Only you, in your own terminal:
   approve <number>...      install a reviewed plugin update, or accept a change
   ignore <number>...       hide a finding until something about it changes
   snooze <number> [days]   hide it for a while (14 days)
+  daily off                stop the daily check
   remove <folder>...       stop watching a project
   vendor remove <name>     stop reading a changelog you added
   tool remove <command>    stop checking a tool you added
@@ -87,7 +89,14 @@ async function main([cmd, ...args]: string[]): Promise<number> {
     }
     case "approve": return approve(args);
     case "ignore": case "snooze": return hide(cmd, args);
+    case "daily": {
+      if (args[0] === "off") { const no = refusal(); if (no) { console.error(no); return 2; } }
+      else if (args[0] !== "on") { console.log(`The daily check is ${cfg.daily ? "on" : "off"}. Use: daily on, or daily off`); return args.length ? 2 : 0; }
+      saveConfig({ ...cfg, daily: args[0] === "on" });
+      console.log(args[0] === "off" ? "The daily check is off." : `The daily check is on. It runs in the background of the first Claude Code session of each day.${loadBaseline() ? "" : " Run a check yourself first: that records your starting point."}`); return 0;
+    }
     case "session-start": sessionStart(); return 0;
+    case "session-daily": await sessionDaily(); return 0;
     default: process.stdout.write(HELP); return cmd && !["help", "--help", "-h"].includes(cmd) ? 2 : 0;
   }
 }

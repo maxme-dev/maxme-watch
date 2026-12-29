@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- `daily on` runs a full check by itself, in the background of the first Claude Code session of each day. It is off until you turn it on, and never changes your setup or your last report
+- The session line names what the daily check found, once, including deadlines and updates
+- An MCP server with an empty address is reported as not set up, not as insecure
+
 ## 0.2.0
 
 - Checks versions of command-line tools, including Claude Code, and when Node stops getting security fixes. `tool add` adds more

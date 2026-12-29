@@ -23,14 +23,14 @@ async function guarded(name: string, check: Finding["check"], job: () => Promise
   try { return await job(); } catch (e) { return [{ id: `unknown:check:${name}`, check, item: name, change: `Not checked: this check stopped with an error (${(e as Error).message.slice(0, 120)})`, outcome: "unknown", action: "review", checked_at: today() }]; }
 }
 
-export async function scan(cfg: Config = loadConfig()): Promise<Scan> {
+export async function scan(cfg: Config = loadConfig(), save = true): Promise<Scan> {
   const notes: string[] = [], findings: Finding[] = [];
   const present = cfg.repos.filter((r) => existsSync(r));
   for (const r of cfg.repos.filter((x) => !present.includes(x))) findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder is missing", outcome: "unknown", action: "review", checked_at: today(), next: `Stop watching it with: watch remove ${tilde(r)}` });
 
   const inv = inventory(present), now = snapshot(inv), base = loadBaseline(), firstRun = !base;
-  if (firstRun) saveBaseline(Object.fromEntries(now.items.map((s) => [s.key, toBaseline(s, "first run")])));
-  else findings.push(...changedSince(base, now.items));
+  if (firstRun && save) saveBaseline(Object.fromEntries(now.items.map((s) => [s.key, toBaseline(s, "first run")])));
+  if (base) findings.push(...changedSince(base, now.items));
   for (const p of [...inv.problems, ...now.problems]) findings.push({ id: `unknown:read:${p}`, check: "tooling", item: "your Claude setup", change: `Not checked: ${p}`, outcome: "unknown", action: "review", checked_at: today() });
 
   const repos: Repo[] = [];
@@ -52,7 +52,7 @@ export async function scan(cfg: Config = loadConfig()): Promise<Scan> {
     guarded("command-line tools", "tooling", async () => { const r = await checkClis(cfg); if (r.checked.length) notes.push(`Command-line tools checked: ${r.checked.join(", ")}.`); return r.findings; }),
     guarded("remote MCP servers", "tooling", async () => {
       const r = await toolSnapshots(inv), known = loadBaseline() ?? {}, fresh = r.items.filter((s) => !known[s.key]);
-      if (fresh.length) { saveBaseline({ ...known, ...Object.fromEntries(fresh.map((s) => [s.key, toBaseline(s, "first run")])) }); if (!firstRun) notes.push(`${fresh.length} remote MCP server${fresh.length > 1 ? "s'" : "'s"} tools were recorded as the starting point.`); }
+      if (fresh.length && save) { saveBaseline({ ...known, ...Object.fromEntries(fresh.map((s) => [s.key, toBaseline(s, "first run")])) }); if (!firstRun) notes.push(`${fresh.length} remote MCP server${fresh.length > 1 ? "s'" : "'s"} tools were recorded as the starting point.`); }
       if (r.signin.length) notes.push(`These MCP servers need a sign-in, so changes to their tools can't be seen: ${r.signin.map((x) => quote(x, 60)).join(", ")}.`);
       return [...changedSince(known, r.items.filter((s) => known[s.key])), ...r.findings];
     }),
@@ -68,6 +68,6 @@ export async function scan(cfg: Config = loadConfig()): Promise<Scan> {
   const decisions = loadDecisions(), seen = new Set<string>(), unique = findings.filter((f) => !seen.has(f.id) && seen.add(f.id));
   const shown = unique.filter((f) => f.outcome !== "ignore" && !isHidden(f, decisions));
   const result: Scan = { at: new Date().toISOString(), findings: sortFindings(shown), notes, firstRun, ignored: unique.length - shown.length };
-  saveScan(result);
+  if (save) saveScan(result);
   return result;
 }
