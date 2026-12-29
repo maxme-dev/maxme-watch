@@ -748,7 +748,7 @@ var appliesTo = (projectPath, cwd) => !projectPath || resolve2(cwd) === resolve2
 // src/mcp.ts
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
-var CLIENT = { name: "maxme-watch", version: "0.6.0" };
+var CLIENT = { name: "maxme-watch", version: "0.6.1" };
 var LIMIT = 8 * 1024 * 1024;
 var canon = (x) => Array.isArray(x) ? x.map(canon) : isObject(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x;
 async function read(r, id) {
@@ -2761,6 +2761,8 @@ var INSTALL = "Install this update";
 var ACCEPT = "Accept what is there now";
 var HIDE = "Hide until it changes";
 var SNOOZE = "Hide for 14 days";
+var ONE_BY_ONE = "Choose one by one below";
+var LEAVE = "Leave this one out";
 var NOTHING = "Nothing";
 var READ_ON = "Read on";
 var STOP = "Stop here";
@@ -2771,6 +2773,14 @@ var showsWhole = (message, terminal) => !terminal || message.split("\n").reduce(
 var inTerminalVersion = (env = process.env) => (env.CLAUDE_CODE_ENTRYPOINT ?? "cli") === "cli";
 var line = (args) => `node "${resolve3(process.argv[1] ?? "watch.mjs")}" ${args}`.trimEnd();
 var canApprove = (f) => f.outcome !== "ignore" && Boolean(f.plugin || f.baselineKeys);
+var many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+var ALONE = ["hook", "script", "permission"];
+var together = (some) => some.filter((f) => canApprove(f) && !f.new_powers?.some((p) => ALONE.includes(p.type)) && f.outcome !== "wait");
+function allLabel(some) {
+  const all2 = together(some), updates = all2.filter((f) => f.plugin).length, powers2 = all2.filter((f) => f.new_powers?.length).length;
+  if (all2.length < 2) return null;
+  return [updates ? `Install ${many(updates, "update")}` : "", all2.length > updates ? `${updates ? "accept" : "Accept"} ${many(all2.length - updates, "change")}` : ""].filter(Boolean).join(" and ") + (powers2 ? `, ${powers2} with new powers` : "");
+}
 function group(items, limit = LIMIT3, most = PER_FORM) {
   const out = [];
   let size = 0;
@@ -2795,7 +2805,7 @@ function parts(text2, limit = LIMIT3) {
 }
 var about = (f, n) => describe(f, n, true).replaceAll("**", "") + (f.plugin && f.outcome === "wait" ? `
    - This version is less than ${loadConfig().waitDays} days old. Waiting gives others time to find problems` : "") + (canApprove(f) ? "" : "\n   - Watch can't make this change itself. /maxme-watch:fix with its number can prepare it");
-var options = (f) => [LATER, ...f.plugin ? [INSTALL] : f.baselineKeys ? [ACCEPT] : [], HIDE, SNOOZE];
+var options = (f, inAll = false) => [LATER, ...f.plugin ? [INSTALL] : f.baselineKeys ? [ACCEPT] : [], HIDE, SNOOZE, ...inAll ? [LEAVE] : []];
 function quietly(said) {
   return (args, cwd) => {
     const r = spawnSync3("claude", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3e5, shell: process.platform === "win32" });
@@ -2808,10 +2818,13 @@ async function approveInForms(args, ask2, install2 = applyPlugin, take = accept)
   if (!args.length && scan2 && !numbers.length) return "Nothing in the last check waits for your approval.";
   const items = (numbers.length ? pick(scan2, numbers) : pick(scan2, [])).map((f, i) => ({ n: Number(numbers[i]), f, text: about(f, Number(numbers[i])) }));
   const said = [];
-  let done = 0, left = items.length;
-  const groups = group(items);
+  const missing2 = [];
+  let done = 0, left = items.length, closed = false;
+  const groups = group(items, LIMIT3 - 500);
   for (const [g, some] of groups.entries()) {
-    const head = `${groups.length > 1 ? `Form ${g + 1} of ${groups.length}. ` : ""}Nothing changes until you submit.
+    const allOf = allLabel(some.map((i) => i.f)), inAll = allOf ? together(some.map((i) => i.f)) : [], alone = allOf ? some.filter((i) => canApprove(i.f) && !inAll.includes(i.f)).map((i) => i.n) : [];
+    const how = allOf ? `The first list covers ${some.filter((i) => inAll.includes(i.f)).map((i) => i.n).join(", ")}. To keep one of them out of it, pick "${LEAVE}" for that one.${alone.length ? ` Not covered, because of new hooks, scripts or permissions, or a very new version: ${alone.join(", ")}. Choose for them one by one.` : ""}` : "Choose, then submit.";
+    const head = `${groups.length > 1 ? `Form ${g + 1} of ${groups.length}. ` : ""}${how} What stays at "${LATER}" doesn't change.
 
 `, all2 = parts(head + some.map((i) => i.text).join("\n\n"));
     let answers = {};
@@ -2823,11 +2836,26 @@ async function approveInForms(args, ask2, install2 = applyPlugin, take = accept)
         break;
       }
     }
-    answers &&= await ask2(all2.at(-1), Object.fromEntries(some.map((i) => [`f${i.n}`, choice(`${i.n}. ${quote(i.f.item, 60)}`, options(i.f))])));
-    if (!answers) break;
+    answers &&= await ask2(all2.at(-1), {
+      ...allOf ? { all: choice(`${inAll.length} together`, [ONE_BY_ONE, allOf]) } : {},
+      ...Object.fromEntries(some.map((i) => [`f${i.n}`, choice(`${i.n}. ${quote(i.f.item, 60)}`, options(i.f, inAll.includes(i.f)))]))
+    });
+    if (!answers) {
+      closed = true;
+      break;
+    }
     for (const { n, f } of some) {
-      const a = answers[`f${n}`];
-      if (a === LATER || !options(f).includes(a)) continue;
+      const own2 = answers[`f${n}`];
+      const a = own2 === LATER && allOf && answers.all === allOf && inAll.includes(f) ? f.plugin ? INSTALL : ACCEPT : own2;
+      if (a === LATER || a === LEAVE && inAll.includes(f)) continue;
+      if (a === void 0) {
+        missing2.push(n);
+        continue;
+      }
+      if (!options(f).includes(a)) {
+        said.push(`${n}. ${quote(f.item, 100)}: not done. The form sent an answer that Watch doesn't know. Please report this.`);
+        continue;
+      }
       if (a === HIDE || a === SNOOZE) {
         said.push(`${n}. ${hideFinding(f, a === HIDE ? 0 : 14)}`);
         left--;
@@ -2856,7 +2884,9 @@ async function approveInForms(args, ask2, install2 = applyPlugin, take = accept)
       }
     }
   }
-  if (!said.length) return `Nothing was changed. If you didn't see a form, paste this line in a terminal instead:
+  if (missing2.length) said.push(`No answer came back for ${missing2.join(", ")}, so nothing changed there. If you did choose something for them, it was lost: please report this.`);
+  if (!said.length && !closed) return `Nothing was approved: no list was changed to install, accept or hide. To approve, type /maxme-watch:approve again, pick a choice in the lists, then submit.`;
+  if (!said.length) return `Nothing was changed, because the form was closed. If you didn't see a form, paste this line in a terminal instead:
 ${line(`approve ${numbers.join(" ")}`)}`;
   return [...said, `${done} done, ${left} left.${left ? " To go on: /maxme-watch:approve" : ""}`].join("\n");
 }
@@ -2892,6 +2922,10 @@ ${line("remove <folder>")}`;
   return `Stopped: ${a.what}`;
 }
 async function runForPerson(action, args, ask2) {
+  return `This is Watch's answer, not an error.
+${await answerFor(action, args, ask2)}`;
+}
+async function answerFor(action, args, ask2) {
   const numbers = args.split(/[\s,]+/).filter(Boolean);
   try {
     return action === "stop" ? await stopInForm(ask2) : await approveInForms(numbers, ask2);

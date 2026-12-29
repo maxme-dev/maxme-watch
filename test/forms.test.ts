@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { ACCEPT, approveInForms, group, HIDE, INSTALL, inTerminalVersion, LATER, runForPerson, showsWhole, SNOOZE, stopInForm, type Ask, type Choice } from "../src/forms.js";
+import { ACCEPT, allLabel, approveInForms, group, HIDE, INSTALL, inTerminalVersion, LATER, LEAVE, ONE_BY_ONE, runForPerson, showsWhole, SNOOZE, stopInForm, type Ask, type Choice } from "../src/forms.js";
 import { server } from "../src/serve.js";
 import { isHidden, loadConfig, loadDecisions, loadScan, saveConfig, saveScan } from "../src/state.js";
 import type { Finding } from "../src/types.js";
@@ -16,7 +16,7 @@ after(() => rmSync(state, { recursive: true, force: true }));
 
 const finding = (id: string, more: Partial<Finding> = {}): Finding => ({ id, check: "tooling", item: `plugin ${id}`, change: "New version", outcome: "update", action: "update", checked_at: "2026-12-28", ...more });
 const plugin = (id: string, more: Partial<Finding> = {}) => finding(id, { plugin: { id: `${id}@m`, hash: "h", installs: [{ scope: "user" }] }, ...more });
-const changed = (id: string) => finding(id, { outcome: "changed", baselineKeys: [`skill:${id}`] });
+const changed = (id: string, more: Partial<Finding> = {}) => finding(id, { outcome: "changed", baselineKeys: [`skill:${id}`], ...more });
 const save = (...findings: Finding[]) => saveScan({ at: "2026-12-28T00:00:00Z", findings, notes: [], firstRun: false, ignored: 0 });
 function person(...answers: (Record<string, string> | null)[]) {
   const forms: { message: string; fields: Record<string, Choice> }[] = [];
@@ -28,21 +28,47 @@ test("only the chosen findings change, and nothing is filled in beforehand", asy
   save(plugin("a"), changed("b"), plugin("c"), finding("d"));
   const installed: string[] = [], { ask, forms } = person({ f1: INSTALL, f2: ACCEPT });
   const out = await approveInForms([], ask, async (f) => { installed.push(f.id); return true; }, async () => null);
-  assert.deepEqual(Object.entries(forms[0].fields).map(([k, f]) => [k, f.default, f.enum[1]]), [["f1", LATER, INSTALL], ["f2", LATER, ACCEPT], ["f3", LATER, INSTALL]]);
+  assert.equal(forms[0].fields.all.default, ONE_BY_ONE);
+  assert.deepEqual(Object.entries(forms[0].fields).filter(([k]) => k !== "all").map(([k, f]) => [k, f.default, f.enum[1]]), [["f1", LATER, INSTALL], ["f2", LATER, ACCEPT], ["f3", LATER, INSTALL]]);
   assert.deepEqual(installed, ["a"]);
   assert.deepEqual(loadScan()!.findings.map((f) => f.outcome), ["ignore", "ignore", "update", "update"]);
   assert.match(out, /1\. plugin a: updated[\s\S]*2\. plugin b: accepted[\s\S]*2 done, 1 left/);
 });
 
-test("a declined form, or no answer, changes nothing and gives the terminal line", async () => {
+test("a closed form and one submitted without a choice change nothing, and are told apart", async () => {
   save(plugin("a"));
-  for (const a of [null, {}]) assert.match(await approveInForms(["1"], person(a).ask, async () => { throw new Error("must not run"); }), /Nothing was changed[\s\S]*approve 1$/);
+  const no = async () => { throw new Error("must not run"); };
+  assert.match(await approveInForms(["1"], person(null).ask, no), /the form was closed[\s\S]*approve 1$/);
+  const unchosen = await approveInForms(["1"], person({}).ask, no);
+  assert.match(unchosen, /no list was changed/);
+  assert.doesNotMatch(unchosen, /terminal|didn't see/);
+});
+
+test("the choice for a whole form leaves out what is held back, risky or very new", async () => {
+  const powers = [{ type: "hook" as const, detail: "x" }];
+  save(plugin("a"), changed("b"), changed("c", { new_powers: [{ type: "mcp", detail: "y" }] }), finding("d"), changed("e", { new_powers: powers }), plugin("f", { outcome: "wait" }), changed("g"));
+  const label = allLabel(loadScan()!.findings)!, installed: string[] = [], accepted: string[] = [];
+  assert.equal(label, "Install 1 update and accept 3 changes, 1 with new powers");
+  const { ask, forms } = person({ all: label, f3: LEAVE, f7: SNOOZE });
+  const out = await approveInForms(["1", "2", "3", "4", "5", "6", "7"], ask, async (f) => { installed.push(f.id); return true; }, async (f) => { accepted.push(f.id); return null; });
+  assert.deepEqual([installed, accepted], [["a"], ["b"]]);
+  assert.match(forms[0].message, /covers 1, 2, 3, 7\.[\s\S]*Not covered[^.]*: 5, 6\./);
+  assert.deepEqual([3, 5, 6].map((n) => forms[0].fields[`f${n}`].enum.includes(LEAVE)), [true, false, false]);
+  assert.match(out, /3 done, 4 left/);
+  assert.equal(allLabel([changed("a"), changed("b", { new_powers: powers })]), null);
+});
+
+test("an answer that didn't arrive is reported", async () => {
+  save(plugin("a"));
+  assert.match(await approveInForms(["1"], async () => ({}), async () => { throw new Error("must not run"); }), /No answer came back for 1, so nothing changed there/);
+  save(plugin("a"), plugin("b"));
+  assert.match(await approveInForms(["1", "2"], async () => ({ all: "Install 2 updates", f1: LEAVE }), async () => { throw new Error("must not run"); }), /No answer came back for 2/);
 });
 
 test("an answer that the form didn't offer is not an approval", async () => {
   save(finding("a"));
   const { ask, forms } = person({ f1: INSTALL });
-  assert.match(await approveInForms(["1"], ask, async () => { throw new Error("must not run"); }), /Nothing was changed/);
+  assert.match(await approveInForms(["1"], ask, async () => { throw new Error("must not run"); }), /an answer that Watch doesn't know/);
   assert.match(forms[0].message, /can't make this change itself/);
 });
 

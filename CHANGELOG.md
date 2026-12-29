@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+- The form has one choice for the findings in it, so you don't have to change every list. Pick "Leave this one out" for a finding you want to keep out of it. Findings with new hooks, scripts or permissions, and very new versions, are never covered: they need a choice of their own. Nothing is chosen for you
+- When you submit without a choice, Watch says so. Before, it said that you might not have seen a form
+- If an answer gets lost on the way, Watch reports it instead of skipping it
+
 ## 0.6.0
 
 - `cloud add` watches the security settings of a Supabase project or a Vercel team. It is off until you add one, only reads, and uses the vendor's own command-line tool with your sign-in, so Watch never holds a key
