@@ -1,4 +1,4 @@
-// Check 5b: where the pages of your websites load code from. It reads the pages and never downloads or runs that code.
+// Check 5b: where the pages of your websites load code from. It reads the pages and never downloads or runs code from those places.
 import { readText, type Home } from "./sites.js";
 import { loadBaseline, saveBaseline } from "./state.js";
 import type { BaselineEntry, Finding } from "./types.js";
@@ -75,7 +75,7 @@ export function choose(home: string, linked: string[], mapped: string[], max = P
   return [...first, ...(b.length <= room ? b : Array.from({ length: room }, (_, i) => b[Math.floor((i * b.length) / room)]))];
 }
 
-type Page = { url: string; html: string } | { url: string; gone: true } | { url: string; failed: true };
+export type Page = { url: string; html: string } | { url: string; gone: true } | { url: string; failed: true };
 async function open(url: string, f: Fetch): Promise<Page> {
   try {
     let to = url;
@@ -108,19 +108,32 @@ export function allow(host: string, places: string[], by: BaselineEntry["approve
   saveBaseline(base);
 }
 
-export async function checkScripts(home: Home, f: Fetch = fetch): Promise<Finding[]> {
-  const { host, url, html } = home, origin = new URL(url).origin, common = { check: "site" as const, item: `website ${host}`, checked_at: today(), action: "review" as const };
-  const own = [...new Set([host, new URL(url).hostname])].map((h) => h.replace(/^www\./, ""));
+/** The home page and up to 19 more, read once for every check that needs them. */
+export async function readPages({ url, html, whole }: Home, f: Fetch = fetch): Promise<Page[]> {
   const linked = [...html.matchAll(new RegExp(`<a(?=[\\s/])${TAG}`, "gi"))].flatMap((m) => attr(m[1], "href") ?? []);
-  const pages: Page[] = [home.whole ? { url, html } : { url, failed: true }, ...(await mapLimit(choose(url, linked, await sitemap(origin, f)), 3, (p) => open(p, f)))];
-  const failed = pages.filter((p) => "failed" in p).length, read = pages.filter((p) => "html" in p).length, found = new Map<string, string[]>(), out: Finding[] = [];
+  return [whole ? { url, html } : { url, failed: true }, ...(await mapLimit(choose(url, linked, await sitemap(new URL(url).origin, f)), 3, (p) => open(p, f)))];
+}
+
+/** The site's own script files that one page asks for. */
+export function ownScripts(html: string, page: string): string[] {
+  const base = at(attr(html.match(new RegExp(`<base(?=[\\s/])${TAG}`, "i"))?.[1] ?? "", "href") ?? "", page)?.href ?? page, out = new Set<string>();
+  const add = (src?: string) => { const u = src ? at(src, base) : null; if (u && u.origin === new URL(page).origin) { u.hash = ""; out.add(u.href); } };
+  for (const m of html.matchAll(PARTS)) if (m[3] !== undefined) add(attr(m[3], "src"));
+  for (const m of html.matchAll(new RegExp(`<link(?=[\\s/])${TAG}`, "gi"))) if (/modulepreload/i.test(attr(m[1], "rel") ?? "") || /^script$/i.test(attr(m[1], "as") ?? "")) add(attr(m[1], "href"));
+  return [...out];
+}
+
+export async function checkScripts(home: Home, f: Fetch = fetch, read?: Page[]): Promise<Finding[]> {
+  const { host, url } = home, pages = read ?? (await readPages(home, f)), common = { check: "site" as const, item: `website ${host}`, checked_at: today(), action: "review" as const };
+  const own = [...new Set([host, new URL(url).hostname])].map((h) => h.replace(/^www\./, ""));
+  const failed = pages.filter((p) => "failed" in p).length, done = pages.filter((p) => "html" in p).length, found = new Map<string, string[]>(), out: Finding[] = [];
   for (const p of pages) if ("html" in p) for (const x of codeFrom(p.html, p.url, own)) found.set(x, [...(found.get(x) ?? []), new URL(p.url).pathname]);
 
-  if (failed) out.push({ ...common, id: `unknown:scripts:${host}`, outcome: "unknown", change: `Not checked for unknown scripts: ${failed} of ${failed + read} pages could not be read` });
+  if (failed) out.push({ ...common, id: `unknown:scripts:${host}`, outcome: "unknown", change: `Not checked for unknown scripts: ${failed} of ${failed + done} pages could not be read` });
   const all = loadBaseline();
   if (!all) return out;
   if (!all[scriptsKey(host)]) {
-    if (failed > read) return out; // too little to call a starting point
+    if (failed > done) return out; // too little to call a starting point
     allow(host, [...found.keys()], "first run");
   }
   const base = loadBaseline()![scriptsKey(host)], known = Object.keys(base.files ?? {}), fresh = [...found.keys()].filter((x) => !known.includes(x));

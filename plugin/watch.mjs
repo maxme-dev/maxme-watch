@@ -92,7 +92,20 @@ var loadDaily = () => {
 };
 var saveDaily = (d) => writeJson(file("daily.json"), d);
 var saveScan = (s) => writeJson(file("latest.json"), s);
-var fingerprint = (f) => JSON.stringify([f.outcome === "wait" ? "update" : f.outcome, f.available ?? "", f.deadline ?? "", f.plugin?.hash ?? "", f.outcome === "security" || f.outcome === "changed" ? f.change : "", (f.new_powers ?? []).length, ...f.check === "cloud" || /^(?:route|workflow|waiting|startup-start):/.test(f.id) ? [f.change, f.entries ?? []] : [], ...f.id.startsWith("workflow:") ? [[...new Set(f.matches?.map((m) => m.file))].sort()] : [], ...f.scripts ? [[...f.scripts].sort()] : [], ...f.id.startsWith("files:") ? [f.entries ?? []] : []]);
+var fingerprint = (f) => JSON.stringify([
+  f.outcome === "wait" ? "update" : f.outcome,
+  f.available ?? "",
+  f.deadline ?? "",
+  f.plugin?.hash ?? "",
+  f.outcome === "security" || f.outcome === "changed" ? f.change : "",
+  (f.new_powers ?? []).length,
+  ...f.check === "cloud" || /^(?:route|workflow|waiting|startup-start):/.test(f.id) ? [f.change, f.entries ?? []] : [],
+  ...f.id.startsWith("workflow:") ? [[...new Set(f.matches?.map((m) => m.file))].sort()] : [],
+  ...f.scripts ? [[...f.scripts].sort()] : [],
+  ...f.id.startsWith("files:") ? [f.entries ?? []] : [],
+  // A script gets a new name with every release, so only that it is in a script counts.
+  .../^keys(?:-test)?:/.test(f.id) ? [(f.entries ?? []).map((e) => e.replace(/ and \d+ more$/, "").replace(/, in \/.*$/, ", in a script"))] : []
+]);
 function isHidden(f, d, now = Date.now()) {
   const x = d[f.id];
   if (!x || x.fingerprint !== fingerprint(f)) return false;
@@ -937,18 +950,33 @@ function allow(host, places, by) {
   base[scriptsKey(host)] = { hash: sha(Object.keys(files).sort().join("\n")), label: `website ${host}`, powers: [], files, approved_at: (/* @__PURE__ */ new Date()).toISOString(), approved_by: by };
   saveBaseline(base);
 }
-async function checkScripts(home, f = fetch) {
-  const { host, url, html } = home, origin = new URL(url).origin, common = { check: "site", item: `website ${host}`, checked_at: today(), action: "review" };
-  const own2 = [.../* @__PURE__ */ new Set([host, new URL(url).hostname])].map((h) => h.replace(/^www\./, ""));
+async function readPages({ url, html, whole }, f = fetch) {
   const linked = [...html.matchAll(new RegExp(`<a(?=[\\s/])${TAG}`, "gi"))].flatMap((m) => attr(m[1], "href") ?? []);
-  const pages = [home.whole ? { url, html } : { url, failed: true }, ...await mapLimit(choose(url, linked, await sitemap(origin, f)), 3, (p) => open(p, f))];
-  const failed = pages.filter((p) => "failed" in p).length, read3 = pages.filter((p) => "html" in p).length, found = /* @__PURE__ */ new Map(), out = [];
+  return [whole ? { url, html } : { url, failed: true }, ...await mapLimit(choose(url, linked, await sitemap(new URL(url).origin, f)), 3, (p) => open(p, f))];
+}
+function ownScripts(html, page) {
+  const base = at(attr(html.match(new RegExp(`<base(?=[\\s/])${TAG}`, "i"))?.[1] ?? "", "href") ?? "", page)?.href ?? page, out = /* @__PURE__ */ new Set();
+  const add = (src) => {
+    const u = src ? at(src, base) : null;
+    if (u && u.origin === new URL(page).origin) {
+      u.hash = "";
+      out.add(u.href);
+    }
+  };
+  for (const m of html.matchAll(PARTS)) if (m[3] !== void 0) add(attr(m[3], "src"));
+  for (const m of html.matchAll(new RegExp(`<link(?=[\\s/])${TAG}`, "gi"))) if (/modulepreload/i.test(attr(m[1], "rel") ?? "") || /^script$/i.test(attr(m[1], "as") ?? "")) add(attr(m[1], "href"));
+  return [...out];
+}
+async function checkScripts(home, f = fetch, read3) {
+  const { host, url } = home, pages = read3 ?? await readPages(home, f), common = { check: "site", item: `website ${host}`, checked_at: today(), action: "review" };
+  const own2 = [.../* @__PURE__ */ new Set([host, new URL(url).hostname])].map((h) => h.replace(/^www\./, ""));
+  const failed = pages.filter((p) => "failed" in p).length, done = pages.filter((p) => "html" in p).length, found = /* @__PURE__ */ new Map(), out = [];
   for (const p of pages) if ("html" in p) for (const x of codeFrom(p.html, p.url, own2)) found.set(x, [...found.get(x) ?? [], new URL(p.url).pathname]);
-  if (failed) out.push({ ...common, id: `unknown:scripts:${host}`, outcome: "unknown", change: `Not checked for unknown scripts: ${failed} of ${failed + read3} pages could not be read` });
+  if (failed) out.push({ ...common, id: `unknown:scripts:${host}`, outcome: "unknown", change: `Not checked for unknown scripts: ${failed} of ${failed + done} pages could not be read` });
   const all2 = loadBaseline();
   if (!all2) return out;
   if (!all2[scriptsKey(host)]) {
-    if (failed > read3) return out;
+    if (failed > done) return out;
     allow(host, [...found.keys()], "first run");
   }
   const base = loadBaseline()[scriptsKey(host)], known = Object.keys(base.files ?? {}), fresh = [...found.keys()].filter((x) => !known.includes(x));
@@ -2073,7 +2101,7 @@ var SECRETS = [
   { name: "AWS access key", find: /\bAKIA[A-Z0-9]{16}\b/g },
   { name: "GitHub token", find: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{60,})/g },
   { name: "Anthropic key", find: /\bsk-ant-[\w-]{24,}/g },
-  { name: "OpenAI key", find: /\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
+  { name: "OpenAI key", find: /\bsk-(?!ant-)(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[A-Z])(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
   { name: "Stripe live key", find: /\b[sr]k_live_[A-Za-z0-9]{16,}/g },
   { name: "Stripe test key", find: /\b[sr]k_test_[A-Za-z0-9]{16,}/g, test: true },
   { name: "Slack token", find: /\bxox[abeprs]-[A-Za-z0-9-]{20,}/g },
@@ -2116,6 +2144,11 @@ function secretsIn(line2, env = false) {
   }
   return [...out.values()];
 }
+var privateKey = (body) => {
+  const m = body.match(PRIVATE_KEY);
+  return m && !/example|xxxx|\.\.\./i.test(m[0]) ? m : null;
+};
+var liveSecrets = (body) => [...secretsIn(body).filter((s) => s.sure), ...privateKey(body) ? [{ name: "Private key", sure: true, test: false }] : []];
 var DOCS = /* @__PURE__ */ new Set([".md", ".mdx", ".txt", ".html"]);
 function checkSecrets(repos) {
   const out = [];
@@ -2134,8 +2167,8 @@ function checkSecrets(repos) {
     });
     for (const f of repo.files) {
       if (isSample(f) || !/\.(?:pem|key|p8|json|[cm]?[jt]sx?|py|rb|go|ya?ml|toml|sh|env)$|(^|\/)(?:\.env[^/]*|id_[a-z0-9]+)$/i.test(f) || !repo.git && (envFile(f) || /\.(?:pem|key|p8)$/i.test(f))) continue;
-      const body = sourceText(repo, f), m = body?.match(PRIVATE_KEY);
-      if (body && m && !/example|xxxx|\.\.\./i.test(m[0])) see("Private key", true, false, { file: f, line: body.slice(0, m.index).split("\n").length, kind: "config" });
+      const body = sourceText(repo, f), m = body && privateKey(body);
+      if (body && m) see("Private key", true, false, { file: f, line: body.slice(0, m.index).split("\n").length, kind: "config" });
     }
     for (const h of hits.values()) out.push({
       id: `secret:${repo.path}:${h.file}:${h.name}`,
@@ -2525,9 +2558,93 @@ function checkRoutes(repos) {
   });
 }
 
+// src/sitekeys.ts
+var FILES = 150;
+async function checkKeys({ host, url }, pages, f = fetch) {
+  const origin = new URL(url).origin, common = { check: "site", item: `website ${host}`, checked_at: today(), action: "replace" };
+  const found = /* @__PURE__ */ new Map(), files = /* @__PURE__ */ new Set();
+  const look = (text5, where) => {
+    for (const s of liveSecrets(text5)) {
+      const x = found.get(s.name) ?? { test: s.test, places: /* @__PURE__ */ new Set() };
+      x.places.add(where);
+      found.set(s.name, x);
+    }
+  };
+  for (const p of pages) if ("html" in p) {
+    look(p.html, `the page ${new URL(p.url).pathname}`);
+    for (const s of ownScripts(p.html, p.url)) files.add(s);
+  }
+  const all2 = [...files];
+  let unread = Math.max(0, all2.length - FILES), inARow = 0;
+  await mapLimit(all2.slice(0, FILES), 4, async (file2) => {
+    if (inARow >= 4) {
+      unread++;
+      return;
+    }
+    const miss = () => {
+      unread++;
+      inARow++;
+    };
+    try {
+      let to = file2;
+      for (let hop = 0; hop < 4; hop++) {
+        const r = await f(to, { redirect: "manual", signal: AbortSignal.timeout(2e4), headers: { "user-agent": "maxme-watch" } });
+        if (r.status >= 300 && r.status < 400) {
+          const next = new URL(r.headers.get("location") ?? "", to);
+          await r.body?.cancel();
+          if (next.origin !== origin) return;
+          to = next.href;
+          continue;
+        }
+        if (r.status === 404 || r.status === 410) {
+          inARow = 0;
+          await r.body?.cancel();
+          return;
+        }
+        if (!r.ok) {
+          await r.body?.cancel();
+          return miss();
+        }
+        const { text: text5, whole } = await readText(r);
+        inARow = 0;
+        look(text5, new URL(file2).pathname);
+        if (!whole) unread++;
+        return;
+      }
+      miss();
+    } catch {
+      miss();
+    }
+  });
+  const out = [], entries = (test2) => [...found].filter(([, x]) => x.test === test2).map(([name, x]) => {
+    const at2 = [...x.places].sort();
+    return `${name}, in ${at2[0]}${at2.length > 1 ? ` and ${at2.length - 1} more` : ""}`;
+  }).sort();
+  const live = entries(false), test = entries(true);
+  if (live.length) out.push({
+    ...common,
+    id: `keys:${host}`,
+    outcome: "security",
+    entries: live,
+    change: `It hands every visitor ${live.length > 1 ? `${live.length} kinds of secret key` : "a secret key"}`,
+    next: "Act as if others have it: make a new one, switch the old one off, and look at what it was used for. Then move the code that needs it to the server. Taking it off the page is not enough. If the page only shows a made-up key, as in a manual, hide this one."
+  });
+  if (test.length) out.push({
+    ...common,
+    id: `keys-test:${host}`,
+    outcome: "notice",
+    entries: test,
+    change: "It hands every visitor a test key. That costs no money, but a live key in the same place would be public too",
+    next: "Move the code that needs it to the server before you switch to a live key."
+  });
+  const lost = pages.filter((p) => "failed" in p).length;
+  if (unread || lost) out.push({ ...common, action: "review", id: `unknown:keys:${host}`, outcome: "unknown", change: `Not checked for keys: ${[lost && `${lost} of ${pages.length} pages`, unread && `${unread} of ${all2.length} script files`].filter(Boolean).join(" and ")} could not be read in full` });
+  return out;
+}
+
 // src/workflows.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-var FILES = /^\.github\/workflows\/[^/]+\.ya?ml$|^\.github\/actions\/(?:.+\/)?action\.ya?ml$|^action\.ya?ml$/;
+var FILES2 = /^\.github\/workflows\/[^/]+\.ya?ml$|^\.github\/actions\/(?:.+\/)?action\.ya?ml$|^action\.ya?ml$/;
 var OUTSIDE = /\b(?:pull_request_target|issues|issue_comment|discussion|discussion_comment|workflow_run)\b/g;
 var THEIRS = /github\.(?:head_ref|event\.(?:(?:issue|pull_request|discussion|comment|review|review_comment)\.(?:title|body)|pull_request\.head\.(?:ref|label|repo\.default_branch)|workflow_run\.(?:head_branch|display_title|head_commit\.(?:message|author\.(?:name|email)))|(?:head_commit|commits\b[^}]*)\.(?:message|author\.(?:name|email))|pages\b[^}]*\.page_name))/;
 var THEIR_CODE = /\bhead[._-](?:sha|ref|branch)\b|refs\/pull\/|github\.event\.pull_request\.(?:number|merge_commit_sha)|github\.event\.(?:issue\.)?number/;
@@ -2612,7 +2729,7 @@ function owner(root) {
 }
 function checkWorkflows(repos) {
   return repos.flatMap((repo) => {
-    const files = repo.files.filter((f) => FILES.test(f) && !isSample(f));
+    const files = repo.files.filter((f) => FILES2.test(f) && !isSample(f));
     if (!files.length) return [];
     const own2 = owner(repo.path), open2 = [], unpinned = /* @__PURE__ */ new Map(), out = [];
     for (const file2 of files) {
@@ -2724,7 +2841,10 @@ async function scan(cfg = loadConfig(), save2 = true) {
     guarded("API addresses", "code", async () => checkRoutes(repos)),
     guarded("GitHub Actions", "code", async () => checkWorkflows(repos)),
     guarded("waiting time for new packages", "package", () => checkCooldown(repos)),
-    guarded("websites", "site", () => checkSites(cfg.sites, fetch, async (home) => [...await checkScripts(home), ...await checkExposed(home)])),
+    guarded("websites", "site", () => checkSites(cfg.sites, fetch, async (home) => {
+      const pages = await readPages(home);
+      return [...await checkScripts(home, fetch, pages), ...await checkKeys(home, pages), ...await checkExposed(home)];
+    })),
     guarded("cloud accounts", "cloud", () => checkClouds(cfg.clouds))
   ]);
   findings.push(...parts3.flat());
@@ -2732,7 +2852,7 @@ async function scan(cfg = loadConfig(), save2 = true) {
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
   if (repos.length) notes.push("The key, login, API address and GitHub Actions checks look for known patterns in the current files. They can miss things, and they don't read git history.");
   if (!cfg.sites.length) notes.push("No websites are being watched. Add one of yours with: site add <address>.");
-  else notes.push("On your websites, Watch reads up to 20 pages each and asks for a short list of file names. It misses code that other code adds later, code hidden from checks like this one, and files with other names.");
+  else notes.push("On your websites, Watch reads up to 20 pages each and their own script files, and asks for a short list of file names. It misses code that other code adds later, code hidden from checks like this one, and files with other names.");
   if (!cfg.clouds.length) notes.push("No cloud accounts are being watched. Add one with: cloud add supabase <project>, or cloud add vercel <team>.");
   if (!repos.length) notes.push("No projects are being watched, so packages, AI models and code were not checked.");
   notes.push(`Looked at ${inv.plugins.length} plugins, ${inv.skills.length} skills, ${inv.mcp.length} MCP servers and ${repos.length} project${repos.length === 1 ? "" : "s"}.`);
@@ -2922,11 +3042,12 @@ function route(f) {
   if (f.check === "cloud") return { kind: "no", why: "This is a setting in your cloud account, not a file in a project. Change it there, or in a database migration, and check again." };
   if (/^scripts(?:-start)?:/.test(f.id)) return { kind: "hand", why: "First ask the user whether they added this code. If they did, they can accept it with approve. If not, the site was probably broken into, and taking the code out is only the first step: find out how it got in." };
   if (f.id.startsWith("files:")) return { kind: "hand", why: "The user takes the file off the live site and replaces the keys in it. In the project, only stop it from being published again." };
+  if (/^keys(?:-test)?:/.test(f.id)) return { kind: "hand", why: "The user makes a new key and switches the old one off, because it has been public. In the project, move the call that needs it to the server, so that the new key never reaches the browser." };
   if (f.check === "site") return { kind: "hand", why: "Headers can stop parts of a site from working. Start with a CSP that only reports." };
   if (f.id.startsWith("major:")) return { kind: "hand", why: "Pick one package. Each major update is a fix of its own." };
   return { kind: "hand", why: "This changes code, so the change has to be agreed first." };
 }
-var sensitive = (f) => /^(?:workflow:(?!.*:unpinned$)|(?:secret|login|route|files|scripts|scripts-start):)/.test(f.id);
+var sensitive = (f) => /^(?:workflow:(?!.*:unpinned$)|(?:secret|login|route|files|keys|keys-test|scripts|scripts-start):)/.test(f.id);
 function projects(f, repos, only) {
   if (only) return repos.filter((r) => r === only);
   const at2 = f.id.match(/^(?:secret|login|route|workflow):(.+)$/)?.[1];
@@ -3748,8 +3869,8 @@ async function daily(cwd, look = { online, scan: () => scan(loadConfig(), false)
     s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
   }
   const silent = s.findings.flatMap((f) => {
-    const [, kind, host] = f.id.match(/^unknown:(site|scripts|files):(.+)$/) ?? [];
-    return !kind ? [] : kind === "site" ? [`scripts:${host}`, `files:${host}`] : [`${kind}:${host}`];
+    const [, kind, host] = f.id.match(/^unknown:(site|scripts|keys|files):(.+)$/) ?? [];
+    return !kind ? [] : kind === "site" ? [`scripts:${host}`, `keys:${host}`, `files:${host}`] : [`${kind}:${host}`];
   });
   if (silent.length) {
     const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && silent.includes(f.id)) ?? [];

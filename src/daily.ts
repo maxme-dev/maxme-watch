@@ -51,7 +51,7 @@ export async function daily(cwd: string, look: { online: () => Promise<boolean>;
     s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
   }
   // The same for a website that didn't answer, or only in part.
-  const silent = s.findings.flatMap((f) => { const [, kind, host] = f.id.match(/^unknown:(site|scripts|files):(.+)$/) ?? []; return !kind ? [] : kind === "site" ? [`scripts:${host}`, `files:${host}`] : [`${kind}:${host}`]; });
+  const silent = s.findings.flatMap((f) => { const [, kind, host] = f.id.match(/^unknown:(site|scripts|keys|files):(.+)$/) ?? []; return !kind ? [] : kind === "site" ? [`scripts:${host}`, `keys:${host}`, `files:${host}`] : [`${kind}:${host}`]; });
   if (silent.length) {
     const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && silent.includes(f.id)) ?? [];
     s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));

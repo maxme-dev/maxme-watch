@@ -11,7 +11,7 @@ const SECRETS: Secret[] = [
   { name: "AWS access key", find: /\bAKIA[A-Z0-9]{16}\b/g },
   { name: "GitHub token", find: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{60,})/g },
   { name: "Anthropic key", find: /\bsk-ant-[\w-]{24,}/g },
-  { name: "OpenAI key", find: /\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
+  { name: "OpenAI key", find: /\bsk-(?!ant-)(?=[\w-]{0,200}\d)(?=[\w-]{0,200}[A-Z])(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g },
   { name: "Stripe live key", find: /\b[sr]k_live_[A-Za-z0-9]{16,}/g },
   { name: "Stripe test key", find: /\b[sr]k_test_[A-Za-z0-9]{16,}/g, test: true },
   { name: "Slack token", find: /\bxox[abeprs]-[A-Za-z0-9-]{20,}/g },
@@ -59,6 +59,11 @@ export function secretsIn(line: string, env = false): { name: string; sure: bool
   return [...out.values()];
 }
 
+/** A private key in a text, unless it is an example. */
+const privateKey = (body: string) => { const m = body.match(PRIVATE_KEY); return m && !/example|xxxx|\.\.\./i.test(m[0]) ? m : null; };
+/** Kinds of secret in a page or script of a live site. Only the ones with a shape of their own: in squeezed code, everything else looks random. */
+export const liveSecrets = (body: string) => [...secretsIn(body).filter((s) => s.sure), ...(privateKey(body) ? [{ name: "Private key", sure: true, test: false }] : [])];
+
 const DOCS = new Set([".md", ".mdx", ".txt", ".html"]);
 
 export function checkSecrets(repos: Repo[]): Finding[] {
@@ -79,8 +84,8 @@ export function checkSecrets(repos: Repo[]): Finding[] {
     });
     for (const f of repo.files) {
       if (isSample(f) || !/\.(?:pem|key|p8|json|[cm]?[jt]sx?|py|rb|go|ya?ml|toml|sh|env)$|(^|\/)(?:\.env[^/]*|id_[a-z0-9]+)$/i.test(f) || (!repo.git && (envFile(f) || /\.(?:pem|key|p8)$/i.test(f)))) continue;
-      const body = sourceText(repo, f), m = body?.match(PRIVATE_KEY);
-      if (body && m && !/example|xxxx|\.\.\./i.test(m[0])) see("Private key", true, false, { file: f, line: body.slice(0, m.index).split("\n").length, kind: "config" });
+      const body = sourceText(repo, f), m = body && privateKey(body);
+      if (body && m) see("Private key", true, false, { file: f, line: body.slice(0, m.index).split("\n").length, kind: "config" });
     }
     for (const h of hits.values()) out.push({
       id: `secret:${repo.path}:${h.file}:${h.name}`, check: "code", item: `${h.name} in ${repo.name}/${h.file}`, outcome: h.test ? "notice" : "security", action: "replace", checked_at: today(), confidence: h.sure ? "high" : "low", matches: h.matches,

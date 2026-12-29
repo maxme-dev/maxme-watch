@@ -6,7 +6,8 @@
 - It also follows Claude settings that start a command, or send Claude's traffic to another address
 - It reads your GitHub Actions workflows, and warns when a stranger's pull request, issue or comment could run something next to your keys. Outside actions without a fixed version are one note per project
 - It tells you which projects would install a package version in its first hours, and the one setting that changes that
-- These checks read files on your computer. They send nothing
+- These three checks read files on your computer. They send nothing
+- For websites you added, Watch now looks for secret keys in the pages and in the site's own script files, such as a Stripe live key or a Supabase service role key. It names the kind and the file, never the key, and never tries one. It means up to 150 more requests per site
 
 ## 0.7.0
 

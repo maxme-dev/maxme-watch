@@ -10,7 +10,8 @@ import { daily, news } from "../src/daily.js";
 import { checkExposed, probes } from "../src/exposed.js";
 import { projects, route } from "../src/fix.js";
 import { approveInForms } from "../src/forms.js";
-import { allow, checkScripts, choose, codeFrom, place, scriptsKey } from "../src/pages.js";
+import { allow, checkScripts, choose, codeFrom, ownScripts, place, readPages, scriptsKey } from "../src/pages.js";
+import { checkKeys } from "../src/sitekeys.js";
 import { brief, describe } from "../src/report.js";
 import { checkSites, type Home } from "../src/sites.js";
 import { fingerprint, loadBaseline, loadConfig, saveBaseline, saveConfig, saveDaily, saveScan, type Scan } from "../src/state.js";
@@ -190,4 +191,36 @@ test("fix: asks who added a script first, and never guesses the project", () => 
   assert.match(route(f("scripts:acme.test")).why, /whether they added this code/);
   assert.match(route(f("files:acme.test")).why, /replaces the keys/);
   assert.deepEqual(projects(f("scripts:acme.test"), ["/x/acme"]), []);
+});
+
+const STRIPE = "sk_" + "live_" + "9fQ2mZ7xLb4TnR8vKc3W", TEST = "sk_" + "test_" + "7hW3nB9qRz5LmX2vTd8K";
+const jwt = (role: string) => ["eyJhbGciOiJIUzI1NiJ9", Buffer.from(JSON.stringify({ iss: "supabase", role })).toString("base64url"), "k3J9x2Lm8QpZ7vRt5WnB4cYh6"].join(".");
+
+test("live keys: only scripts on the site's own address are read", () => {
+  assert.deepEqual(ownScripts(`<script src="/a.js"></script><script src="https://cdn.test/b.js"></script><script src="https://static.acme.test/c.js"></script><link rel="modulepreload" href="/d.js"><link rel=preload as=script href=/e.js><link rel=stylesheet href=/f.css>`, "https://www.acme.test/blog/"),
+    ["https://www.acme.test/a.js", "https://www.acme.test/d.js", "https://www.acme.test/e.js"]);
+});
+
+test("live keys: found in pages and scripts by kind and place, never by value", async () => {
+  const seen: string[] = [], h = home(`<a href="/shop">x</a><script src="/app-3f2a9c81.js"></script><script src="https://cdn.test/x.js"></script>`);
+  const site = web({ "/app-3f2a9c81.js": `var a="${STRIPE}",b="${jwt("anon")}",c={secret:"8fj29dkw02jf8s7dhq1l"},d="sk-loading-circle-fade-dot-animation-12"`, "/shop": `<script>self.x={"k":"${jwt("service_role")}","t":"${TEST}"}</script>` });
+  const f = ((u: string) => { seen.push(u); return site(u); }) as unknown as typeof fetch, out = await checkKeys(h, await readPages(h, f), f);
+  assert.deepEqual(out.map((x) => [x.id, x.outcome, x.entries]), [
+    ["keys:acme.test", "security", ["Stripe live key, in /app-3f2a9c81.js", "Supabase service role key, in the page /shop"]],
+    ["keys-test:acme.test", "notice", ["Stripe test key, in the page /shop"]],
+  ]);
+  assert.ok(!JSON.stringify(out).includes(STRIPE) && !JSON.stringify(out).includes(TEST) && !JSON.stringify(out).includes("k3J9x2"));
+  assert.ok(seen.every((u) => u.startsWith("https://www.acme.test/")), seen.join());
+  assert.equal(route(out[0]).kind, "hand");
+  const named = (entries: string[]) => fingerprint({ ...out[0], entries });
+  assert.equal(named(["Stripe live key, in /app-3f2a9c81.js"]), named(["Stripe live key, in /app-77aa01be.js and 2 more"]), "a new release is not a new problem");
+  assert.notEqual(named(["Stripe live key, in the page /docs"]), named(["Stripe live key, in /app-3f2a9c81.js"]));
+});
+
+test("live keys: a script that sends elsewhere isn't followed, a missing one is no problem, an unread one is said", async () => {
+  const seen: string[] = [], pages = [{ url: "https://www.acme.test/", html: `<script src="/away.js"></script><script src="/gone.js"></script><script src="/down.js"></script>` }];
+  const f = (async (u: string) => { seen.push(u); return u.endsWith("/away.js") ? new Response(null, { status: 302, headers: { location: "https://other.test/x.js" } }) : new Response("", { status: u.endsWith("/gone.js") ? 404 : 503 }); }) as unknown as typeof fetch;
+  const out = await checkKeys(home(""), pages, f);
+  assert.deepEqual(out.map((x) => [x.id, x.change]), [["unknown:keys:acme.test", "Not checked for keys: 1 of 3 script files could not be read in full"]]);
+  assert.equal(seen.length, 3);
 });
