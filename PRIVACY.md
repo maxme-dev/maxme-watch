@@ -32,7 +32,7 @@ A full check runs when you ask for one, and once a day by itself if you turned t
 
 ## What a fix sends
 
-`/maxme-watch:fix` runs only when you type it.
+`/maxme-watch:fix` runs only when you type it. In projects where you turn on automatic pull requests, the same happens by itself after the daily check.
 
 | Where | What |
 | --- | --- |
@@ -40,7 +40,7 @@ A full check runs when you ask for one, and once a day by itself if you turned t
 | api.osv.dev | Names and versions of the package to update and of the new packages, without the private ones |
 | Your package manager's registry | What your package manager normally sends to install the project |
 | Your project's own git server | A download request. For a pull request, a branch with the change |
-| github.com, through your own `gh` | A search for open pull requests that name the package, questions about whether the project is public and what your no-reply address is, and the pull request: the finding, file names and lines, package versions and the results of your checks |
+| github.com, through your own `gh` | Questions about open pull requests and the files they change, whether an earlier one is still open, questions about whether the project is public and what your no-reply address is, and the pull request: the finding, file names and lines, package versions and the results of your checks |
 
 It also runs your project's install, tests, lint and build. What those send is up to your project.
 
@@ -52,6 +52,6 @@ When you run a check in Claude Code, its report becomes part of that conversatio
 
 ## What it keeps
 
-Files in `~/.maxme-watch`: your settings, the starting point (with a list of what your plugins' and skills' scripts do, such as "starts git", but none of their text), your decisions, the last report, also as a page (`report.html`) that only your user account can read, the last daily check and downloaded plugin copies. While a fix is open, also a copy of that project and the logs of its checks. `fix drop` removes both. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. A key found in your code, on your website or elsewhere on your computer is never saved or shown: only its kind and where it is. To tell a new key on your computer from one you have seen, Watch keeps a short code for each, made with a random secret of its own, from which the key can't be worked out. It also keeps a list of the chats and history files it has read, so that it doesn't read them again. What is inside a public file on your website isn't either: only its name and kind. Delete the folder at any time to remove everything.
+Files in `~/.maxme-watch`: your settings, the starting point (with a list of what your plugins' and skills' scripts do, such as "starts git", but none of their text), your decisions, the last report, also as a page (`report.html`) that only your user account can read, the last daily check and downloaded plugin copies. For automatic pull requests, what happened last in each project. While a fix is open, also a copy of that project and the logs of its checks. `fix drop` removes both. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. A key found in your code, on your website or elsewhere on your computer is never saved or shown: only its kind and where it is. To tell a new key on your computer from one you have seen, Watch keeps a short code for each, made with a random secret of its own, from which the key can't be worked out. It also keeps a list of the chats and history files it has read, so that it doesn't read them again. What is inside a public file on your website isn't either: only its name and kind. Delete the folder at any time to remove everything.
 
 Questions: [open an issue](https://github.com/maxme-dev/maxme-watch/issues).

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -5,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { ACCEPT, approveInForms, group, HIDE, INSTALL, inTerminalVersion, LATER, ONE_BY_ONE, runForPerson, showsWhole, SNOOZE, stopInForm, type Ask, type Choice } from "../src/forms.js";
+import { ACCEPT, approveInForms, group, HIDE, INSTALL, inTerminalVersion, LATER, ONE_BY_ONE, runForPerson, showsWhole, SNOOZE, stopInForm, autoInForm, type Ask, type Choice } from "../src/forms.js";
 import { server } from "../src/serve.js";
 import { isHidden, loadConfig, loadDecisions, loadScan, saveConfig, saveScan } from "../src/state.js";
 import type { Finding } from "../src/types.js";
@@ -131,4 +132,17 @@ test("the server asks through a form, and always blocks the command", async () =
   assert.equal(said.decision, "block");
   assert.match(said.reason, /Ignored: plugin a/);
   const gone = new Promise((r) => cli.on("exit", r)); cli.stdin.end(); assert.equal(await gone, 0);
+});
+
+test("form: only a person can turn on automatic pull requests, for a watched project", async () => {
+  const c = { ...loadConfig(), repos: ["/x/a", "/x/b"], auto: [] };
+  saveConfig(c);
+  await runForPerson("approve", "auto", person(null).ask); assert.deepEqual(loadConfig().auto, []);
+  const fit = (p: string) => (p === "/x/b" ? "it is not in git" : null);
+  assert.match(await autoInForm(person({ what: "/x/a" }).ask, fit), /are on for \/x\/a[^]*Not offered:\n- \/x\/b: it is not in git/); assert.deepEqual(loadConfig().auto, ["/x/a"]);
+  const cli = spawnSync(process.execPath, ["--import", "tsx", "src/cli.ts", "fix", "auto", "on", "/x/b"], { encoding: "utf8", env: { ...process.env, CLAUDECODE: "1" } });
+  assert.equal(cli.status, 2); assert.match(cli.stderr, /approve auto/); assert.deepEqual(loadConfig().auto, ["/x/a"]);
+  await stopInForm(person({ what: "Automatic pull requests: /x/a" }).ask); assert.deepEqual([loadConfig().auto, loadConfig().repos], [[], ["/x/a", "/x/b"]]);
+  saveConfig({ ...c, auto: ["/x/a"] });
+  await stopInForm(person({ what: "Project: /x/a" }).ask); assert.deepEqual(loadConfig().auto, [], "a project added again later starts with it off");
 });

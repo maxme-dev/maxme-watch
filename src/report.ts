@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { pagePath, summary } from "./page.js";
+import { autoNow, pagePath, summary } from "./page.js";
 import { bandOf } from "./score.js";
 import type { Scan } from "./state.js";
 import type { Does, Finding, Outcome, Power } from "./types.js";
@@ -53,6 +53,8 @@ export function digest(s: Scan): string {
   const real = s.findings.filter((f) => f.outcome !== "unknown").length, unknown = s.findings.length - real;
   out.push(real ? `${real} finding${real > 1 ? "s" : ""}${unknown ? `, and ${unknown} thing${unknown > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown ? `Nothing found, but ${unknown} thing${unknown > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
   out.push(...summary(s, existsSync(pagePath()) ? pagePath() : undefined));
+  const autos = autoNow();
+  if (autos.length) out.push("## Automatic pull requests", "", ...autos.map(([p, a]) => `- ${quote(p, 80)}, ${a.at.slice(0, 10)}: ${quote(a.say, 400)}${a.pr && /^https:\/\/github\.com\/[\w./-]+$/.test(a.pr) ? ` ${a.pr}` : ""}`), "");
   let last: Outcome | undefined;
   s.findings.forEach((f, i) => { if (f.outcome !== last) { out.push(`## ${TITLES[f.outcome]}`, ""); last = f.outcome; } out.push(describe(f, i + 1), ""); });
   out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));

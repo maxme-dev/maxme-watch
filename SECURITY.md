@@ -12,8 +12,9 @@ Report it privately: open the repository's **Security** tab and choose **Report 
 - an approved update installs content that differs from what was reviewed, without a warning
 - something from a downloaded plugin runs during a check
 - a secret in a common, recognizable form appears in a report or a saved file
-- a fix starts without being asked for, merges, pushes to a main branch, or changes files outside its own copy
-- a fix installs a package version that is reported as malicious, or that could not be looked up
+- a fix starts without being asked for, in a project where the user didn't turn on automatic pull requests, or Claude turns them on without a person answering
+- a fix merges, pushes to a main branch, or changes files outside its own copy
+- a fix installs a package version that is reported as malicious, or that could not be looked up, or an automatic one installs a version less than a day old
 - a failed lookup is reported as fine
 - what a public file on a website holds appears in a report or a saved file, or a check downloads code that a website loads from another address, runs any code of a website, or tries a key it found
 - a check changes something in a cloud account, or a cloud sign-in or the value of an environment variable appears in a report or a saved file
