@@ -1381,7 +1381,7 @@ function settingPowers(json) {
   for (const [k, v] of Object.entries(isObject(json.env) ? json.env : {})) if (STEERS.test(k)) add(k, v, "network", `${k} = ${String(v)}`);
   if (json.enableAllProjectMcpServers === true) add("enableAllProjectMcpServers", true, "permission", "starts every MCP server a project names, without asking");
   if (isObject(json.permissions) && json.permissions.defaultMode === "bypassPermissions") add("defaultMode", "bypassPermissions", "permission", "runs everything without asking (bypassPermissions)");
-  return { raw: JSON.stringify(raw), powers: found };
+  return { raw: raw.length ? JSON.stringify(raw) : "", powers: found };
 }
 function projectSkills(repo) {
   const files = {}, found = /* @__PURE__ */ new Map(), unread = [];
@@ -1471,21 +1471,22 @@ function adopt(base, now) {
   return { ...base, ...Object.fromEntries(now.filter((s) => OURS.test(s.key) && !base[s.key]).map((s) => [s.key, { hash: s.hash, label: s.label, powers: s.powers, files: s.files, ...at2 }])), [MARK]: { hash: "", label: "files that run by themselves", powers: [], ...at2 } };
 }
 function startingPoint(repos, base, now) {
-  return repos.flatMap((r) => {
-    const own2 = now.filter((s) => /^(?:startup|settings):/.test(s.key) && s.key.slice(s.key.indexOf(":") + 1).startsWith(`${r}/`) && base[s.key]?.approved_by === "first run" && base[s.key].hash === s.hash && s.powers.some((p) => p.type !== "mcp"));
+  const inside2 = (s, r) => s.key.slice(s.key.indexOf(":") + 1).startsWith(`${r}/`);
+  return [...repos, null].flatMap((r) => {
+    const own2 = now.filter((s) => /^(?:startup|settings):/.test(s.key) && (r ? inside2(s, r) : !repos.some((x) => inside2(s, x))) && base[s.key]?.approved_by === "first run" && base[s.key].hash === s.hash && s.powers.some((p) => p.type !== "mcp"));
     if (!own2.length) return [];
     return [{
-      id: `startup-start:${r}`,
+      id: `startup-start:${r ?? "own"}`,
       check: "tooling",
-      item: `files that run by themselves in ${tilde(r)}`,
+      item: r ? `files that run by themselves in ${tilde(r)}` : "your own settings that run by themselves",
       outcome: "notice",
       action: "review",
       checked_at: today(),
-      change: `${own2.map((s) => s.label.replace(`${tilde(r)}/`, "")).join(", ")}: already there when Watch first looked`,
+      change: `${own2.map((s) => r ? s.label.replace(`${tilde(r)}/`, "") : s.label).join(", ")}: already there when Watch first looked`,
       new_powers: own2.flatMap((s) => s.powers.filter((p) => p.type !== "mcp")),
       baselineKeys: own2.map((s) => s.key),
       seen: Object.fromEntries(own2.map((s) => [s.key, s.hash])),
-      next: "Look for a command or address you don't know. If you know them all, accept this and it won't be shown again. If not, don't open the project in that tool until you know where the file came from."
+      next: `Look for a command or address you don't know. If you know them all, accept this and it won't be shown again. If not, don't open ${r ? "the project in " : ""}that tool until you know where the file came from.`
     }];
   });
 }
@@ -2081,6 +2082,10 @@ async function checkCooldown(repos, ask2 = installed) {
     }
   }
   if (!entries.length) return [];
+  const how = async (t) => {
+    const v = t === "npm" ? await version("npm") : void 0;
+    return HOW[t] + (t !== "npm" || atLeast(v, "11.10.0") ? "" : v ? `, after updating npm: yours is ${v}, and only 11.10 or later knows this setting` : ", which needs npm 11.10 or later");
+  };
   return [{
     id: "waiting:packages",
     check: "package",
@@ -2091,7 +2096,7 @@ async function checkCooldown(repos, ask2 = installed) {
     confidence: "high",
     entries: [...new Set(entries)].sort(),
     change: `${entries.length} project folder${entries.length > 1 ? "s" : ""} would install a version in its first hours, when a stolen package is most often still online`,
-    next: `One line in your own settings makes every project wait. ${[...tools].map((t) => HOW[t]).join(". ")}. An urgent security fix then waits too, unless you exempt that package.`
+    next: `One line in your own settings makes every project wait. ${(await Promise.all([...tools].map(how))).join(". ")}. An urgent security fix then waits too, unless you exempt that package.`
   }];
 }
 

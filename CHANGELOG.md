@@ -2,7 +2,7 @@
 
 ## 0.8.0
 
-- Watch now follows files in your projects that run by themselves, for VS Code, Gemini, Cursor, Codex and Claude Code, and skills kept in a project. A worm in June 2026 planted files like these. The first check shows what already runs by itself: look for one you don't know, then accept the list
+- Watch now follows files in your projects that run by themselves, for VS Code, Gemini, Cursor, Codex and Claude Code, and skills kept in a project. A worm in June 2026 planted files like these. The first check shows what already runs by itself: look for one you don't know, then accept the list. Your own settings for those tools get the same note
 - It also follows Claude settings that start a command, or send Claude's traffic to another address
 - It reads your GitHub Actions workflows, and warns when a stranger's pull request, issue or comment could run something next to your keys. Outside actions without a fixed version are one note per project
 - It tells you which projects would install a package version in its first hours, and the one setting that changes that
@@ -11,7 +11,7 @@
 
 ## 0.7.0
 
-- For websites you added, Watch now also reads up to 20 pages and tells you when they load code from a place they didn't use before, as after a break-in. The first check shows where they load code from today: look for one you don't know, then accept the list
+- For websites you added, Watch now also reads up to 20 pages and tells you when they load code from a place they didn't use before, as after a break-in. The first check shows where they load code from today: look for one you don't know, then accept the list. Your own settings for those tools get the same note
 - It asks those websites for about 40 file names that should never be public, such as `.env`, `.git` and database copies. It never keeps or shows what is in them
 - This means more visits per check than the one before. A firewall may take them for an attack, and then the report says what could not be checked. `/maxme-watch:stop` stops watching a website
 

@@ -51,6 +51,19 @@ test("startup: ordinary edits raise nothing", () => {
   const before = start(d);
   put(d, { ".vscode/tasks.json": { tasks: [{ label: "b", type: "npm", script: "test" }] }, ".gemini/settings.json": { theme: "b" }, ".codex/config.toml": "model = \"b\"\n", ".claude/settings.local.json": { permissions: { allow: ["Bash(ls)", "Bash(cat)"] } }, ".claude/skills/a/SKILL.md": "---\nname: a\n---\nHello there\n", ".cursor/rules/a.mdc": "---\nalwaysApply: false\n---\ny\n" });
   assert.deepEqual(changedSince(before, now(d).items), []);
+  const none = start(d);
+  put(d, { ".claude/settings.json": { permissions: { allow: ["Bash(ls)"] }, env: { FOO: "1" } } });
+  assert.deepEqual(changedSince(none, now(d).items), [], "a new settings file with nothing risky in it is no news");
+});
+
+test("startup: your own settings get one note too, and a project's files stay out of it", () => {
+  const home = process.env.HOME!, d = put(join(home, "work/app"), { ".vscode/tasks.json": auto("node x.mjs") });
+  put(home, { ".cursor/hooks.json": hook("node mine.js") });
+  try {
+    const fs = startingPoint([d], start(d), now(d).items);
+    assert.deepEqual(fs.map((f) => f.id), [`startup-start:${d}`, "startup-start:own"]);
+    assert.match(JSON.stringify(fs[1].new_powers), /mine\.js/); assert.doesNotMatch(JSON.stringify(fs[1]), /x\.mjs/);
+  } finally { rmSync(join(home, ".cursor"), { recursive: true }); }
 });
 
 test("startup: new skills, what a skill runs, always-on rules and redirected traffic count", () => {
@@ -146,5 +159,7 @@ test("waiting time: each package manager, by its own rules", async () => {
   assert.equal(await at({ "uv.lock": "", "pyproject.toml": "[tool.uv]\nexclude-newer = \"7 days\"\n" }), null);
   assert.match((await at({ "poetry.lock": "" }))!, /no waiting time/);
   const [f] = await checkCooldown([readRepo(put(temp(), npm))], async () => "11.12.0");
-  assert.equal(route(f).kind, "no"); assert.match(f.next!, /min-release-age=7/);
+  assert.equal(route(f).kind, "no"); assert.match(f.next!, /min-release-age=7 in ~\/\.npmrc\. An urgent/);
+  const [old] = await checkCooldown([readRepo(put(temp(), npm))], async () => "10.8.2");
+  assert.match(old.next!, /after updating npm: yours is 10\.8\.2/);
 });

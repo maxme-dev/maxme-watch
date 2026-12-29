@@ -74,7 +74,7 @@ export function settingPowers(json: unknown): { raw: string; powers: Power[] } {
   for (const [k, v] of Object.entries(isObject(json.env) ? json.env : {})) if (STEERS.test(k)) add(k, v, "network", `${k} = ${String(v)}`);
   if (json.enableAllProjectMcpServers === true) add("enableAllProjectMcpServers", true, "permission", "starts every MCP server a project names, without asking");
   if (isObject(json.permissions) && json.permissions.defaultMode === "bypassPermissions") add("defaultMode", "bypassPermissions", "permission", "runs everything without asking (bypassPermissions)");
-  return { raw: JSON.stringify(raw), powers: found };
+  return { raw: raw.length ? JSON.stringify(raw) : "", powers: found };
 }
 
 /** Skills, agents and commands kept inside a project. Rewording one is normal work, so only a new one counts, or a change in what it runs, may do or contacts. */
@@ -143,16 +143,17 @@ export function adopt(base: Base, now: Startup[]): Base | null {
   return { ...base, ...Object.fromEntries(now.filter((s) => OURS.test(s.key) && !base[s.key]).map((s) => [s.key, { hash: s.hash, label: s.label, powers: s.powers, files: s.files, ...at }])), [MARK]: { hash: "", label: "files that run by themselves", powers: [], ...at } };
 }
 
-/** What already ran by itself in a project when Watch first looked. Nobody has said yet that it belongs there. */
+/** What already ran by itself, in a project or in your own settings, when Watch first looked. Nobody has said yet that it belongs there. */
 export function startingPoint(repos: string[], base: Base, now: Startup[]): Finding[] {
-  return repos.flatMap((r): Finding[] => {
-    const own = now.filter((s) => /^(?:startup|settings):/.test(s.key) && s.key.slice(s.key.indexOf(":") + 1).startsWith(`${r}/`) && base[s.key]?.approved_by === "first run" && base[s.key].hash === s.hash && s.powers.some((p) => p.type !== "mcp"));
+  const inside = (s: Startup, r: string) => s.key.slice(s.key.indexOf(":") + 1).startsWith(`${r}/`);
+  return [...repos, null].flatMap((r): Finding[] => {
+    const own = now.filter((s) => /^(?:startup|settings):/.test(s.key) && (r ? inside(s, r) : !repos.some((x) => inside(s, x))) && base[s.key]?.approved_by === "first run" && base[s.key].hash === s.hash && s.powers.some((p) => p.type !== "mcp"));
     if (!own.length) return [];
     return [{
-      id: `startup-start:${r}`, check: "tooling", item: `files that run by themselves in ${tilde(r)}`, outcome: "notice", action: "review", checked_at: today(),
-      change: `${own.map((s) => s.label.replace(`${tilde(r)}/`, "")).join(", ")}: already there when Watch first looked`, new_powers: own.flatMap((s) => s.powers.filter((p) => p.type !== "mcp")),
+      id: `startup-start:${r ?? "own"}`, check: "tooling", item: r ? `files that run by themselves in ${tilde(r)}` : "your own settings that run by themselves", outcome: "notice", action: "review", checked_at: today(),
+      change: `${own.map((s) => (r ? s.label.replace(`${tilde(r)}/`, "") : s.label)).join(", ")}: already there when Watch first looked`, new_powers: own.flatMap((s) => s.powers.filter((p) => p.type !== "mcp")),
       baselineKeys: own.map((s) => s.key), seen: Object.fromEntries(own.map((s) => [s.key, s.hash])),
-      next: "Look for a command or address you don't know. If you know them all, accept this and it won't be shown again. If not, don't open the project in that tool until you know where the file came from.",
+      next: `Look for a command or address you don't know. If you know them all, accept this and it won't be shown again. If not, don't open ${r ? "the project in " : ""}that tool until you know where the file came from.`,
     }];
   });
 }

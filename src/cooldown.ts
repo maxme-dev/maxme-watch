@@ -67,9 +67,11 @@ export async function checkCooldown(repos: Repo[], ask: Version = installed): Pr
     if (why) { entries.push(`${r.name}${at === "." ? "" : `/${at}`} (${tool}): ${why}`); tools.add(tool); }
   }
   if (!entries.length) return [];
+  // A setting that the installed version doesn't know would look like protection and do nothing.
+  const how = async (t: Tool) => { const v = t === "npm" ? await version("npm") : undefined; return HOW[t] + (t !== "npm" || atLeast(v, "11.10.0") ? "" : v ? `, after updating npm: yours is ${v}, and only 11.10 or later knows this setting` : ", which needs npm 11.10 or later"); };
   return [{
     id: "waiting:packages", check: "package", item: "brand-new package versions", outcome: "notice", action: "review", checked_at: today(), confidence: "high", entries: [...new Set(entries)].sort(),
     change: `${entries.length} project folder${entries.length > 1 ? "s" : ""} would install a version in its first hours, when a stolen package is most often still online`,
-    next: `One line in your own settings makes every project wait. ${[...tools].map((t) => HOW[t]).join(". ")}. An urgent security fix then waits too, unless you exempt that package.`,
+    next: `One line in your own settings makes every project wait. ${(await Promise.all([...tools].map(how))).join(". ")}. An urgent security fix then waits too, unless you exempt that package.`,
   }];
 }
