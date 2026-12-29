@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The README installs Watch from the MAXME marketplace, `maxme-dev/maxme`. Watch's own marketplace stays, so nobody has to change anything
+
 ## 0.4.0
 
 - Finds keys, tokens and passwords written in a project's files. Reports the kind, file and line, never the key

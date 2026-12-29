@@ -60,9 +60,13 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 In your own terminal:
 
 ```bash
-claude plugin marketplace add maxme-dev/maxme-watch
-claude plugin install maxme-watch@maxme-watch
+claude plugin marketplace add maxme-dev/maxme
+claude plugin install maxme-watch@maxme
 ```
+
+This is the MAXME marketplace. It also offers [MAXME Keep](https://github.com/maxme-dev/maxme), which gives Claude only the rules you approve and blocks risky commands. Each plugin works without the other.
+
+Installed before as `maxme-watch@maxme-watch`? Keep it: it still gets every new version. You don't need both, and with both, Claude Code runs the hooks of only one.
 
 That covers every project. To use it in one project only, run the second line in that project's folder with `--scope local`. It needs Claude Code, Node 20 or later, and git. The automatic tests pass on Linux. They haven't run on macOS yet, and Windows is untested.
 
