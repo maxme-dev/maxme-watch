@@ -8,6 +8,12 @@ const TITLES: Record<Outcome, string> = {
 };
 const POWER: Record<Power["type"], string> = { hook: "runs by itself", permission: "pre-approved tool", mcp: "MCP server", network: "contacts", script: "script" };
 
+/** One line for a list of findings. */
+export function brief(f: Finding, n: number): string {
+  const ps = f.new_powers ?? [], more = ps.length - 2;
+  return `${n}. ${quote(f.item, 100)}${f.installed && f.available ? ` ${quote(f.installed, 30)} → ${quote(f.available, 30)}` : ""}${ps.length ? `: ${ps.slice(0, 2).map((p) => `${POWER[p.type]} “${quote(p.detail, 80)}”`).join("; ")}${more > 0 ? `; and ${more} more` : ""}` : ""}`;
+}
+
 export function describe(f: Finding, n: number, long = false): string {
   const lines = [`${n}. **${quote(f.item, 140)}**: ${quote(f.change, 400)}`], add = (s: string) => lines.push(`   - ${s}`), cap = long ? 40 : 6;
   if (f.installed && f.available) add(`${quote(f.installed, 60)} → ${quote(f.available, 60)}${f.released_at ? `, released ${f.released_at}` : ""}`);
