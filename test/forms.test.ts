@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { ACCEPT, allLabel, approveInForms, group, HIDE, INSTALL, inTerminalVersion, LATER, LEAVE, ONE_BY_ONE, runForPerson, showsWhole, SNOOZE, stopInForm, type Ask, type Choice } from "../src/forms.js";
+import { ACCEPT, approveInForms, group, HIDE, INSTALL, inTerminalVersion, LATER, ONE_BY_ONE, runForPerson, showsWhole, SNOOZE, stopInForm, type Ask, type Choice } from "../src/forms.js";
 import { server } from "../src/serve.js";
 import { isHidden, loadConfig, loadDecisions, loadScan, saveConfig, saveScan } from "../src/state.js";
 import type { Finding } from "../src/types.js";
@@ -20,49 +20,41 @@ const changed = (id: string, more: Partial<Finding> = {}) => finding(id, { outco
 const save = (...findings: Finding[]) => saveScan({ at: "2026-12-28T00:00:00Z", findings, notes: [], firstRun: false, ignored: 0 });
 function person(...answers: (Record<string, string> | null)[]) {
   const forms: { message: string; fields: Record<string, Choice> }[] = [];
-  const ask: Ask = async (message, fields) => { forms.push({ message, fields }); const a = answers[forms.length - 1]; return a === undefined ? null : a && { ...Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.default])), ...a }; };
+  const ask: Ask = async (message, fields) => { forms.push({ message, fields }); const a = answers[forms.length - 1]; return a === undefined ? null : a && { ...Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.default!]).filter(([, v]) => v)), ...a }; };
   return { ask, forms };
 }
 
-test("only the chosen findings change, and nothing is filled in beforehand", async () => {
+const never = async () => { throw new Error("must not run"); };
+
+test("one form has one answer for each kind, and nothing is filled in", async () => {
+  const hook = [{ type: "hook" as const, detail: "x" }], mcp = [{ type: "mcp" as const, detail: "y" }];
+  save(plugin("a"), changed("b", { new_powers: mcp }), changed("c", { new_powers: mcp }), finding("d"), changed("e", { new_powers: [...mcp, ...hook] }), plugin("f", { outcome: "wait" }), changed("g"));
+  const installed: string[] = [], accepted: string[] = [], { ask, forms } = person({ k1: ONE_BY_ONE, k2: "Accept all 2", k3: LATER, k4: "Install 1 update", k5: LATER, k6: LATER }, { f5: LATER });
+  const out = await approveInForms(["1", "2", "3", "4", "5", "6", "7"], ask, async (f) => { installed.push(f.id); return true; }, async (f) => { accepted.push(f.id); return null; });
+  assert.deepEqual([installed, accepted], [["a"], ["b", "c"]]);
+  assert.deepEqual(Object.values(forms[0].fields).map((f) => [f.title, f.enum[0], f.default]), [
+    ["Can run or act by themselves: 5", "Accept it", undefined], ["MCP servers: 2, 3", "Accept all 2", undefined], ["Other changes: 7", "Accept it", undefined],
+    ["Updates: 1", "Install 1 update", undefined], ["Very new versions: 6", ONE_BY_ONE, undefined], ["Watch can't change these itself: 4", ONE_BY_ONE, undefined]]);
+  assert.deepEqual([forms.length, Object.keys(forms[1].fields)], [2, ["f5"]]);
+  assert.match(out, /^3 done, 4 left/);
+});
+
+test("only the chosen findings change", async () => {
   save(plugin("a"), changed("b"), plugin("c"), finding("d"));
-  const installed: string[] = [], { ask, forms } = person({ f1: INSTALL, f2: ACCEPT });
+  const installed: string[] = [], { ask, forms } = person({ k1: ONE_BY_ONE, k2: ONE_BY_ONE }, { f1: INSTALL, f2: ACCEPT, f3: LATER });
   const out = await approveInForms([], ask, async (f) => { installed.push(f.id); return true; }, async () => null);
-  assert.equal(forms[0].fields.all.default, ONE_BY_ONE);
-  assert.deepEqual(Object.entries(forms[0].fields).filter(([k]) => k !== "all").map(([k, f]) => [k, f.default, f.enum[1]]), [["f1", LATER, INSTALL], ["f2", LATER, ACCEPT], ["f3", LATER, INSTALL]]);
+  assert.deepEqual(Object.entries(forms[1].fields).map(([k, f]) => [k, f.default, f.enum[0]]), [["f2", undefined, ACCEPT], ["f1", undefined, INSTALL], ["f3", undefined, INSTALL]]);
   assert.deepEqual(installed, ["a"]);
   assert.deepEqual(loadScan()!.findings.map((f) => f.outcome), ["ignore", "ignore", "update", "update"]);
-  assert.match(out, /1\. plugin a: updated[\s\S]*2\. plugin b: accepted[\s\S]*2 done, 1 left/);
+  assert.match(out, /2 done, 1 left[\s\S]*2\. plugin b: accepted[\s\S]*1\. plugin a: updated/);
 });
 
-test("a closed form and one submitted without a choice change nothing, and are told apart", async () => {
-  save(plugin("a"));
-  const no = async () => { throw new Error("must not run"); };
-  assert.match(await approveInForms(["1"], person(null).ask, no), /the form was closed[\s\S]*approve 1$/);
-  const unchosen = await approveInForms(["1"], person({}).ask, no);
-  assert.match(unchosen, /no list was changed/);
-  assert.doesNotMatch(unchosen, /terminal|didn't see/);
-});
-
-test("the choice for a whole form leaves out what is held back, risky or very new", async () => {
-  const powers = [{ type: "hook" as const, detail: "x" }];
-  save(plugin("a"), changed("b"), changed("c", { new_powers: [{ type: "mcp", detail: "y" }] }), finding("d"), changed("e", { new_powers: powers }), plugin("f", { outcome: "wait" }), changed("g"));
-  const label = allLabel(loadScan()!.findings)!, installed: string[] = [], accepted: string[] = [];
-  assert.equal(label, "Install 1 update and accept 3 changes, 1 with new powers");
-  const { ask, forms } = person({ all: label, f3: LEAVE, f7: SNOOZE });
-  const out = await approveInForms(["1", "2", "3", "4", "5", "6", "7"], ask, async (f) => { installed.push(f.id); return true; }, async (f) => { accepted.push(f.id); return null; });
-  assert.deepEqual([installed, accepted], [["a"], ["b"]]);
-  assert.match(forms[0].message, /covers 1, 2, 3, 7\.[\s\S]*Not covered[^.]*: 5, 6\./);
-  assert.deepEqual([3, 5, 6].map((n) => forms[0].fields[`f${n}`].enum.includes(LEAVE)), [true, false, false]);
-  assert.match(out, /3 done, 4 left/);
-  assert.equal(allLabel([changed("a"), changed("b", { new_powers: powers })]), null);
-});
-
-test("an answer that didn't arrive is reported", async () => {
-  save(plugin("a"));
-  assert.match(await approveInForms(["1"], async () => ({}), async () => { throw new Error("must not run"); }), /No answer came back for 1, so nothing changed there/);
-  save(plugin("a"), plugin("b"));
-  assert.match(await approveInForms(["1", "2"], async () => ({ all: "Install 2 updates", f1: LEAVE }), async () => { throw new Error("must not run"); }), /No answer came back for 2/);
+test("a closed form, an untouched one and Decide later change nothing, and are told apart", async () => {
+  save(plugin("a"), changed("b"));
+  assert.match(await approveInForms([], person(null).ask, never, never), /the form was closed[\s\S]*approve 1 2$/);
+  assert.match(await approveInForms([], person({}).ask, never, never), /Nothing changed for 2, 1, because no choice came back/);
+  assert.match(await approveInForms([], person({ k1: LATER, k2: LATER }).ask, never, never), /you chose "Decide later" everywhere/);
+  assert.match(await approveInForms([], person({ k1: "Accept all 9", k2: LATER }).ask, never, never), /an answer that Watch doesn't know/);
 });
 
 test("an answer that the form didn't offer is not an approval", async () => {
@@ -74,13 +66,13 @@ test("an answer that the form didn't offer is not an approval", async () => {
 
 test("a failed update stays in the list, with the reason", async () => {
   save(plugin("a"));
-  assert.match(await approveInForms(["1"], person({ f1: INSTALL }).ask, async (_f, _r, say) => { say!("Stopped: the update has changed."); return false; }), /not done\. Stopped: the update has changed\.[\s\S]*0 done, 1 left/);
+  assert.match(await approveInForms(["1"], person({ f1: INSTALL }).ask, async (_f, _r, say) => { say!("Stopped: the update has changed."); return false; }), /0 done, 1 left[\s\S]*not done\. Stopped: the update has changed\./);
   assert.equal(loadScan()!.findings[0].outcome, "update");
 });
 
 test("findings can be hidden from the form", async () => {
   save(finding("a"), finding("b"));
-  await approveInForms(["1", "2"], person({ f1: HIDE, f2: SNOOZE }).ask);
+  await approveInForms(["1", "2"], person({ k1: ONE_BY_ONE }, { f1: HIDE, f2: SNOOZE }).ask);
   assert.ok(loadScan()!.findings.every((f) => isHidden(f, loadDecisions())));
   assert.equal(isHidden(finding("b"), loadDecisions(), Date.now() + 15 * 864e5), false);
 });

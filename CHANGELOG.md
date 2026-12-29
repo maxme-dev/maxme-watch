@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2
+
+- Approving takes one short form: one list for each kind of finding, with "Accept all" first. Hooks, scripts and permissions have a list of their own. "Choose one by one" shows everything about each finding
+- No list is filled in beforehand, so a form that nobody touched can't look like an answer
+
 ## 0.6.1
 
 - The form has one choice for the findings in it, so you don't have to change every list. Pick "Leave this one out" for a finding you want to keep out of it. Findings with new hooks, scripts or permissions, and very new versions, are never covered: they need a choice of their own. Nothing is chosen for you

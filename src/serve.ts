@@ -13,7 +13,7 @@ export function server(send: (m: Message) => void, terminal = inTerminalVersion(
     if (!forms) return null;
     if (!showsWhole(message, terminal)) throw new CutOff();
     const id = `form-${++next}`;
-    const r = await new Promise<Message | null>((done) => { waiting.set(id, done); send({ id, method: "elicitation/create", params: { mode: "form", message, requestedSchema: { type: "object", properties } } }); });
+    const r = await new Promise<Message | null>((done) => { waiting.set(id, done); send({ id, method: "elicitation/create", params: { mode: "form", message, requestedSchema: { type: "object", properties, required: Object.keys(properties).filter((k) => properties[k].default === undefined) } } }); });
     return r?.action === "accept" ? Object.fromEntries(Object.entries(isObject(r.content) ? r.content : {}).map(([k, v]) => [k, String(v)])) : null;
   };
   return async (m: Message): Promise<void> => {

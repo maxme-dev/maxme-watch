@@ -194,7 +194,7 @@ To quiet it: hide a finding with `/maxme-watch:approve` and its number, or use `
 
 ## How approval works
 
-Type `/maxme-watch:approve`. A form shows each finding, up to ten at once, and every answer starts at "Decide later". Submitting alone changes nothing: pick a choice for each finding, or one for several in the first list. "Leave this one out" keeps a finding out of the first list, and findings with new hooks, scripts or permissions, or a very new version, are never in it. You can install the update, accept the change, or hide the finding. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part.
+Type `/maxme-watch:approve`. A form lists what waits, with one choice for each kind: accept all of them, choose one by one, or decide later. New hooks, scripts and permissions are a kind of their own, and very new versions are never accepted together. "Choose one by one" shows everything about each finding, where you can also hide it. Nothing is chosen beforehand. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part.
 
 The terminal version of Claude Code cuts off long forms, so there you get a line to paste in a terminal instead. The terminal commands `approve`, `ignore` and `snooze` still work, and refuse to run inside Claude Code.
 
