@@ -26,7 +26,7 @@ export function pick(s: Scan | undefined, args: string[]): Finding[] {
 export type Run = (args: string[], cwd?: string) => boolean;
 const claude: Run = (args, cwd) => spawnSync("claude", args, { cwd, stdio: "inherit", shell: process.platform === "win32" }).status === 0;
 /** Takes a finding that was dealt with out of the last report, without moving the numbers. */
-export const drop = (done: Finding) => { const s = loadScan(); if (s) saveScan({ ...s, findings: s.findings.map((f) => (f.id === done.id ? { ...f, outcome: "ignore" as const, change: "Done", new_powers: [], changed_files: [], plugin: undefined, baselineKeys: undefined } : f)) }); };
+export const drop = (done: Finding) => { const s = loadScan(); if (s) saveScan({ ...s, findings: s.findings.map((f) => (f.id === done.id ? { ...f, outcome: "ignore" as const, change: "Done", new_powers: [], new_behaviour: undefined, changed_files: [], plugin: undefined, baselineKeys: undefined } : f)) }); };
 
 /** Installs one plugin update, and only the exact content that was reviewed. */
 export async function applyPlugin(f: Finding, run = claude, say: (s: string) => void = console.log): Promise<boolean> {

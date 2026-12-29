@@ -8,7 +8,7 @@ import type { Finding } from "./types.js";
 import { join } from "node:path";
 
 /** Which findings are news. An update counts once, not again for every later version, unless its powers change. */
-const key = (f: Finding) => (f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}` : `${f.id}\0${fingerprint(f)}`);
+const key = (f: Finding) => (f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}${f.new_behaviour?.some((d) => d.strong) ? "\0serious" : ""}` : `${f.id}\0${fingerprint(f)}`);
 // Local changes are left out: the session notice already sees those without a full check.
 const isNews = (f: Finding) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:") || f.id.startsWith("scripts-start:");
 

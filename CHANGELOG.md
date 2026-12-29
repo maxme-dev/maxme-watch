@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- When a plugin or skill changes, Watch now says what its scripts newly do, with file and line. First come the things a harmful update would need: downloading and running code, hiding what runs, reading keys or passwords, making itself start again later, and bringing files that can't be read. Then the ordinary ones, such as a new program it starts
+- An update with one of the first kind is never installed or accepted together with others
+- It reads the scripts and never runs them. It can miss a script that hides well
+- What you accepted before this version has no record of what its scripts did. The next check adds it for everything that hasn't changed. For the rest, the report lists what the changed files do, new or not
+
 ## 0.8.0
 
 - Watch now follows files in your projects that run by themselves, for VS Code, Gemini, Cursor, Codex and Claude Code, and skills kept in a project. A worm in June 2026 planted files like these. The first check shows what already runs by itself: look for one you don't know, then accept the list. Your own settings for those tools get the same note
