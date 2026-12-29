@@ -747,7 +747,7 @@ var appliesTo = (projectPath, cwd) => !projectPath || resolve2(cwd) === resolve2
 // src/mcp.ts
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
-var CLIENT = { name: "maxme-watch", version: "0.5.1" };
+var CLIENT = { name: "maxme-watch", version: "0.5.2" };
 var LIMIT = 8 * 1024 * 1024;
 var canon = (x) => Array.isArray(x) ? x.map(canon) : isObject(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x;
 async function read(r, id) {
