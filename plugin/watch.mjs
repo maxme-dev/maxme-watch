@@ -3230,12 +3230,17 @@ var projectsOf = (f) => {
   const at2 = f.id.match(/^(?:secret|login|route|workflow):([^:]+):/)?.[1];
   return at2 ? [at2.slice(at2.lastIndexOf("/") + 1)] : f.id.startsWith("major:") || f.id.startsWith("samples:") ? [f.id.slice(f.id.indexOf(":") + 1)] : f.check === "package" || f.check === "code" ? f.scopes ?? [] : [...new Set((f.matches ?? []).map((m) => m.repo))];
 };
+function missed(s) {
+  const f = s.findings.find((x) => x.id === "unknown:osv") ?? s.findings.find((x) => x.id === "unknown:osv-part");
+  return f && (f.id === "unknown:osv" ? "Known vulnerabilities could not be looked up this time, so these counts leave out every vulnerable package. Check again later." : "Known vulnerabilities could only partly be looked up this time, so these counts can be too low.");
+}
 function summary(s, path) {
   const rated = s.findings.map((f, i) => ({ f, n: i + 1 })).filter((x) => x.f.rating && x.f.outcome !== "ignore");
-  if (!rated.length) return [];
+  const gap = missed(s);
+  if (!rated.length) return gap ? [gap, ""] : [];
   const count = BANDS.map((b) => `${b.title}: ${rated.filter((x) => bandOf(x.f.rating.score) === b).length}`);
   const top = [...rated].sort((a, b) => b.f.rating.score - a.f.rating.score || a.n - b.n).slice(0, 5);
-  return [`Scores: ${count.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating.score}: ${quote(f.item, 100)} (finding ${n})`), ...path ? ["", `The whole report as a page: ${path}`] : [], ""];
+  return [...gap ? [gap, ""] : [], `Scores: ${count.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating.score}: ${quote(f.item, 100)} (finding ${n})`), ...path ? ["", `The whole report as a page: ${path}`] : [], ""];
 }
 var CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#000;--muted:#5c5c5c;--line:#d6d6d6;--fill:#f2f2f2;--brand:#e4002b;--accent:#e4002b;--now:#b81d28;--now-bg:#fdeced;--week:#855900;--week-bg:#fdf3dc}
 @media(prefers-color-scheme:dark){:root{--bg:#0e0e0e;--ink:#f4f4f4;--muted:#a9a9a9;--line:#3a3a3a;--fill:#1b1b1b;--accent:#ff4d63;--now:#ff8b84;--now-bg:#3a1517;--week:#e3b341;--week-bg:#33260a}}
@@ -3315,6 +3320,7 @@ function page(s) {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MAXME Watch report, ${esc(s.at.slice(0, 10))}</title><style>${font()}${CSS}</style></head>
 <body><main>${LOGO}<h1>MAXME Watch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
 ${s.firstRun ? "<p>This is the first check. What you have now was recorded as the starting point. Watch has not judged whether it is safe.</p>" : ""}
+${missed(s) ? `<p class="lead"><b>${missed(s)}</b></p>` : ""}
 ${rated.length ? `<div class="bar" aria-hidden="true">${BANDS.map((b) => {
     const n = rated.filter((x) => bandOf(x.f.rating.score) === b).length;
     return n ? `<span class="b-${b.band}" style="flex-grow:${n}"></span>` : "";

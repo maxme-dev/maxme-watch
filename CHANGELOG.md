@@ -4,6 +4,7 @@
 
 - Every finding about your projects, websites, accounts and computer now has a score from 0 to 100, with the reasons. It says how soon to look, not that something can be attacked. What couldn't be checked has no score
 - The report is also saved as a page on your computer, grouped by project, with the recommended fix and who does it. It loads nothing. Open it with `report --open`
+- If known vulnerabilities could not be looked up, the report says so above the counts
 - Findings of one kind are now sorted by score instead of by name
 - A package that attackers already use goes to the top. Watch downloads the US government's public list for this, only when a vulnerable package was found
 - For a key in your code, Watch asks GitHub whether the project is public, without your sign-in

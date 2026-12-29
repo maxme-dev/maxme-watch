@@ -158,3 +158,10 @@ test("page: every finding says its type and how soon to look in words, and what 
   assert.equal(html.match(/<span class="k">Vulnerable package<\/span>/g)!.length, 3, "the count, the first few and the list");
   assert.match(html, /<span class="s week">This week<b>60<\/b><\/span>/); assert.equal(html.match(/<span class="k">/g)!.length, 3);
 });
+
+test("report: when vulnerabilities couldn't be looked up, the counts say so first", () => {
+  const part = scan([bad({ severity: "LOW", listed: true }, { rating: { score: 20, why: [] } }), finding({ id: "unknown:osv-part", outcome: "unknown", item: "x" })]), none = scan([finding({ id: "unknown:osv", outcome: "unknown", item: "x" })]);
+  assert.match(summary(part)[0], /only partly/); assert.match(page(part), /only partly/);
+  assert.match(summary(none)[0], /leave out every vulnerable package/); assert.match(page(none), /leave out every vulnerable package/);
+  assert.doesNotMatch(page(scan([])), /looked up this time/);
+});

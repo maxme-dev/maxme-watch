@@ -55,13 +55,20 @@ const projectsOf = (f: Finding): string[] => {
   return at ? [at.slice(at.lastIndexOf("/") + 1)] : f.id.startsWith("major:") || f.id.startsWith("samples:") ? [f.id.slice(f.id.indexOf(":") + 1)] : f.check === "package" || f.check === "code" ? (f.scopes ?? []) : [...new Set((f.matches ?? []).map((m) => m.repo))];
 };
 
+/** Without this, low counts would look like good news. */
+export function missed(s: Scan): string | undefined {
+  const f = s.findings.find((x) => x.id === "unknown:osv") ?? s.findings.find((x) => x.id === "unknown:osv-part");
+  return f && (f.id === "unknown:osv" ? "Known vulnerabilities could not be looked up this time, so these counts leave out every vulnerable package. Check again later." : "Known vulnerabilities could only partly be looked up this time, so these counts can be too low.");
+}
+
 /** Counts and the first few, for the chat. */
 export function summary(s: Scan, path?: string): string[] {
   const rated = s.findings.map((f, i) => ({ f, n: i + 1 })).filter((x) => x.f.rating && x.f.outcome !== "ignore");
-  if (!rated.length) return [];
+  const gap = missed(s);
+  if (!rated.length) return gap ? [gap, ""] : [];
   const count = BANDS.map((b) => `${b.title}: ${rated.filter((x) => bandOf(x.f.rating!.score) === b).length}`);
   const top = [...rated].sort((a, b) => b.f.rating!.score - a.f.rating!.score || a.n - b.n).slice(0, 5);
-  return [`Scores: ${count.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating!.score}: ${quote(f.item, 100)} (finding ${n})`), ...(path ? ["", `The whole report as a page: ${path}`] : []), ""];
+  return [...(gap ? [gap, ""] : []), `Scores: ${count.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating!.score}: ${quote(f.item, 100)} (finding ${n})`), ...(path ? ["", `The whole report as a page: ${path}`] : []), ""];
 }
 
 // MAXME's design system: the brand red is only for the logo's check mark and links. A label's color says how soon to look, always with the words next to it. The type of problem is in plain gray words.
@@ -139,6 +146,7 @@ export function page(s: Scan): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MAXME Watch report, ${esc(s.at.slice(0, 10))}</title><style>${font()}${CSS}</style></head>
 <body><main>${LOGO}<h1>MAXME Watch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
 ${s.firstRun ? "<p>This is the first check. What you have now was recorded as the starting point. Watch has not judged whether it is safe.</p>" : ""}
+${missed(s) ? `<p class="lead"><b>${missed(s)}</b></p>` : ""}
 ${rated.length ? `<div class="bar" aria-hidden="true">${BANDS.map((b) => { const n = rated.filter((x) => bandOf(x.f.rating!.score) === b).length; return n ? `<span class="b-${b.band}" style="flex-grow:${n}"></span>` : ""; }).join("")}</div>` : ""}
 <ul class="counts">${BANDS.map((b, i) => `<li><b>${rated.filter((x) => bandOf(x.f.rating!.score) === b).length}</b>${band(b)}<span class="dim">Score ${i ? `${b.from} to ${BANDS[i - 1].from - 1}` : "80 to 100"}</span></li>`).join("")}</ul>
 <p class="lead">A score says how soon to look. Watch compares versions and looks for patterns, so a high score doesn't prove that something can be attacked, and a low one doesn't mean safe.${unknown.length ? ` ${unknown.length} thing${unknown.length > 1 ? "s" : ""} could not be checked, and ${unknown.length > 1 ? "have" : "has"} no score.` : ""}</p>
