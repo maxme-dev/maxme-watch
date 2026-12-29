@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -7,6 +8,7 @@ import { CLIS, TOOL_SOURCE } from "./clis.js";
 import { cloudName, CLOUDS, findCloud } from "./cloud.js";
 import { fix } from "./fix.js";
 import { getText } from "./net.js";
+import { savePage } from "./page.js";
 import { digest } from "./report.js";
 import { scan } from "./scan.js";
 import { blockAgents, serve } from "./serve.js";
@@ -19,6 +21,7 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
 
   check                    look everything up and list what needs you
   list                     show the last check again
+  report [--open]          write the last check as a page on this computer, with scores
   add <folder>...          watch a project
   repos                    list watched projects
   private <name>...        never send these package names anywhere (@scope/* works)
@@ -64,6 +67,17 @@ async function main([cmd, ...args]: string[]): Promise<number> {
   switch (cmd) {
     case "check": { const s = await scan(); process.stdout.write(json ? JSON.stringify(s, null, 2) + "\n" : digest(s)); return 0; }
     case "list": { const s = loadScan(); if (!s) { console.error("Nothing has been checked yet. Run a check first."); return 1; } process.stdout.write(json ? JSON.stringify(s, null, 2) + "\n" : digest(s)); return 0; }
+    case "report": {
+      const s = loadScan();
+      if (!s) { console.error("Nothing has been checked yet. Run a check first."); return 1; }
+      const to = savePage(s);
+      console.log(to);
+      if (args.includes("--open")) {
+        const [tool, ...first] = process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["cmd", "/c", "start", ""] : ["xdg-open"], r = spawnSync(tool, [...first, to], { stdio: "ignore", timeout: 10000 });
+        if (r.status !== 0) { console.error("Could not open it. Open that file in your browser."); return 1; }
+      }
+      return 0;
+    }
     case "add": case "exclude": {
       if (!args.length) { console.error(`Which folder? ${cmd} <folder>`); return 2; }
       for (const a of args) { const f = folder(a); if (!existsSync(f) || !statSync(f).isDirectory()) { console.error(`Not a folder: ${a}`); return 2; } const list = cmd === "add" ? cfg.repos : cfg.exclude; if (!list.includes(f)) list.push(f); console.log(`${cmd === "add" ? "Watching" : "Quiet in"} ${tilde(f)}`); }

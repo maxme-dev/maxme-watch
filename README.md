@@ -9,7 +9,7 @@
 
 **Tells you what changed under your Claude setup and your projects. Plugin updates wait until you approve them.**
 
-Your setup changes without you. A plugin update can add a hook that runs by itself. A remote MCP server can reword a tool that Claude reads. An AI model named in your code gets a shutdown date. MAXME Watch is a Claude Code plugin that puts those changes in one report, most urgent first, and lets you decide.
+Your setup changes without you. A plugin update can add a hook that runs by itself. A remote MCP server can reword a tool that Claude reads. An AI model named in your code gets a shutdown date. MAXME Watch is a Claude Code plugin that puts those changes in one report, scored and most urgent first, and lets you decide.
 
 ## What a report looks like
 
@@ -35,6 +35,8 @@ Part of a real one, shortened:
 
 4. tools of MCP server vercel: Not checked: could not connect
 ```
+
+Each finding about your projects also gets a score from 0 to 100 and a level, Critical, High, Medium or Low, with the reasons. The same report is saved as a page on your computer, grouped by project, with the recommended fix and who does it. The guide explains [how the score works](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#the-score).
 
 ## How it works
 
@@ -100,6 +102,7 @@ If a lookup fails, the report says so. It never counts as "no problems". The gui
 
 ## Limits
 
+- **A score says how soon to look.** Watch compares versions. Whether an attacker can reach the problem in your project is for you to judge.
 - **It finds known patterns.** You judge whether a finding is harmful. A script written to hide can get past it, so an empty report doesn't prove that something is safe.
 - **The first check is the starting point.** It records what you have now, so look through that list once.
 - **It doesn't replace a security review.** Look at the code before you act on a finding.
@@ -115,9 +118,11 @@ The guide has [all the limits](https://github.com/maxme-dev/maxme-watch/blob/mai
 - Visits to up to 20 pages, the sitemap and the site's own script files, of each website you added, and requests for a short list of file names there
 - A request for the security report of each cloud account you added, sent by the vendor's own tool with your sign-in
 - Requests for the model list (deprecations.info, or GitHub if it's down), the changelogs of vendors your projects use, and the versions of your command-line tools
+- A request for the public list of problems that attackers already use, when a vulnerable package was found. The whole list is downloaded, so nothing about you is sent
+- The name of a project on GitHub, to GitHub, when a key was found in its code, to see whether the project is public
 - A request for the list of tools, to each remote MCP server that is set up without a key. No key is ever sent and no tool is called
 
-A check never sends your code, file names or settings. `/maxme-watch:fix` does put its change on GitHub, in your own project, as a branch and a pull request. It also asks osv.dev about new package versions, and your package manager downloads them. No account and no tracking. In Claude Code, Claude does read the report, like any other command's output. Watch keeps its files in `~/.maxme-watch`.
+A check never sends your code, file names or settings, and the report page loads nothing. `/maxme-watch:fix` does put its change on GitHub, in your own project, as a branch and a pull request. It also asks osv.dev about new package versions, and your package manager downloads them. No account and no tracking. In Claude Code, Claude does read the report, like any other command's output. Watch keeps its files in `~/.maxme-watch`.
 
 [PRIVACY.md](https://github.com/maxme-dev/maxme-watch/blob/main/PRIVACY.md) and [SECURITY.md](https://github.com/maxme-dev/maxme-watch/blob/main/SECURITY.md) have the details.
 

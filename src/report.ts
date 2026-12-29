@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { pagePath, summary } from "./page.js";
+import { bandOf } from "./score.js";
 import type { Scan } from "./state.js";
 import type { Does, Finding, Outcome, Power } from "./types.js";
 import { quote } from "./util.js";
@@ -20,6 +23,7 @@ export function brief(f: Finding, n: number): string {
 
 export function describe(f: Finding, n: number, long = false): string {
   const lines = [`${n}. **${quote(f.item, 140)}**: ${quote(f.change, 400)}`], add = (s: string) => lines.push(`   - ${s}`), cap = long ? 40 : 6;
+  if (f.rating) add(`Score: ${f.rating.score} of 100, ${bandOf(f.rating.score).title.toLowerCase()} (${f.rating.why.map((w) => quote(w, 100)).join("; ")})`);
   if (f.installed && f.available) add(`${quote(f.installed, 60)} → ${quote(f.available, 60)}${f.released_at ? `, released ${f.released_at}` : ""}`);
   else if (f.released_at) add(`Dated ${f.released_at}`);
   if (f.new_powers?.length) {
@@ -48,6 +52,7 @@ export function digest(s: Scan): string {
   if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. Watch has not judged whether it is safe.", "");
   const real = s.findings.filter((f) => f.outcome !== "unknown").length, unknown = s.findings.length - real;
   out.push(real ? `${real} finding${real > 1 ? "s" : ""}${unknown ? `, and ${unknown} thing${unknown > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown ? `Nothing found, but ${unknown} thing${unknown > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
+  out.push(...summary(s, existsSync(pagePath()) ? pagePath() : undefined));
   let last: Outcome | undefined;
   s.findings.forEach((f, i) => { if (f.outcome !== last) { out.push(`## ${TITLES[f.outcome]}`, ""); last = f.outcome; } out.push(describe(f, i + 1), ""); });
   out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));

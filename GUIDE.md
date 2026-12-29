@@ -131,6 +131,51 @@ A changelog has to be RSS, Atom or Markdown with dated entries. Watch reads it o
 
 To approve updates before they arrive, turn auto-update off for each marketplace: `/plugin`, Marketplaces. While it is on, Watch can only tell you afterwards.
 
+## The score
+
+Every finding about your projects, websites, accounts and computer gets a score from 0 to 100. It says **how soon to look**, not how likely an attack is. The report always gives the reasons.
+
+| Level | Score | When to look |
+| --- | --- | --- |
+| Critical | 80 to 100 | Now |
+| High | 60 to 79 | This week |
+| Medium | 30 to 59 | With the next update |
+| Low | Under 30 | When you have time |
+
+This is Watch's own level for your projects. It can differ from the severity that was published for a package, because Watch also looks at how you use it.
+
+A vulnerable package starts from its published severity: critical 70, high 50, moderate 30, low 10. Without a published severity it starts from 50. Then:
+
+| What Watch knows | Change |
+| --- | --- |
+| Your project lists the package itself | +10 |
+| Another package brings it in | −10 |
+| The project's folder is named like a website you added, such as `acme.com` or `acme` | +10 |
+| Only development needs it, according to `package-lock.json` | −30 |
+| It is on the US government's [list of problems attackers already use](https://github.com/cisagov/kev-data) | At least 90 |
+| The package itself is malicious | 100 |
+
+Other findings start from a fixed value. For example, a secret key on a website is 95, a key in the code of a public project 90, of a private one 60, a login that is easy to fake 70, and an AI model that is already shut down 60. These numbers are our own choice, not a standard.
+
+What could not be checked gets no score, and neither do new or changed parts of your Claude setup. Those wait for your approval.
+
+### The report as a page
+
+Each check you run also saves the report as `~/.maxme-watch/report.html`. It is grouped by project, and says for each finding what to do and who does it. Its font and logo are inside the file, so it loads nothing from the internet, and only your user account can read it. Ask Claude to "open the Watch report", or run `node <path>/watch.mjs report --open`.
+
+Each finding has a label with its level and score: red for Critical, amber for High, gray for Medium and Low. The type of problem is next to it in words:
+
+| Type | What it covers |
+| --- | --- |
+| Vulnerable package | Packages with a known vulnerability, or reported as malicious |
+| Exposed key or file | Keys in code, on a website or left on your computer, and files that should not be public |
+| Risky code | Logins that are easy to fake, open API addresses, unsafe GitHub Actions |
+| Website or cloud | Missing protections, unknown code on a website, Supabase and Vercel settings |
+| Old or changing | Retiring AI models, API changes, deprecated packages and tools, major versions behind |
+| Claude and tools | Plugins, skills, MCP servers, hooks and command-line tools |
+
+What could not be checked has neither.
+
 ## How you get notified
 
 Watch has no server, so it sends no email or push message. There are four ways to hear from it:
