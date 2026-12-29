@@ -7,6 +7,7 @@ import { CLIS, TOOL_SOURCE } from "./clis.js";
 import { getText } from "./net.js";
 import { digest } from "./report.js";
 import { scan } from "./scan.js";
+import { siteAddress } from "./sites.js";
 import { sessionDaily, sessionStart } from "./session.js";
 import { loadBaseline, loadConfig, loadScan, saveConfig, stateDir } from "./state.js";
 import { tilde } from "./util.js";
@@ -23,6 +24,8 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   vendors                  list the changelogs it can read
   vendor add <name> <address> [--package <name>] [--host <host>]
                            read another vendor's changelog (RSS, Atom or Markdown)
+  site add <address>       check a website of yours for missing browser protections
+  sites                    list watched websites
   tool add <command> <npm:package | pypi:package | github:owner/repo>
                            check another command-line tool
 
@@ -32,6 +35,7 @@ Only you, in your own terminal:
   snooze <number> [days]   hide it for a while (14 days)
   daily off                stop the daily check
   remove <folder>...       stop watching a project
+  site remove <address>    stop checking a website
   vendor remove <name>     stop reading a changelog you added
   tool remove <command>    stop checking a tool you added
 
@@ -73,6 +77,18 @@ async function main([cmd, ...args]: string[]): Promise<number> {
         cfg.vendors = cfg.vendors.filter((v) => v.name.toLowerCase() !== name.toLowerCase()); saveConfig(cfg); console.log(`Stopped reading ${name}`); return 0;
       }
       console.error("Use: vendor add <name> <address> [--package <name>] [--host <host>], or vendor remove <name>"); return 2;
+    }
+    case "sites": console.log(cfg.sites.length ? cfg.sites.join("\n") : "No websites are being watched. Add one with: site add <address>"); return 0;
+    case "site": {
+      const [what, address] = args, site = address ? siteAddress(address) : null;
+      if (!["add", "remove"].includes(what) || !address) { console.error("Use: site add <address>, or site remove <address>"); return 2; }
+      if (!site) { console.error(`Not a public https address: ${address}`); return 2; }
+      if (what === "remove") {
+        const no = refusal(); if (no) { console.error(no); return 2; }
+        if (!cfg.sites.includes(site)) { console.error(`Not being watched: ${site}`); return 2; }
+        cfg.sites = cfg.sites.filter((x) => x !== site);
+      } else if (!cfg.sites.includes(site)) cfg.sites.push(site);
+      saveConfig(cfg); console.log(`${what === "add" ? "Watching" : "Stopped watching"} ${site}`); return 0;
     }
     case "tool": {
       const [what, name, source] = args;

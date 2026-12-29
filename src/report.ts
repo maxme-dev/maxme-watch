@@ -20,7 +20,7 @@ export function describe(f: Finding, n: number, long = false): string {
   if (f.changed_files?.length) add(`${f.id.startsWith("changed:tools:") ? "Tools" : "Files"} changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", …" : ""}`);
   if (f.packages?.length) add(`${f.packages.slice(0, long ? 200 : 8).map((x) => quote(x, 80)).join(", ")}${!long && f.packages.length > 8 ? `, and ${f.packages.length - 8} more (all of them: list --json)` : ""}`);
   if (f.entries?.length) { const n = long ? 60 : 4; f.entries.slice(0, n).forEach((e) => add(quote(e, 200))); if (f.entries.length > n) add(`and ${f.entries.length - n} more (all of them: list --json)`); }
-  if (f.matches?.length) { const ms = [...f.matches].sort((a, b) => ["live", "config", "test"].indexOf(a.kind) - ["live", "config", "test"].indexOf(b.kind)); add(`Found in: ${ms.slice(0, cap).map((m) => `${quote(m.repo, 60)}/${quote(m.file, 160)}:${m.line} (${m.kind})`).join(", ")}${ms.length > cap ? `, and ${ms.length - cap} more` : ""}`); }
+  if (f.matches?.length) { const ms = [...f.matches].sort((a, b) => ["live", "config", "doc", "test"].indexOf(a.kind) - ["live", "config", "doc", "test"].indexOf(b.kind)); add(`Found in: ${ms.slice(0, cap).map((m) => `${quote(m.repo, 60)}/${quote(m.file, 160)}:${m.line} (${m.kind})`).join(", ")}${ms.length > cap ? `, and ${ms.length - cap} more` : ""}`); }
   if (f.scopes?.length && !f.item.includes(f.scopes[0])) add(`Where: ${f.scopes.slice(0, 8).map((x) => quote(x, 100)).join(", ")}`);
   if (f.next) add(quote(f.next, 400));
   if (f.confidence === "low") add("Less certain: check it before acting");

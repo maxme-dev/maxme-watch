@@ -1,6 +1,6 @@
 {
   "name": "maxme-watch",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Tells you what changed under your Claude setup and projects, and holds plugin updates until you approve them",
   "type": "module",

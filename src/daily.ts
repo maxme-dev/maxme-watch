@@ -42,7 +42,7 @@ export async function daily(cwd: string, look: { online: () => Promise<boolean>;
   const s = await look.scan(), before = loadDaily(), last = loadScan();
   // A lookup that failed can't clear a known problem.
   if (s.findings.some((f) => f.id.startsWith("unknown:osv"))) {
-    const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security") ?? [];
+    const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && f.check === "package") ?? [];
     s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
   }
   const keys = new Set(s.findings.map(key));
@@ -50,5 +50,5 @@ export async function daily(cwd: string, look: { online: () => Promise<boolean>;
   if (loadConfig().exclude.some((x) => appliesTo(x, cwd))) return null;
   const fresh = news(), urgent = fresh.filter((f) => f.outcome === "security").length, failed = s.findings.filter((f) => f.outcome === "unknown").length;
   if (!fresh.length) return null;
-  return `MAXME Watch's daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgent ? `, ${urgent} of them a known security problem` : ""}${failed ? `, and could not check ${failed}` : ""}. The user has not seen this yet. /maxme-watch:check shows the full report.`;
+  return `MAXME Watch's daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgent ? `, ${urgent} of them about security` : ""}${failed ? `, and could not check ${failed}` : ""}. The user has not seen this yet. /maxme-watch:check shows the full report.`;
 }

@@ -14,14 +14,14 @@ export function sessionMessage(cwd: string): string | null {
   if (!base) return "MAXME Watch hasn't checked your setup yet. Run /maxme-watch:check.";
   const changed = changedSince(base, snapshot(inventory(cfg.repos)).items), risky = changed.filter((f) => f.new_powers?.length);
   const fresh = news(), urgentNew = fresh.filter((f) => f.outcome === "security").length;
-  const found = fresh.length ? `the daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgentNew ? `, ${urgentNew} a known security problem` : ""}: ${fresh.slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}` : "";
+  const found = fresh.length ? `the daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgentNew ? `, ${urgentNew} about security` : ""}: ${fresh.slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}` : "";
   markTold(fresh);
   if (changed.length) return `MAXME Watch: ${changed.length} thing${changed.length > 1 ? "s" : ""} changed since you last accepted your setup${risky.length ? `, ${risky.length} with new powers` : ""}: ${(risky.length ? risky : changed).slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}.${found ? ` Also, ${found}.` : ""} Run /maxme-watch:check.`;
   if (found) return `MAXME Watch: ${found}. Run /maxme-watch:check.`;
   const report = loadScan(), later = loadDaily(), scan = later && (!report || later.at > report.at) ? later : report, last = scan?.at, urgent = scan?.findings.filter((f) => f.outcome === "security").length ?? 0;
   const remote = scan?.findings.filter((f) => f.id.startsWith("changed:tools:")).length ?? 0;
   if (remote) return `MAXME Watch: ${remote} remote MCP server${remote > 1 ? "s" : ""} changed ${remote > 1 ? "their" : "its"} tools, seen in the check on ${last!.slice(0, 10)}. Run /maxme-watch:check.`;
-  if (urgent) return `MAXME Watch: ${urgent} known security problem${urgent > 1 ? "s" : ""} from the check on ${last!.slice(0, 10)} still open. Run /maxme-watch:check.`;
+  if (urgent) return `MAXME Watch: ${urgent} security finding${urgent > 1 ? "s" : ""} from the check on ${last!.slice(0, 10)} still open. Run /maxme-watch:check.`;
   return !last || daysSince(last) > 7 ? "MAXME Watch: the last full check was over a week ago. Run /maxme-watch:check." : null;
 }
 

@@ -1,11 +1,11 @@
 export type Outcome = "security" | "changed" | "deadline" | "affects" | "broken" | "update" | "notice" | "wait" | "unknown" | "ignore";
 export type Action = "update" | "replace" | "remove" | "wait" | "review";
 export interface Power { type: "hook" | "permission" | "mcp" | "network" | "script"; detail: string }
-export interface Match { repo: string; file: string; line: number; kind: "live" | "config" | "test" }
+export interface Match { repo: string; file: string; line: number; kind: "live" | "config" | "doc" | "test" }
 
 export interface Finding {
   id: string;
-  check: "tooling" | "api" | "package";
+  check: "tooling" | "api" | "package" | "code" | "site";
   item: string;
   change: string;
   outcome: Outcome;

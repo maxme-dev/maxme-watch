@@ -1,10 +1,12 @@
 import { existsSync } from "node:fs";
 import { checkModels, checkVendors, retirements } from "./api.js";
 import { checkClis } from "./clis.js";
+import { checkLogins, checkSecrets } from "./code.js";
 import { inventory } from "./inventory.js";
 import { toolSnapshots } from "./remote.js";
 import { checkPackages } from "./packages.js";
 import { readRepo, type Repo } from "./repos.js";
+import { checkSites } from "./sites.js";
 import { isHidden, loadBaseline, loadConfig, loadDecisions, saveBaseline, saveScan, type Config, type Scan } from "./state.js";
 import { changedSince, checkMcp, checkPlugins, checkSkills, snapshot, type Snapshot } from "./tooling.js";
 import type { BaselineEntry, Finding, Outcome } from "./types.js";
@@ -57,12 +59,17 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
       return [...changedSince(known, r.items.filter((s) => known[s.key])), ...r.findings];
     }),
     guarded("packages", "package", async () => { const r = await checkPackages(repos, cfg); notes.push(...r.notes); return r.findings; }),
+    guarded("keys and passwords in code", "code", async () => checkSecrets(repos)),
+    guarded("login cookies", "code", async () => checkLogins(repos)),
+    guarded("websites", "site", () => checkSites(cfg.sites)),
   ]);
   findings.push(...parts.flat());
 
   notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
-  if (!repos.length) notes.push("No projects are being watched, so packages and AI models were not checked.");
+  if (repos.length) notes.push("The key and login checks look for known patterns in the current files. They can miss things, and they don't read git history.");
+  if (!cfg.sites.length) notes.push("No websites are being watched. Add one of yours with: site add <address>.");
+  if (!repos.length) notes.push("No projects are being watched, so packages, AI models and code were not checked.");
   notes.push(`Looked at ${inv.plugins.length} plugins, ${inv.skills.length} skills, ${inv.mcp.length} MCP servers and ${repos.length} project${repos.length === 1 ? "" : "s"}.`);
 
   const decisions = loadDecisions(), seen = new Set<string>(), unique = findings.filter((f) => !seen.has(f.id) && seen.add(f.id));

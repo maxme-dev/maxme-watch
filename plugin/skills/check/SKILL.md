@@ -1,6 +1,6 @@
 ---
 name: check
-description: Check whether plugins, skills, MCP servers, command-line tools, APIs, AI models or packages changed, are outdated, are being retired or have known vulnerabilities. Use when the user asks what needs updating, what changed in their Claude setup, or whether a project uses anything deprecated or unsafe.
+description: Check whether plugins, skills, MCP servers, command-line tools, APIs, AI models or packages changed, are outdated, are being retired or have known vulnerabilities, and whether projects have keys in the code, unchecked login cookies or websites with missing protections. Use when the user asks what needs updating, what changed in their Claude setup, or whether a project uses anything deprecated or unsafe.
 argument-hint: "[folder to start watching]"
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" check) Bash(node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" list) Bash(node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" repos)
 ---
@@ -11,11 +11,14 @@ Folder given, if any: $ARGUMENTS
 2. Run `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" check`. It can take a few minutes and changes nothing in the user's setup.
 3. Tell the user what matters, most urgent first, and keep each finding's number. Always include every Security, Changed, Has a deadline and May affect your code item, every new power, and everything under Could not check. Pass on the notes about servers and connectors that were not checked. Never describe an unchecked item as fine. Group the rest.
 4. For a deadline or a changelog notice, open its source and the matching code before saying it affects them. Say so if you couldn't.
-5. End with what they can do:
+5. For a key in the code, or a login cookie, open the file and line before saying it is a real problem, and say which it is. Never repeat a key, or any part of it, in your answer.
+6. End with what they can do:
    - Approve a plugin update or accept a change: `/maxme-watch:approve <numbers>`
    - Change code or config in a project: `/maxme-watch:fix <number>`
 
 To cover another vendor or command-line tool, if the user asks: `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" vendor add <name> <changelog address> --package <name> --host <host>`, or `tool add <command> <npm:package | pypi:package | github:owner/repo>`. Use an address the vendor publishes, never a guess.
+
+To watch a website the user runs, if they ask: `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" site add <address>`.
 
 If the user asks for the check to run by itself every day: `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" daily on`. Only they can turn it off, in their own terminal.
 
