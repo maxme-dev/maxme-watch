@@ -1,6 +1,6 @@
 # Security
 
-This is an early version. Only the newest version gets fixes.
+Only the newest version gets fixes.
 
 ## Report a problem
 
