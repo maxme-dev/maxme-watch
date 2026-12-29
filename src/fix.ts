@@ -55,12 +55,14 @@ export function route(f: Finding): Route {
   if (f.id.startsWith("login:")) return { kind: "hand", why: "Login code. A mistake can lock people out or let them in, so it needs a close review." };
   if (f.id.startsWith("route:")) return { kind: "hand", why: "Pick one address. Who may call it is the user's decision, and a wrong check can lock people out." };
   if (f.check === "cloud") return { kind: "no", why: "This is a setting in your cloud account, not a file in a project. Change it there, or in a database migration, and check again." };
+  if (/^scripts(?:-start)?:/.test(f.id)) return { kind: "hand", why: "First ask the user whether they added this code. If they did, they can accept it with approve. If not, the site was probably broken into, and taking the code out is only the first step: find out how it got in." };
+  if (f.id.startsWith("files:")) return { kind: "hand", why: "The user takes the file off the live site and replaces the keys in it. In the project, only stop it from being published again." };
   if (f.check === "site") return { kind: "hand", why: "Headers can stop parts of a site from working. Start with a CSP that only reports." };
   if (f.id.startsWith("major:")) return { kind: "hand", why: "Pick one package. Each major update is a fix of its own." };
   return { kind: "hand", why: "This changes code, so the change has to be agreed first." };
 }
 /** Findings that would show outsiders a way in. */
-const sensitive = (f: Finding) => /^(?:secret|login|route):/.test(f.id);
+const sensitive = (f: Finding) => /^(?:secret|login|route|files|scripts|scripts-start):/.test(f.id);
 
 /** The watched projects a finding is about. */
 export function projects(f: Finding, repos: string[], only?: string): string[] {

@@ -30,6 +30,8 @@ export interface Finding {
   plugin?: { id: string; hash: string; installs: { scope: string; projectPath?: string }[] };
   /** For changed items: the baseline entries that accepting would replace. */
   baselineKeys?: string[];
+  /** For websites: the places their pages load code from. Accepting allows exactly these. */
+  scripts?: string[];
   /** What each of those items looked like when it was reviewed. */
   seen?: Record<string, string>;
 }

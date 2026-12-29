@@ -22,7 +22,7 @@ A full check runs when you ask for one, and once a day by itself if you turned t
 | developers.openai.com, platform.claude.com, supabase.com, vercel.com | A download request for the changelog, only if a project uses that vendor |
 | github.com, raw.githubusercontent.com | A download request for the releases of some command-line tools, and for Node's support dates |
 | Addresses of changelogs you add | A download request |
-| Websites you add | A visit to the home page, without signing in. It says it comes from maxme-watch |
+| Websites you add | Visits to the home page, up to 19 more pages and the sitemap, and requests for about 40 file names that should not be public, such as `/.env`. Without signing in. It says it comes from maxme-watch. It never contacts the places those pages load code from |
 | Supabase or Vercel, only for cloud accounts you add | Their own command-line tool, `supabase` or `vercel`, asks for the security report with your sign-in. Watch asks both tools to turn their usage tracking off |
 | Remote MCP servers in your setup that have no key or header | A request for their list of tools. It says it comes from maxme-watch. No key is sent, and no tool is called |
 
@@ -44,10 +44,10 @@ These services see your IP address, as with any request, and have their own priv
 
 The notice at the start of a session sends nothing.
 
-When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files. For cloud accounts you add, also names of database tables, Vercel projects and environment variables, never their values.
+When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files. For websites you add, the places their pages load code from, and names of files that are public by mistake. For cloud accounts you add, also names of database tables, Vercel projects and environment variables, never their values.
 
 ## What it keeps
 
-Files in `~/.maxme-watch`: your settings, the starting point, your decisions, the last report, the last daily check and downloaded plugin copies. While a fix is open, also a copy of that project and the logs of its checks. `fix drop` removes both. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. A key found in your code is never saved or shown: only its kind, file and line. Delete the folder at any time to remove everything.
+Files in `~/.maxme-watch`: your settings, the starting point, your decisions, the last report, the last daily check and downloaded plugin copies. While a fix is open, also a copy of that project and the logs of its checks. `fix drop` removes both. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. A key found in your code is never saved or shown: only its kind, file and line. What is inside a public file on your website isn't either: only its name and kind. Delete the folder at any time to remove everything.
 
 Questions: [open an issue](https://github.com/maxme-dev/maxme-watch/issues).

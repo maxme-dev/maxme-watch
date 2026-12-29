@@ -27,7 +27,8 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   vendors                  list the changelogs it can read
   vendor add <name> <address> [--package <name>] [--host <host>]
                            read another vendor's changelog (RSS, Atom or Markdown)
-  site add <address>       check a website of yours for missing browser protections
+  site add <address>       check a website of yours: missing browser protections, code
+                           from new places, and files that should not be public
   sites                    list watched websites
   cloud add supabase <project>, cloud add vercel <team>
                            read the security settings of a cloud account, with the

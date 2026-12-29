@@ -11,7 +11,7 @@ const POWER: Record<Power["type"], string> = { hook: "runs by itself", permissio
 /** One line for a list of findings. */
 export function brief(f: Finding, n: number): string {
   const ps = f.new_powers ?? [], more = ps.length - 2;
-  return `${n}. ${quote(f.item, 100)}${f.installed && f.available ? ` ${quote(f.installed, 30)} → ${quote(f.available, 30)}` : ""}${ps.length ? `: ${ps.slice(0, 2).map((p) => `${POWER[p.type]} “${quote(p.detail, 80)}”`).join("; ")}${more > 0 ? `; and ${more} more` : ""}` : ""}`;
+  return `${n}. ${quote(f.item, 100)}${f.installed && f.available ? ` ${quote(f.installed, 30)} → ${quote(f.available, 30)}` : ""}${ps.length ? `: ${ps.slice(0, 2).map((p) => `${f.check === "site" ? "loads" : POWER[p.type]} “${quote(p.detail, 80)}”`).join("; ")}${more > 0 ? `; and ${more} more` : ""}` : ""}`;
 }
 
 export function describe(f: Finding, n: number, long = false): string {
@@ -21,7 +21,7 @@ export function describe(f: Finding, n: number, long = false): string {
   if (f.new_powers?.length) {
     // Scripts come last: a new file matters less than a new hook.
     const ps = [...f.new_powers].sort((a, b) => ["hook", "mcp", "permission", "network", "script"].indexOf(a.type) - ["hook", "mcp", "permission", "network", "script"].indexOf(b.type));
-    add(`New powers (${ps.length}): ${ps.slice(0, cap).map((p) => `${POWER[p.type]} “${quote(p.detail, long ? 200 : 90)}”`).join("; ")}${ps.length > cap ? `; and ${ps.length - cap} more` : ""}`);
+    add(`${f.check === "site" ? "Loads code from" : "New powers"} (${ps.length}): ${ps.slice(0, cap).map((p) => `${f.check === "site" ? "" : `${POWER[p.type]} `}“${quote(p.detail, long ? 200 : 90)}”`).join("; ")}${ps.length > cap ? `; and ${ps.length - cap} more` : ""}`);
   } else if (f.plugin) add("No new hooks, permissions, MCP servers, scripts or addresses found");
   if (f.changed_files?.length) add(`${f.id.startsWith("changed:tools:") ? "Tools" : "Files"} changed (${f.changed_files.length}): ${f.changed_files.slice(0, cap).map((x) => quote(x, 100)).join(", ")}${f.changed_files.length > cap ? ", …" : ""}`);
   if (f.packages?.length) add(`${f.packages.slice(0, long ? 200 : 8).map((x) => quote(x, 80)).join(", ")}${!long && f.packages.length > 8 ? `, and ${f.packages.length - 8} more (all of them: list --json)` : ""}`);

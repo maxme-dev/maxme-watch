@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { inventory } from "./inventory.js";
+import { allow } from "./pages.js";
 import { toolSnapshots } from "./remote.js";
 import { describe } from "./report.js";
 import { toBaseline } from "./scan.js";
@@ -53,6 +54,8 @@ export async function applyPlugin(f: Finding, run = claude, say: (s: string) => 
 
 /** Accepts what was reviewed. Returns why not, if it has changed again since. */
 export async function accept(f: Finding, tools = toolSnapshots): Promise<string | null> {
+  // Allows only the places that were shown, so whatever the site does by now can't slip in.
+  if (f.scripts) { const start = f.id.startsWith("scripts-start:"), key = f.baselineKeys![0]; allow(key.slice("scripts:".length), f.scripts, start ? "you" : loadBaseline()?.[key]?.approved_by ?? "you"); return null; }
   const inv = inventory(loadConfig().repos.filter((r) => existsSync(r))), keys = f.baselineKeys ?? [], remote = new Set(keys.filter((k) => k.startsWith("tools:")));
   const items = [...snapshot(inv).items, ...(remote.size ? (await tools(inv, remote)).items : [])], now = keys.map((k) => items.find((x) => x.key === k));
   if (now.some((s, i) => !s || (f.seen && s.hash !== f.seen[keys[i]]))) return "Stopped: it has changed again, or can't be read now. Run a check again and review the new state.";
