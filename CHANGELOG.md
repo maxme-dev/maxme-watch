@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Approving no longer needs a terminal in the Claude app. `/maxme-watch:approve` asks in a form, up to ten findings at once, and can hide a finding too. The answers never go through Claude
+- `/maxme-watch:stop` turns off the daily check, or stops watching a project, website, changelog or tool
+- The plugin now has a small server of its own, on your computer, for these forms. The terminal version of Claude Code cuts off long forms, so there you still get a line to paste
+
 ## 0.5.0
 
 - `/maxme-watch:fix` now does the work and opens a pull request. It starts from the newest shared version in a separate copy, runs the project's checks before and after, and looks up new package versions before installing them

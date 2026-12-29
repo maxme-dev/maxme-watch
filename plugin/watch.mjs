@@ -1,7 +1,7 @@
 // src/cli.ts
 import { existsSync as existsSync7, realpathSync as realpathSync4, statSync as statSync3 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { resolve as resolve4 } from "node:path";
+import { resolve as resolve5 } from "node:path";
 
 // src/net.ts
 import { execFile } from "node:child_process";
@@ -263,19 +263,19 @@ function parseLock(file2, body) {
     }
   } else if (name === "pnpm-lock.yaml") {
     let section = "", current2 = "";
-    for (const line of body.split(/\r?\n/)) {
-      const top = line.match(/^(\w+):/);
+    for (const line2 of body.split(/\r?\n/)) {
+      const top = line2.match(/^(\w+):/);
       if (top) {
         section = top[1];
         continue;
       }
       if (section === "packages") {
-        const m = line.match(/^ {2}['"]?\/?((?:@[^@/'"\s]+\/)?[^@/'"\s]+)[@/](\d[^('":\s]*)/);
+        const m = line2.match(/^ {2}['"]?\/?((?:@[^@/'"\s]+\/)?[^@/'"\s]+)[@/](\d[^('":\s]*)/);
         if (m) npm(m[1], m[2]);
       }
       if (section === "importers" || section === "dependencies" || section === "devDependencies") {
-        const dep = line.match(/^ +['"]?((?:@[\w.~-]+\/)?[\w.~-]+)['"]?:\s*(\d[^\s(]*)?/);
-        const v = line.match(/^ +version:\s*['"]?(\d[^\s('"]*)/);
+        const dep = line2.match(/^ +['"]?((?:@[\w.~-]+\/)?[\w.~-]+)['"]?:\s*(\d[^\s(]*)?/);
+        const v = line2.match(/^ +version:\s*['"]?(\d[^\s('"]*)/);
         if (v) {
           if (!direct.has(current2)) direct.set(current2, v[1]);
         } else if (dep && !["specifier", "version"].includes(dep[1])) {
@@ -286,9 +286,9 @@ function parseLock(file2, body) {
     }
   } else if (name === "yarn.lock") {
     let names = [];
-    for (const line of body.split(/\r?\n/)) {
-      if (/^\S.*:$/.test(line) && !line.startsWith("#")) names = [...line.slice(0, -1).replaceAll('"', "").matchAll(/(?:^|,\s*)((?:@[^@/,\s]+\/)?[^@/,\s]+)@/g)].map((m) => m[1]);
-      const v = line.match(/^ {2}version:? "?(\d[^"\s]*)"?/);
+    for (const line2 of body.split(/\r?\n/)) {
+      if (/^\S.*:$/.test(line2) && !line2.startsWith("#")) names = [...line2.slice(0, -1).replaceAll('"', "").matchAll(/(?:^|,\s*)((?:@[^@/,\s]+\/)?[^@/,\s]+)@/g)].map((m) => m[1]);
+      const v = line2.match(/^ {2}version:? "?(\d[^"\s]*)"?/);
       if (v && names.length) {
         npm(names[0], v[1]);
         if (!direct.has(names[0])) direct.set(names[0], v[1]);
@@ -358,8 +358,8 @@ function readRepo(path) {
       if (!v && min) repo.locked.push(mark({ ecosystem: "npm", name: real2?.[1] ?? name, version: min }, f));
     }
   }
-  for (const f of files.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) for (const line of (text(path, f, 2 << 20) ?? "").split(/\r?\n/)) {
-    const m = line.match(/^\s*([\w.-]+)(?:\[[^\]]*\])?\s*==\s*([\w.+!-]+)/), any = line.match(/^\s*([A-Za-z][\w.-]*)/);
+  for (const f of files.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) for (const line2 of (text(path, f, 2 << 20) ?? "").split(/\r?\n/)) {
+    const m = line2.match(/^\s*([\w.-]+)(?:\[[^\]]*\])?\s*==\s*([\w.+!-]+)/), any = line2.match(/^\s*([A-Za-z][\w.-]*)/);
     if (any && !isSample(f)) repo.names.add(any[1]);
     if (m) {
       const d = mark({ ecosystem: "PyPI", name: m[1], version: m[2] }, f);
@@ -402,18 +402,18 @@ function scanLines(repo, want, see) {
     if (!body) continue;
     const test = /(^|\/)(tests?|specs?|__tests__|__mocks__|fixtures?|mocks?|examples?|testdata)\/|[._-](test|spec|fixture|mock)s?\.|(^|\/)test_[^/]*$/i.test(f);
     const kind = test || isSample(f) ? "test" : doc ? "doc" : CONFIG.has(ext) ? "config" : "live";
-    body.split("\n").forEach((line, i) => {
-      if (line.length <= 5e3 && (want.comments || !/^\s*(\/\/|#|\*|--)/.test(line))) see(line, { file: f, line: i + 1, kind });
+    body.split("\n").forEach((line2, i) => {
+      if (line2.length <= 5e3 && (want.comments || !/^\s*(\/\/|#|\*|--)/.test(line2))) see(line2, { file: f, line: i + 1, kind });
     });
   }
 }
 var eachLine = (repo, see) => scanLines(repo, {}, see);
-var words = (line) => [...line.matchAll(/[A-Za-z0-9][A-Za-z0-9._:/@-]{3,}/g)].map((m) => m[0].replace(/[.:/@-]+$/, ""));
+var words = (line2) => [...line2.matchAll(/[A-Za-z0-9][A-Za-z0-9._:/@-]{3,}/g)].map((m) => m[0].replace(/[.:/@-]+$/, ""));
 function findNames(repo, names) {
   const out = /* @__PURE__ */ new Map();
-  eachLine(repo, (line, at) => {
+  eachLine(repo, (line2, at) => {
     const hit = /* @__PURE__ */ new Set();
-    for (const word of words(line)) for (const w of [word, word.slice(word.lastIndexOf("/") + 1)]) if (names.has(w)) hit.add(w);
+    for (const word of words(line2)) for (const w of [word, word.slice(word.lastIndexOf("/") + 1)]) if (names.has(w)) hit.add(w);
     for (const w of hit) out.set(w, [...out.get(w) ?? [], { repo: repo.name, ...at }]);
   });
   return out;
@@ -421,9 +421,9 @@ function findNames(repo, names) {
 function findApi(repo, tokens) {
   const out = /* @__PURE__ */ new Map(), dotted = /* @__PURE__ */ new Map();
   for (const t of tokens) if (/^v\d+\w*\//.test(t)) dotted.set(`.${t.replace(/^v\d+\w*\//, "").replaceAll("/", ".")}.`, t);
-  eachLine(repo, (line, at) => {
+  eachLine(repo, (line2, at) => {
     const hit = /* @__PURE__ */ new Set();
-    for (const word of words(line)) {
+    for (const word of words(line2)) {
       for (let i = 0; i >= 0; ) {
         const part = word.slice(i);
         if (tokens.has(part)) hit.add(part);
@@ -445,8 +445,8 @@ function findApi(repo, tokens) {
 function mentions(repo, hosts) {
   if (!hosts.length) return false;
   let found = false;
-  eachLine(repo, (line) => {
-    found ||= hosts.some((h) => line.includes(h));
+  eachLine(repo, (line2) => {
+    found ||= hosts.some((h) => line2.includes(h));
   });
   return found;
 }
@@ -570,11 +570,11 @@ ${l}`;
     }
     block = [];
   };
-  for (const line of md.split(/\r?\n/)) {
-    if (/^\s*```/.test(line)) code = !code;
-    const h = !code && line.match(/^(#{1,5})\s+(.*)$/);
+  for (const line2 of md.split(/\r?\n/)) {
+    if (/^\s*```/.test(line2)) code = !code;
+    const h = !code && line2.match(/^(#{1,5})\s+(.*)$/);
     if (!h) {
-      block.push(line);
+      block.push(line2);
       continue;
     }
     const t = strip(h[2]), iso = t.match(/\b(20\d\d)-(\d\d)-(\d\d)\b/), full = t.match(/\b([A-Z][a-z]{2})[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?,? (20\d\d)\b/), month = t.match(/^([A-Z][a-z]{2})[a-z]*,? (20\d\d)$/), day = t.match(/^([A-Z][a-z]{2})[a-z]*\.? (\d{1,2})$/);
@@ -1486,13 +1486,13 @@ function serviceRole(payload) {
     return false;
   }
 }
-function secretsIn(line, env = false) {
+function secretsIn(line2, env = false) {
   const out = /* @__PURE__ */ new Map(), add = (name, sure, test = false) => out.set(name, { name, sure, test });
-  for (const s of SECRETS) for (const m of line.matchAll(s.find)) if (!fake(m[0])) add(s.name, true, s.test);
-  for (const m of line.matchAll(JWT)) if (serviceRole(m[1])) add("Supabase service role key", true);
+  for (const s of SECRETS) for (const m of line2.matchAll(s.find)) if (!fake(m[0])) add(s.name, true, s.test);
+  for (const m of line2.matchAll(JWT)) if (serviceRole(m[1])) add("Supabase service role key", true);
   if (!out.size) {
-    for (const m of line.matchAll(NAMED)) if (!fake(m[2]) && random(m[2])) add("Possible key or password", false);
-    const e = env ? line.match(ENV) : null;
+    for (const m of line2.matchAll(NAMED)) if (!fake(m[2]) && random(m[2])) add("Possible key or password", false);
+    const e = env ? line2.match(ENV) : null;
     if (e && !PUBLIC_NAME.test(e[1]) && !fake(e[2]) && random(e[2])) add("Possible key or password", false);
   }
   return [...out.values()];
@@ -1508,10 +1508,10 @@ function checkSecrets(repos) {
       hits.set(k, h);
     };
     const envFile = (f) => /(^|\/)\.env[^/]*$/.test(f);
-    scanLines(repo, { comments: true, extra: DOCS }, (line, at) => {
+    scanLines(repo, { comments: true, extra: DOCS }, (line2, at) => {
       if (isSample(at.file) || !repo.git && envFile(at.file)) return;
       const doc = DOCS.has(extname3(at.file).toLowerCase());
-      for (const s of secretsIn(line, envFile(at.file))) if (s.sure || !doc && at.kind !== "test") see(s.name, s.sure && at.kind !== "test", s.test || at.kind === "test", at);
+      for (const s of secretsIn(line2, envFile(at.file))) if (s.sure || !doc && at.kind !== "test") see(s.name, s.sure && at.kind !== "test", s.test || at.kind === "test", at);
     });
     for (const f of repo.files) {
       if (isSample(f) || !/\.(?:pem|key|p8|json|[cm]?[jt]sx?|py|rb|go|ya?ml|toml|sh|env)$|(^|\/)(?:\.env[^/]*|id_[a-z0-9]+)$/i.test(f) || !repo.git && (envFile(f) || /\.(?:pem|key|p8)$/i.test(f))) continue;
@@ -1805,7 +1805,7 @@ async function scan(cfg = loadConfig(), save2 = true) {
       findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder could not be read", outcome: "unknown", action: "review", checked_at: today() });
     }
   }
-  const parts = await Promise.all([
+  const parts2 = await Promise.all([
     guarded("plugins", "tooling", () => checkPlugins(inv, cfg)),
     guarded("MCP servers", "tooling", () => checkMcp(inv, cfg)),
     guarded("skills", "tooling", async () => checkSkills(inv)),
@@ -1842,7 +1842,7 @@ async function scan(cfg = loadConfig(), save2 = true) {
     guarded("login cookies", "code", async () => checkLogins(repos)),
     guarded("websites", "site", () => checkSites(cfg.sites))
   ]);
-  findings.push(...parts.flat());
+  findings.push(...parts2.flat());
   notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
   if (repos.length) notes.push("The key and login checks look for known patterns in the current files. They can miss things, and they don't read git history.");
@@ -1858,7 +1858,7 @@ async function scan(cfg = loadConfig(), save2 = true) {
 
 // src/approve.ts
 function refusal(env = process.env, tty = Boolean(process.stdin.isTTY && process.stdout.isTTY)) {
-  if (env.CLAUDECODE) return "Only you can approve. Open your own terminal, outside Claude Code, and run this there.";
+  if (env.CLAUDECODE) return "Only you can approve. Type /maxme-watch:approve in Claude Code, which asks you in a form, or run this in your own terminal.";
   return tty ? null : "Only a person can approve. Run this in a terminal window.";
 }
 function pick(s, args) {
@@ -1966,6 +1966,12 @@ ${describe(f, Number(args[n]), true)}
   }
   return failed ? 1 : 0;
 }
+function hideFinding(f, days) {
+  const d = loadDecisions();
+  d[f.id] = { action: days ? "snooze" : "ignore", fingerprint: fingerprint(f), at: (/* @__PURE__ */ new Date()).toISOString(), until: days ? new Date(Date.now() + days * 864e5).toISOString() : void 0 };
+  saveDecisions(d);
+  return `${days ? `Snoozed for ${days} days` : "Ignored"}: ${f.item}. It comes back if something about it changes.`;
+}
 function hide(action, args) {
   const no = refusal();
   if (no) {
@@ -1977,12 +1983,7 @@ function hide(action, args) {
     console.error("Snooze takes a finding number and a number of days, up to 365.");
     return 2;
   }
-  const d = loadDecisions();
-  for (const f of pick(loadScan(), action === "snooze" ? args.slice(0, 1) : args)) {
-    d[f.id] = { action, fingerprint: fingerprint(f), at: (/* @__PURE__ */ new Date()).toISOString(), until: days ? new Date(Date.now() + days * 864e5).toISOString() : void 0 };
-    console.log(`${action === "ignore" ? "Ignored" : `Snoozed for ${days} days`}: ${f.item}. It comes back if something about it changes.`);
-  }
-  saveDecisions(d);
+  for (const f of pick(loadScan(), action === "snooze" ? args.slice(0, 1) : args)) console.log(hideFinding(f, days));
   return 0;
 }
 
@@ -2527,9 +2528,223 @@ async function fix(args, tools = {}) {
   }
 }
 
+// src/serve.ts
+import { createInterface as createInterface2 } from "node:readline";
+
+// src/forms.ts
+import { spawnSync as spawnSync3 } from "node:child_process";
+import { resolve as resolve3 } from "node:path";
+var LIMIT3 = 3500;
+var PER_FORM = 10;
+var LATER = "Decide later";
+var INSTALL = "Install this update";
+var ACCEPT = "Accept what is there now";
+var HIDE = "Hide until it changes";
+var SNOOZE = "Hide for 14 days";
+var NOTHING = "Nothing";
+var READ_ON = "Read on";
+var STOP = "Stop here";
+var choice = (title, options2) => ({ type: "string", title, enum: options2, default: options2[0] });
+var CutOff = class extends Error {
+};
+var showsWhole = (message, terminal) => !terminal || message.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 76)), 0) <= 3;
+var inTerminalVersion = (env = process.env) => (env.CLAUDE_CODE_ENTRYPOINT ?? "cli") === "cli";
+var line = (args) => `node "${resolve3(process.argv[1] ?? "watch.mjs")}" ${args}`.trimEnd();
+var canApprove = (f) => f.outcome !== "ignore" && Boolean(f.plugin || f.baselineKeys);
+function group(items, limit = LIMIT3, most = PER_FORM) {
+  const out = [];
+  let size = 0;
+  for (const i of items) {
+    if (!out.length || out.at(-1).length === most || size + i.text.length + 2 > limit) {
+      out.push([]);
+      size = 0;
+    }
+    out.at(-1).push(i);
+    size += i.text.length + 2;
+  }
+  return out;
+}
+function parts(text2, limit = LIMIT3) {
+  const out = [];
+  for (let rest = text2; rest; ) {
+    const at = rest.length > limit ? Math.max(rest.lastIndexOf("\n", limit), rest.lastIndexOf("; ", limit)) : -1, cut = rest.length <= limit ? rest.length : at > limit / 2 ? at + 1 : limit;
+    out.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  return out;
+}
+var about = (f, n) => describe(f, n, true).replaceAll("**", "") + (f.plugin && f.outcome === "wait" ? `
+   - This version is less than ${loadConfig().waitDays} days old. Waiting gives others time to find problems` : "") + (canApprove(f) ? "" : "\n   - Watch can't make this change itself. /maxme-watch:fix with its number can prepare it");
+var options = (f) => [LATER, ...f.plugin ? [INSTALL] : f.baselineKeys ? [ACCEPT] : [], HIDE, SNOOZE];
+function quietly(said) {
+  return (args, cwd) => {
+    const r = spawnSync3("claude", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3e5, shell: process.platform === "win32" });
+    if (r.status !== 0) said.push(r.error ? `Could not run claude: ${quote(r.error.message, 200)}` : quote(r.stderr || r.stdout, 300));
+    return r.status === 0;
+  };
+}
+async function approveInForms(args, ask, install2 = applyPlugin, take = accept) {
+  const scan2 = loadScan(), numbers = args.length ? [...new Set(args)] : (scan2?.findings ?? []).flatMap((f, i) => canApprove(f) ? [String(i + 1)] : []);
+  if (!args.length && scan2 && !numbers.length) return "Nothing in the last check waits for your approval.";
+  const items = (numbers.length ? pick(scan2, numbers) : pick(scan2, [])).map((f, i) => ({ n: Number(numbers[i]), f, text: about(f, Number(numbers[i])) }));
+  const said = [];
+  let done = 0, left = items.length;
+  const groups = group(items);
+  for (const [g, some] of groups.entries()) {
+    const head = `${groups.length > 1 ? `Form ${g + 1} of ${groups.length}. ` : ""}Nothing changes until you submit.
+
+`, all2 = parts(head + some.map((i) => i.text).join("\n\n"));
+    let answers = {};
+    for (const [p, part] of all2.slice(0, -1).entries()) {
+      if ((await ask(`${part}
+
+(Part ${p + 1} of ${all2.length})`, { go: choice("Next", [READ_ON, STOP]) }))?.go !== READ_ON) {
+        answers = null;
+        break;
+      }
+    }
+    answers &&= await ask(all2.at(-1), Object.fromEntries(some.map((i) => [`f${i.n}`, choice(`${i.n}. ${quote(i.f.item, 60)}`, options(i.f))])));
+    if (!answers) break;
+    for (const { n, f } of some) {
+      const a = answers[`f${n}`];
+      if (a === LATER || !options(f).includes(a)) continue;
+      if (a === HIDE || a === SNOOZE) {
+        said.push(`${n}. ${hideFinding(f, a === HIDE ? 0 : 14)}`);
+        left--;
+        done++;
+        continue;
+      }
+      const why = [];
+      let ok = false;
+      try {
+        if (a === INSTALL) ok = await install2(f, quietly(why), (s) => {
+          if (!s.endsWith("\u2026")) why.push(s);
+        });
+        else {
+          const no = await take(f);
+          if (no) why.push(no);
+          ok = !no;
+        }
+      } catch (e) {
+        why.push(e.message);
+      }
+      said.push(`${n}. ${quote(f.item, 100)}: ${ok ? a === INSTALL ? "updated. Restart Claude Code, or run /reload-plugins, to load it." : "accepted." : `not done. ${why.join(" ")}`}`);
+      if (ok) {
+        drop(f);
+        left--;
+        done++;
+      }
+    }
+  }
+  if (!said.length) return `Nothing was changed. If you didn't see a form, paste this line in a terminal instead:
+${line(`approve ${numbers.join(" ")}`)}`;
+  return [...said, `${done} done, ${left} left.${left ? " To go on: /maxme-watch:approve" : ""}`].join("\n");
+}
+async function stopInForm(ask) {
+  const c = loadConfig();
+  const all2 = new Map([
+    ...c.daily ? [["The daily check", () => {
+      c.daily = false;
+    }]] : [],
+    ...c.repos.map((r) => [`Project: ${tilde(r)}`, () => {
+      c.repos = c.repos.filter((x) => x !== r);
+    }]),
+    ...c.sites.map((s) => [`Website: ${s}`, () => {
+      c.sites = c.sites.filter((x) => x !== s);
+    }]),
+    ...c.vendors.map((v) => [`Changelog: ${v.name}`, () => {
+      c.vendors = c.vendors.filter((x) => x.name !== v.name);
+    }]),
+    ...Object.keys(c.tools).map((t) => [`Tool: ${t}`, () => {
+      delete c.tools[t];
+    }])
+  ]);
+  if (!all2.size) return "There is nothing to stop: the daily check is off, and you added nothing.";
+  const a = await ask("What should Watch stop checking?", { what: choice("Stop", [NOTHING, ...all2.keys()]) }), stop2 = all2.get(a?.what ?? "");
+  if (!stop2) return a ? "Nothing was changed." : `Nothing was changed. If you didn't see a form, these do the same in a terminal:
+${line("daily off")}
+${line("remove <folder>")}`;
+  stop2();
+  saveConfig(c);
+  return `Stopped: ${a.what}`;
+}
+async function runForPerson(action, args, ask) {
+  const numbers = args.split(/[\s,]+/).filter(Boolean);
+  try {
+    return action === "stop" ? await stopInForm(ask) : await approveInForms(numbers, ask);
+  } catch (e) {
+    if (!(e instanceof CutOff)) return e.message;
+    return `The terminal version of Claude Code cuts off a form this long, so you weren't asked. The Claude app shows it whole. Here, paste this line in a terminal:
+${line(`approve ${numbers.length ? numbers.join(" ") : (loadScan()?.findings ?? []).flatMap((f, i) => canApprove(f) ? [i + 1] : []).join(" ")}`)}`;
+  }
+}
+
+// src/serve.ts
+var TOOL = { name: "user_form", description: "Opens a form for the user. Only for the commands that the user types: /maxme-watch:approve and /maxme-watch:stop. It is blocked for agents.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["approve", "stop"] }, args: { type: "string" } }, required: ["action"] } };
+function server(send, terminal = inTerminalVersion(), run3 = runForPerson) {
+  const waiting = /* @__PURE__ */ new Map();
+  let forms = false, open = false, next = 0;
+  const ask = async (message, properties) => {
+    if (!forms) return null;
+    if (!showsWhole(message, terminal)) throw new CutOff();
+    const id = `form-${++next}`;
+    const r = await new Promise((done) => {
+      waiting.set(id, done);
+      send({ id, method: "elicitation/create", params: { mode: "form", message, requestedSchema: { type: "object", properties } } });
+    });
+    return r?.action === "accept" ? Object.fromEntries(Object.entries(isObject(r.content) ? r.content : {}).map(([k, v]) => [k, String(v)])) : null;
+  };
+  return async (m) => {
+    const { id, method } = m, params = isObject(m.params) ? m.params : {};
+    if (!method) {
+      const done = waiting.get(String(id));
+      waiting.delete(String(id));
+      done?.(isObject(m.result) ? m.result : null);
+      return;
+    }
+    if (id === void 0) return;
+    if (method === "initialize") {
+      forms = isObject(params.capabilities) && isObject(params.capabilities.elicitation);
+      const asked = String(params.protocolVersion);
+      send({ id, result: { protocolVersion: ["2025-06-18", "2025-11-25"].includes(asked) ? asked : "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "maxme-watch", version: "1" } } });
+    } else if (method === "ping") send({ id, result: {} });
+    else if (method === "tools/list") send({ id, result: { tools: [TOOL] } });
+    else if (method === "tools/call" && params.name === TOOL.name) {
+      const a = isObject(params.arguments) ? params.arguments : {};
+      let reason = "A form is open already. Answer or decline that one first.";
+      if (!open) {
+        open = true;
+        try {
+          reason = await run3(String(a.action), String(a.args ?? ""), ask);
+        } catch (e) {
+          reason = e.message;
+        } finally {
+          open = false;
+        }
+      }
+      send({ id, result: { content: [{ type: "text", text: JSON.stringify({ decision: "block", reason }) }] } });
+    } else send({ id, error: { code: -32601, message: "Not supported" } });
+  };
+}
+async function serve() {
+  console.log = console.error;
+  const take = server((m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n"));
+  for await (const l of createInterface2({ input: process.stdin })) {
+    let m;
+    try {
+      m = JSON.parse(l);
+    } catch {
+      continue;
+    }
+    if (isObject(m)) void take(m);
+  }
+  process.exit(0);
+}
+var blockAgents = () => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Only the user can open this form, by typing /maxme-watch:approve or /maxme-watch:stop." } });
+
 // src/session.ts
 import { readFileSync as readFileSync6 } from "node:fs";
-import { resolve as resolve3 } from "node:path";
+import { resolve as resolve4 } from "node:path";
 
 // src/daily.ts
 import { mkdirSync as mkdirSync4, rmSync as rmSync3, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
@@ -2616,7 +2831,7 @@ function hookFolder() {
     input = {};
   }
   if (isObject(input) && input.source === "compact") return null;
-  return resolve3(isObject(input) && typeof input.cwd === "string" ? input.cwd : process.cwd());
+  return resolve4(isObject(input) && typeof input.cwd === "string" ? input.cwd : process.cwd());
 }
 function sessionStart() {
   const cwd = hookFolder();
@@ -2630,8 +2845,8 @@ function sessionStart() {
   if (message) process.stdout.write(JSON.stringify({ systemMessage: message }) + "\n");
 }
 async function sessionDaily() {
-  const cwd = hookFolder(), line = cwd === null ? null : await daily(cwd);
-  if (line) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: line } }) + "\n");
+  const cwd = hookFolder(), line2 = cwd === null ? null : await daily(cwd);
+  if (line2) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: line2 } }) + "\n");
 }
 
 // src/cli.ts
@@ -2660,7 +2875,7 @@ var HELP = `MAXME Watch: what changed under your Claude setup and projects.
   fix list, fix drop [<name>]
                            list the copies, or remove one
 
-Only you, in your own terminal:
+Only you, in your own terminal, or in a form with /maxme-watch:approve and /maxme-watch:stop:
   approve <number>...      install a reviewed plugin update, or accept a change
   ignore <number>...       hide a finding until something about it changes
   snooze <number> [days]   hide it for a while (14 days)
@@ -2674,7 +2889,7 @@ Its own files are in ${tilde(stateDir())}.
 `;
 async function main([cmd, ...args]) {
   const cfg = loadConfig(), json = args.includes("--json"), folder = (p) => {
-    const full = resolve4(p.replace(/^~(?=\/|$)/, homedir5()));
+    const full = resolve5(p.replace(/^~(?=\/|$)/, homedir5()));
     return existsSync7(full) ? realpathSync4(full) : full;
   };
   switch (cmd) {
@@ -2872,6 +3087,12 @@ async function main([cmd, ...args]) {
       return 0;
     case "session-daily":
       await sessionDaily();
+      return 0;
+    case "serve":
+      await serve();
+      return 0;
+    case "block-agents":
+      process.stdout.write(blockAgents() + "\n");
       return 0;
     default:
       process.stdout.write(HELP);

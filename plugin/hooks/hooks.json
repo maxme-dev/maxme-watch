@@ -1,11 +1,63 @@
 {
-  "description": "Says at session start when something changed since you last accepted your setup, and runs the daily check if you turned it on",
+  "description": "Says at session start when something changed since you last accepted your setup, runs the daily check if you turned it on, and opens a form when you type approve or stop",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/watch.mjs\" session-start", "timeout": 15 },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/watch.mjs\" session-daily", "async": true }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/watch.mjs\" session-start",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/watch.mjs\" session-daily",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "matcher": "maxme-watch:approve",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:maxme-watch:forms",
+            "tool": "user_form",
+            "input": {
+              "action": "approve",
+              "args": "${command_args}"
+            },
+            "timeout": 3600
+          }
+        ]
+      },
+      {
+        "matcher": "maxme-watch:stop",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:maxme-watch:forms",
+            "tool": "user_form",
+            "input": {
+              "action": "stop",
+              "args": "${command_args}"
+            },
+            "timeout": 3600
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__plugin_maxme-watch_forms__user_form",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/watch.mjs\" block-agents",
+            "timeout": 15
+          }
         ]
       }
     ]

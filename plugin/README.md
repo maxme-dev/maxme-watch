@@ -7,7 +7,7 @@ Your setup changes without you. A plugin update can add a hook that runs by itse
 1. **It records** what you have now: plugins, skills, MCP servers and hooks.
 2. **It checks** for new versions, changed files, retiring models, API changes and known vulnerabilities, in your setup and in the projects you add.
 3. **It shows** what each change means: what a plugin update would newly be able to do, or which file and line of your code uses a retiring model.
-4. **You decide.** Watch can prepare a fix for a project as a pull request, and you merge it. You approve plugin updates in your own terminal, not through Claude. Watch installs only the exact content you reviewed.
+4. **You decide.** Watch can prepare a fix for a project as a pull request, and you merge it. You approve plugin updates yourself, in a form that goes around Claude. Watch installs only the exact content you reviewed.
 
 **Status:** early version. It has been tested on real plugins and projects, but has had little daily use.
 
@@ -79,7 +79,8 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 | In Claude Code | What it does |
 | --- | --- |
 | `/maxme-watch:check` | Looks everything up and explains what needs you. Add a folder to start watching a project |
-| `/maxme-watch:approve 1 3` | Gives you the terminal command to approve findings 1 and 3 |
+| `/maxme-watch:approve 1 3` | Asks you in a form about findings 1 and 3. Without numbers, about everything that waits for approval |
+| `/maxme-watch:stop` | Turns off the daily check, or stops watching a project, website, changelog or tool |
 | `/maxme-watch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Never merges |
 
 ### Fix a finding
@@ -110,7 +111,7 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 
 ### Add a website
 
-Ask Claude to "watch acme.com with Watch", or run this with the path that `/maxme-watch:approve` shows:
+Ask Claude to "watch acme.com with Watch", or run this in a terminal, with the path of the installed plugin:
 
 ```bash
 node <path>/watch.mjs site add acme.com
@@ -120,7 +121,7 @@ Watch opens the home page once per check, without signing in. Only add sites you
 
 ### Add a vendor or a tool
 
-In your own terminal, use the path that `/maxme-watch:approve` shows, or ask Claude to do it:
+Ask Claude to do it, or use a terminal and the path of the installed plugin:
 
 ```bash
 node <path>/watch.mjs vendor add Stripe <address of its changelog> --package stripe --host api.stripe.com
@@ -149,7 +150,7 @@ When there is nothing to say, it stays silent. This line comes from files on you
 MAXME Watch: 2 things changed since you last accepted your setup, 1 with new powers: plugin example@tools. Run /maxme-watch:check.
 ```
 
-**2. Once a day, if you turn it on.** New releases, retired models, changed remote tools, new vulnerabilities, keys in code and unchecked logins are only found by a full check. `/maxme-watch:check` runs one; to have it run by itself, ask Claude to "turn on Watch's daily check", or run this with the path that `/maxme-watch:approve` shows:
+**2. Once a day, if you turn it on.** New releases, retired models, changed remote tools, new vulnerabilities, keys in code and unchecked logins are only found by a full check. `/maxme-watch:check` runs one; to have it run by itself, ask Claude to "turn on Watch's daily check", or run this in a terminal, with the path of the installed plugin:
 
 ```bash
 node <path>/watch.mjs daily on
@@ -160,7 +161,7 @@ The first Claude Code session you open each day then runs the check in the backg
 - A day without a Claude Code session has no check. If the session closes or you're offline, a later session tries again, at most once an hour
 - It only looks. It uses no AI, and it leaves your last report alone, so the numbers you approve by don't move
 - It sends the same things as a check you run yourself
-- `daily off`, in your own terminal, stops it
+- `/maxme-watch:stop` turns it off
 
 **3. On a schedule, if you set one up.** For a full written report with no session open, ask Claude in a local session of the Claude desktop app:
 
@@ -170,11 +171,15 @@ Make it a local task, because a cloud task can't see your Claude setup. It runs 
 
 **4. When you ask.** Run `/maxme-watch:check` at any time.
 
-To quiet it: `ignore` or `snooze` a finding, or `exclude <folder>` to switch off the session line in one folder. An ignored finding comes back if something about it changes.
+To quiet it: hide a finding with `/maxme-watch:approve` and its number, or use `exclude <folder>` to switch off the session line in one folder. An ignored finding comes back if something about it changes.
 
 ## How approval works
 
-Approving, ignoring and snoozing need a person at a terminal. They refuse to run inside Claude Code. Before installing, Watch downloads the update again and stops if it is not the exact content you reviewed. Afterwards it compares the installed files with it.
+Type `/maxme-watch:approve`. A form shows each finding, up to ten at once, and every answer starts at "Decide later". You can install the update, accept the change, or hide the finding. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part.
+
+The terminal version of Claude Code cuts off long forms, so there you get a line to paste in a terminal instead. The terminal commands `approve`, `ignore` and `snooze` still work, and refuse to run inside Claude Code.
+
+Before installing, Watch downloads the update again and stops if it is not the exact content you reviewed. Afterwards it compares the installed files with it.
 
 This stops accidents and an over-eager agent. It is not a sandbox: a program already running as you could get around it.
 

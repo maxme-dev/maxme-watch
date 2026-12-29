@@ -1,4 +1,4 @@
-// The only file that changes the user's setup. It needs a person at a terminal, so Claude can't approve for you.
+// Changes the user's setup. It needs a person, at a terminal or in a form (forms.ts), so Claude can't approve for you.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
@@ -12,7 +12,7 @@ import type { Finding } from "./types.js";
 import { tilde } from "./util.js";
 
 export function refusal(env = process.env, tty = Boolean(process.stdin.isTTY && process.stdout.isTTY)): string | null {
-  if (env.CLAUDECODE) return "Only you can approve. Open your own terminal, outside Claude Code, and run this there.";
+  if (env.CLAUDECODE) return "Only you can approve. Type /maxme-watch:approve in Claude Code, which asks you in a form, or run this in your own terminal.";
   return tty ? null : "Only a person can approve. Run this in a terminal window.";
 }
 
@@ -22,8 +22,10 @@ export function pick(s: Scan | undefined, args: string[]): Finding[] {
   return args.map((a) => { const f = /^\d+$/.test(a) ? s.findings[Number(a) - 1] : undefined; if (!f) throw new Error(`There is no finding ${a} in the last check.`); return f; });
 }
 
-const claude = (args: string[], cwd?: string) => spawnSync("claude", args, { cwd, stdio: "inherit", shell: process.platform === "win32" }).status === 0;
-const drop = (done: Finding) => { const s = loadScan(); if (s) saveScan({ ...s, findings: s.findings.map((f) => (f.id === done.id ? { ...f, outcome: "ignore" as const, change: "Done", new_powers: [], changed_files: [], plugin: undefined, baselineKeys: undefined } : f)) }); };
+export type Run = (args: string[], cwd?: string) => boolean;
+const claude: Run = (args, cwd) => spawnSync("claude", args, { cwd, stdio: "inherit", shell: process.platform === "win32" }).status === 0;
+/** Takes a finding that was dealt with out of the last report, without moving the numbers. */
+export const drop = (done: Finding) => { const s = loadScan(); if (s) saveScan({ ...s, findings: s.findings.map((f) => (f.id === done.id ? { ...f, outcome: "ignore" as const, change: "Done", new_powers: [], changed_files: [], plugin: undefined, baselineKeys: undefined } : f)) }); };
 
 /** Installs one plugin update, and only the exact content that was reviewed. */
 export async function applyPlugin(f: Finding, run = claude, say: (s: string) => void = console.log): Promise<boolean> {
@@ -83,16 +85,19 @@ export async function approve(args: string[]): Promise<number> {
   return failed ? 1 : 0;
 }
 
+/** Hides a finding until something about it changes, or for a number of days. */
+export function hideFinding(f: Finding, days: number): string {
+  const d = loadDecisions();
+  d[f.id] = { action: days ? "snooze" : "ignore", fingerprint: fingerprint(f), at: new Date().toISOString(), until: days ? new Date(Date.now() + days * 864e5).toISOString() : undefined };
+  saveDecisions(d);
+  return `${days ? `Snoozed for ${days} days` : "Ignored"}: ${f.item}. It comes back if something about it changes.`;
+}
+
 export function hide(action: "ignore" | "snooze", args: string[]): number {
   const no = refusal();
   if (no) { console.error(no); return 2; }
   const days = action === "snooze" ? Number(args[1] ?? 14) : 0;
   if (action === "snooze" && !(days > 0 && days <= 365)) { console.error("Snooze takes a finding number and a number of days, up to 365."); return 2; }
-  const d = loadDecisions();
-  for (const f of pick(loadScan(), action === "snooze" ? args.slice(0, 1) : args)) {
-    d[f.id] = { action, fingerprint: fingerprint(f), at: new Date().toISOString(), until: days ? new Date(Date.now() + days * 864e5).toISOString() : undefined };
-    console.log(`${action === "ignore" ? "Ignored" : `Snoozed for ${days} days`}: ${f.item}. It comes back if something about it changes.`);
-  }
-  saveDecisions(d);
+  for (const f of pick(loadScan(), action === "snooze" ? args.slice(0, 1) : args)) console.log(hideFinding(f, days));
   return 0;
 }
