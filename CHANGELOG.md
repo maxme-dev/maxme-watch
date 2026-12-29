@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Finds keys, tokens and passwords written in a project's files. Reports the kind, file and line, never the key
+- Finds code that reads a login cookie with no sign that its value is checked
+- `site add` checks a website of yours for missing browser protections
+- Vulnerable packages listed only in sample files, such as an agent skill's examples or test fixtures, are one note per project. A malicious package is always an alarm
+- The session line says "security finding" instead of "known security problem", because the new checks can be wrong
+
 ## 0.3.0
 
 - `daily on` runs a full check by itself, in the background of the first Claude Code session of each day. It is off until you turn it on, and never changes your setup or your last report

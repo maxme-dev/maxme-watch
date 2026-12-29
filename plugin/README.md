@@ -48,7 +48,10 @@ If a lookup fails, the report says so. It never counts as "no problems".
 | Skills, MCP servers, hooks | Changes since you last accepted them, outdated or deprecated server packages, servers that can start a new version by themselves, broken links |
 | AI models | Retired and retiring models named in your code, with file, line, date and suggested replacement |
 | Vendor changelogs | Entries from OpenAI, Anthropic, Supabase and Vercel that look like breaking changes, for projects that use them. If an entry names a field or endpoint found in your code, you get the file and line. You can add other vendors |
-| Packages | Known vulnerabilities, deprecated packages, and major versions behind, for npm and Python |
+| Packages | Known vulnerabilities, deprecated packages, and major versions behind, for npm and Python. Packages listed only in sample files, such as an agent skill's examples or test fixtures, are one note instead of an alarm each |
+| Keys in code | Passwords, tokens and private keys written in a project's files. You get the kind, file and line, never the key itself |
+| Logins | Code that reads a cookie such as `admin_session` or `user_id` with no sign that its value is checked, for JavaScript, TypeScript and Python |
+| Your websites | Missing browser protections: HSTS, CSP, protection against being shown inside another site, and `nosniff`. Only for sites you add |
 
 New releases wait 7 days before Watch suggests them. Security fixes skip the wait, never the approval.
 
@@ -75,6 +78,16 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 | `/maxme-watch:approve 1 3` | Gives you the terminal command to approve findings 1 and 3 |
 | `/maxme-watch:fix 2` | Fixes one finding in a project, on its own branch. Never merges |
 
+### Add a website
+
+Ask Claude to "watch acme.com with Watch", or run this with the path that `/maxme-watch:approve` shows:
+
+```bash
+node <path>/watch.mjs site add acme.com
+```
+
+Watch opens the home page once per check, without signing in. Only add sites you run.
+
 ### Add a vendor or a tool
 
 In your own terminal, use the path that `/maxme-watch:approve` shows, or ask Claude to do it:
@@ -97,7 +110,7 @@ Watch has no server, so it sends no email or push message. There are four ways t
 **1. At the start of a Claude Code session, automatically.** One line appears when:
 
 - a plugin, skill, MCP server or hook changed since you last accepted it, with a count of those that gained new powers
-- the last check found a remote MCP server with changed tools, or a known vulnerability, that is still open
+- the last check found a remote MCP server with changed tools, or a security finding, that is still open
 - the last full check was over a week ago, or there hasn't been one
 
 When there is nothing to say, it stays silent. This line comes from files on your computer; showing it sends nothing.
@@ -106,7 +119,7 @@ When there is nothing to say, it stays silent. This line comes from files on you
 MAXME Watch: 2 things changed since you last accepted your setup, 1 with new powers: plugin example@tools. Run /maxme-watch:check.
 ```
 
-**2. Once a day, if you turn it on.** New releases, retired models, changed remote tools and new vulnerabilities are only found by a full check. `/maxme-watch:check` runs one; to have it run by itself, ask Claude to "turn on Watch's daily check", or run this with the path that `/maxme-watch:approve` shows:
+**2. Once a day, if you turn it on.** New releases, retired models, changed remote tools, new vulnerabilities, keys in code and unchecked logins are only found by a full check. `/maxme-watch:check` runs one; to have it run by itself, ask Claude to "turn on Watch's daily check", or run this with the path that `/maxme-watch:approve` shows:
 
 ```bash
 node <path>/watch.mjs daily on
@@ -139,6 +152,7 @@ This stops accidents and an over-eager agent. It is not a sandbox: a program alr
 
 - Package names and versions, to npm, PyPI and osv.dev. Names from another registry in `.npmrc`, or added with `private <name>`, are never sent
 - Requests to the plugins' own git addresses, using your git login for private ones
+- A visit to the home page of each website you added
 - Requests for the model list (deprecations.info, or GitHub if it's down), the changelogs of vendors your projects use, and the versions of your command-line tools
 - A request for the list of tools, to each remote MCP server that is set up without a key. No key is ever sent and no tool is called
 
@@ -151,6 +165,9 @@ Your code, file names and settings are not sent. No account and no tracking. In 
 - Tell whether what you had on the first run was safe. It records that as the starting point
 - Read what a script does. It shows that a script is new or changed, not that it's harmful
 - Prove that an API change is safe for you. It looks for the names an entry mentions, so it misses changes described only in words, and calls built from variables
+- Replace a security review. The key and login checks look for known patterns, so they miss things and are sometimes wrong. A finding marked "Less certain" needs a look at the code
+- Search git history for old keys, or tell whether a key still works
+- Test a website for holes. It reads what the home page sends, nothing more
 - Read changelogs that exist only as a web page
 - Hold updates for plugins synced from claude.ai, or compare npm and archive plugin sources. It says so when it can't
 

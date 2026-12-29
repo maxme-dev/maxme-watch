@@ -31,17 +31,17 @@ export async function checkPackages(repos: Repo[], cfg: Config, f: Fetch = fetch
   const out: Finding[] = [], notes: string[] = [];
   const own = privateScopes(repos.map((r) => r.path)), patterns = [...cfg.private, ...own.patterns];
   const open = (p: Locked) => !isPrivate(p.name, patterns) && !(p.ecosystem === "npm" && own.everything);
-  const users = new Map<string, { p: Locked; repos: Set<string>; direct?: Dep }>();
+  const users = new Map<string, { p: Locked; repos: Set<string>; direct?: Dep; samples: Set<string> }>();
   let hidden = 0;
   for (const r of repos) for (const p of [...r.direct, ...r.locked]) {
     if (!open(p)) { hidden++; continue; }
-    const k = `${p.ecosystem}:${p.name}@${p.version}`, u = users.get(k) ?? { p: { ecosystem: p.ecosystem, name: p.name, version: p.version }, repos: new Set() };
-    u.repos.add(r.name);
-    if ("file" in p) u.direct ??= p as Dep;
+    const k = `${p.ecosystem}:${p.name}@${p.version}`, u = users.get(k) ?? { p: { ecosystem: p.ecosystem, name: p.name, version: p.version }, repos: new Set(), samples: new Set() };
+    (p.sample ? u.samples : u.repos).add(r.name);
+    if ("file" in p && !p.sample) u.direct ??= p as Dep;
     users.set(k, u);
   }
   if (hidden) notes.push(`${hidden} package entries were not looked up, because they are private or use another registry.`);
-  const flagged = new Set<string>();
+  const flagged = new Set<string>(), samples = new Map<string, string[]>();
 
   if (users.size) {
     const r = await advisories([...users.values()].map((u) => u.p), pickFix, f);
@@ -52,9 +52,11 @@ export async function checkPackages(repos: Repo[], cfg: Config, f: Fetch = fetch
         const u = users.get(k)!, worst = list.sort((a, b) => RANK.indexOf(a.severity) - RANK.indexOf(b.severity))[0], bad = worst.severity === "MALICIOUS";
         const fixed = list.every((a) => a.fixed) ? list.map((a) => a.fixed!).sort((a, b) => compare(b, a) ?? 0)[0] : undefined;
         flagged.add(k);
+        // Practice material isn't installed or run, so old packages in it are no danger. A malicious one still is, if anyone tries it.
+        if (!u.repos.size && !bad) { for (const r of u.samples) samples.set(r, [...(samples.get(r) ?? []), `${u.p.name} ${u.p.version}`]); continue; }
         out.push({
           id: `security:${k}`, check: "package", item: `${u.p.name} ${u.p.version}`, outcome: "security", action: bad ? "remove" : fixed ? "update" : "review", checked_at: today(), confidence: u.direct && !u.direct.exact ? "low" : "high",
-          change: `${worst.severity.toLowerCase()}: ${quote(worst.summary, 140) || worst.id}${list.length > 1 ? `, and ${list.length - 1} more` : ""}`, installed: u.p.version, available: fixed, scopes: [...u.repos], source_url: `https://osv.dev/vulnerability/${encodeURIComponent(worst.id)}`,
+          change: `${worst.severity.toLowerCase()}: ${quote(worst.summary, 140) || worst.id}${list.length > 1 ? `, and ${list.length - 1} more` : ""}`, installed: u.p.version, available: fixed, scopes: [...new Set([...u.repos, ...u.samples])], source_url: `https://osv.dev/vulnerability/${encodeURIComponent(worst.id)}`,
           next: `${u.direct ? `Listed in ${u.direct.file}.` : "Brought in by another package."} ${bad ? "Remove it now, and treat keys on that machine as exposed." : fixed ? `Fixed in ${fixed}. Security fixes skip the waiting period, but still need your approval.` : "No single version fixes everything reported."}`,
         });
       }
@@ -78,6 +80,7 @@ export async function checkPackages(repos: Repo[], cfg: Config, f: Fetch = fetch
     if (!settled || !isMajor(u.p.version, settled)) { small++; continue; }
     for (const r of u.repos) majors.set(r, [...(majors.get(r) ?? []), `${u.p.name} ${u.p.version} → ${settled}`]);
   }
+  for (const [r, list] of samples) out.push({ id: `samples:${r}`, check: "package", item: `sample files in ${r}`, change: `${list.length} package${list.length > 1 ? "s" : ""} with known vulnerabilities, listed only in sample files`, outcome: "notice", action: "review", checked_at: today(), packages: [...list].sort(), next: "These files are examples in an agent skill, or test fixtures. Your project doesn't install them, so nothing needs updating unless you use them for real." });
   // One finding per project: a long list of major versions is a plan to make, not a set of alarms.
   for (const [r, list] of majors) out.push({ id: `major:${r}`, check: "package", item: r, change: `${list.length} direct package${list.length > 1 ? "s are" : " is"} a major version behind`, outcome: "update", action: "review", checked_at: today(), available: [...list].sort().join(", "), packages: [...list].sort(), next: "Read the breaking changes before you plan any of these." });
   if (small) notes.push(`${small} direct packages have smaller updates, left out to keep this short.`);

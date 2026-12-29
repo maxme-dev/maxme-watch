@@ -84,7 +84,7 @@ export async function pypiInfo(name: string, f: Fetch = fetch): Promise<Result<P
 }
 
 export interface Advisory { id: string; aliases: string[]; severity: string; summary: string; fixed?: string }
-export interface Locked { ecosystem: "npm" | "PyPI"; name: string; version: string }
+export interface Locked { ecosystem: "npm" | "PyPI"; name: string; version: string; /** Named only in practice material. */ sample?: boolean }
 interface OsvVuln { id: string; aliases?: string[]; summary?: string; withdrawn?: string; database_specific?: { severity?: string }; affected?: { package?: { name?: string; ecosystem?: string }; ranges?: { type?: string; events?: Record<string, string>[] }[] }[] }
 
 /** Known vulnerabilities for exact versions, from osv.dev. `incomplete` is set when some answers are missing. */

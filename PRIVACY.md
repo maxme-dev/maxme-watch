@@ -5,7 +5,7 @@ MAXME Watch runs on your computer. It has no server, no account and no tracking,
 ## What it reads
 
 - Your Claude Code setup: installed plugins, skills, MCP server settings, hooks and marketplaces
-- In projects you add: package and lock files, and source files, to find names of retired AI models, and fields and endpoints named in vendor changelogs
+- In projects you add: package and lock files, and source files, to find names of retired AI models, fields and endpoints named in vendor changelogs, keys and passwords left in the code, and logins that trust a cookie
 - Command-line tools: it runs the ones it knows, and those you add, with `--version`
 
 ## What it sends, only during a full check
@@ -21,6 +21,7 @@ A full check runs when you ask for one, and once a day by itself if you turned t
 | developers.openai.com, platform.claude.com, supabase.com, vercel.com | A download request for the changelog, only if a project uses that vendor |
 | github.com, raw.githubusercontent.com | A download request for the releases of some command-line tools, and for Node's support dates |
 | Addresses of changelogs you add | A download request |
+| Websites you add | A visit to the home page, without signing in. It says it comes from maxme-watch |
 | Remote MCP servers in your setup that have no key or header | A request for their list of tools. It says it comes from maxme-watch. No key is sent, and no tool is called |
 
 These services see your IP address, as with any request, and have their own privacy policies. Packages from another registry in `.npmrc`, and names added with `private`, are not sent.
@@ -31,6 +32,6 @@ When you run a check in Claude Code, its report becomes part of that conversatio
 
 ## What it keeps
 
-Files in `~/.maxme-watch`: your settings, the starting point, your decisions, the last report, the last daily check and downloaded plugin copies. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. Delete the folder at any time to remove everything.
+Files in `~/.maxme-watch`: your settings, the starting point, your decisions, the last report, the last daily check and downloaded plugin copies. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. A key found in your code is never saved or shown: only its kind, file and line. Delete the folder at any time to remove everything.
 
 Questions: [open an issue](https://github.com/maxme-dev/maxme-watch/issues).
