@@ -2,7 +2,7 @@
 
 ## 0.12.0
 
-- Every finding about your projects, websites, accounts and computer now has a score from 0 to 100, with the reasons. It says how soon to look, not that something can be attacked. What couldn't be checked has no score
+- Every finding about your projects, websites, accounts and computer now has a score from 0 to 100 and a level: Critical, High, Medium or Low. The report gives the reasons. It says how soon to look, not that something can be attacked. What couldn't be checked has no score
 - The report is also saved as a page on your computer, grouped by project, with the recommended fix and who does it. It loads nothing. Open it with `report --open`
 - If known vulnerabilities could not be looked up, the report says so above the counts
 - Findings of one kind are now sorted by score instead of by name

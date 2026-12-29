@@ -34,7 +34,7 @@ test("score: a vulnerable package starts from its severity, and every step has a
   assert.equal(score(bad({ severity: "MODERATE", listed: false, dev: true, exploited: true })), 90);
   const r = rate(bad({ severity: "CRITICAL", listed: true }), { ...none, sites: ["www.acme.com"] })!;
   assert.equal(r.score, 90);
-  assert.deepEqual(r.why, ["critical severity", "your project lists it itself", "acme.com runs a website you watch"]);
+  assert.deepEqual(r.why, ["published as critical", "your project lists it itself", "acme.com runs a website you watch"]);
   assert.match(rate(bad({ severity: "UNRATED", listed: true }), none)!.why[0], /no published severity/);
 });
 
@@ -132,13 +132,13 @@ test("page: grouped by project, worst first, and what couldn't be checked stands
 test("report: counts, the first five and the reasons, and the page is only yours", () => {
   const s = scan([90, 80, 70, 40, 30, 5].map((n, i) => bad({ severity: "HIGH", listed: true }, { id: `security:npm:p${i}@1.0.0`, item: `p${i}`, rating: { score: n, why: ["because"] } })));
   const text = summary(s).join("\n");
-  assert.match(text, /Look now: 2, This week: 1, With the next update: 2, Low: 1/);
+  assert.match(text, /Critical: 2, High: 1, Medium: 2, Low: 1/);
   assert.ok(text.includes("p4") && !text.includes("p5"));
   const to = savePage(s);
   assert.ok(existsSync(to));
   assert.equal(statSync(to).mode & 0o077, 0);
   assert.match(readFileSync(to, "utf8"), /<!DOCTYPE html>/);
-  assert.match(digest(s), /Score: 90 of 100, look now \(because\)/);
+  assert.match(digest(s), /Score: 90 of 100, critical \(because\)/);
   assert.ok(!digest(scan([finding({ outcome: "unknown" })])).includes("Scores:"));
 });
 
@@ -156,7 +156,7 @@ test("page: every finding says its type and how soon to look in words, and what 
     ["package", "key", "key", "key", "code", "web", "web", "old", "old", "old", "setup", undefined]);
   const html = page(scan([bad({ severity: "HIGH", listed: true }, { scopes: ["a"], rating: { score: 60, why: [] } }), finding({ id: "unknown:osv", outcome: "unknown", item: "osv" })]));
   assert.equal(html.match(/<span class="k">Vulnerable package<\/span>/g)!.length, 3, "the count, the first few and the list");
-  assert.match(html, /<span class="s week">This week<b>60<\/b><\/span>/); assert.equal(html.match(/<span class="k">/g)!.length, 3);
+  assert.match(html, /<span class="s week">High<b>60<\/b><\/span>/); assert.equal(html.match(/<span class="k">/g)!.length, 3);
 });
 
 test("report: when vulnerabilities couldn't be looked up, the counts say so first", () => {
