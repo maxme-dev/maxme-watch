@@ -1,5 +1,5 @@
 // src/cli.ts
-import { existsSync as existsSync6, realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync6, realpathSync as realpathSync3, statSync as statSync3 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { resolve as resolve4 } from "node:path";
 
@@ -69,6 +69,7 @@ function loadConfig() {
     repos: strings(c.repos),
     private: strings(c.private),
     exclude: strings(c.exclude),
+    daily: c.daily === true,
     waitDays: typeof c.waitDays === "number" && c.waitDays >= 0 ? c.waitDays : 7,
     tools: isObject(c.tools) ? Object.fromEntries(Object.entries(c.tools).filter((e) => typeof e[1] === "string")) : {},
     vendors: (Array.isArray(c.vendors) ? c.vendors : []).filter(isObject).filter((v) => typeof v.name === "string" && typeof v.feed === "string").map((v) => ({ name: String(v.name), feed: String(v.feed), packages: strings(v.packages), hosts: strings(v.hosts) }))
@@ -83,6 +84,11 @@ var loadScan = () => {
   const s = readJson(file("latest.json"));
   return isObject(s) ? s : void 0;
 };
+var loadDaily = () => {
+  const d = readJson(file("daily.json"));
+  return isObject(d) && Array.isArray(d.findings) ? { ...d, told: strings(d.told) } : void 0;
+};
+var saveDaily = (d) => writeJson(file("daily.json"), d);
 var saveScan = (s) => writeJson(file("latest.json"), s);
 var fingerprint = (f) => JSON.stringify([f.outcome === "wait" ? "update" : f.outcome, f.available ?? "", f.deadline ?? "", f.plugin?.hash ?? "", f.outcome === "security" || f.outcome === "changed" ? f.change : "", (f.new_powers ?? []).length]);
 function isHidden(f, d, now = Date.now()) {
@@ -188,10 +194,10 @@ async function advisories(packages, pickFix2, f = fetch) {
     const d = details.get(id);
     if (d?.withdrawn) continue;
     const fixes = (d?.affected ?? []).filter((a) => a.package?.name?.toLowerCase() === p.name.toLowerCase()).flatMap((a) => a.ranges ?? []).filter((r) => r.type !== "GIT").flatMap((r) => r.events ?? []).map((e) => e.fixed).filter((x) => Boolean(x));
-    const key = `${p.ecosystem}:${p.name}@${p.version}`, all = found.get(key) ?? [];
+    const key2 = `${p.ecosystem}:${p.name}@${p.version}`, all = found.get(key2) ?? [];
     if (all.some((a) => a.id === id || a.aliases.includes(id) || d?.aliases?.includes(a.id))) continue;
     all.push({ id, aliases: d?.aliases ?? [], severity: id.startsWith("MAL-") ? "MALICIOUS" : (d?.database_specific?.severity ?? "UNRATED").toUpperCase(), summary: d?.summary ?? "", fixed: pickFix2(p.version, fixes) });
-    found.set(key, all);
+    found.set(key2, all);
   }
   return { ok: true, value: { found, incomplete } };
 }
@@ -733,7 +739,7 @@ var appliesTo = (projectPath, cwd) => !projectPath || resolve2(cwd) === resolve2
 // src/mcp.ts
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
-var CLIENT = { name: "maxme-watch", version: "0.2.0" };
+var CLIENT = { name: "maxme-watch", version: "0.3.0" };
 var LIMIT = 8 * 1024 * 1024;
 var canon = (x) => Array.isArray(x) ? x.map(canon) : isObject(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x;
 async function read(r, id) {
@@ -826,6 +832,7 @@ async function toolSnapshots(inv, only, list2 = listTools) {
     const url = String(m.def.url), fail = (why) => void findings.push({ id: `unknown:${toolKey(m)}`, check: "tooling", item: `tools of MCP server ${m.name} (${m.source})`, change: `Not checked: ${why}`, outcome: "unknown", action: "review", checked_at: today() });
     if (isObject(m.def.headers) && Object.keys(m.def.headers).length || m.def.headersHelper || m.def.oauth) return void signin.push(m.name);
     if (m.def.type === "sse") return;
+    if (!url.trim()) return fail("its address is empty, so it isn't set up");
     if (/[$][{(]/.test(url)) return fail("its address has a variable in it");
     if (!/^https:\/\//.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url)) return fail("its address is not secure (https)");
     const r = await list2(url);
@@ -1069,10 +1076,10 @@ var newest = (vs) => vs.filter((v) => parseVersion(v)).sort((a, b) => compare(b,
 // src/tooling.ts
 function snapshot(inv) {
   const items = [], problems = [];
-  const folder = (key, label, path, version) => {
+  const folder = (key2, label, path, version) => {
     try {
       const t = readTree(path);
-      items.push({ key, label, version, hash: t.hash, powers: powers(t), files: fileHashes(t) });
+      items.push({ key: key2, label, version, hash: t.hash, powers: powers(t), files: fileHashes(t) });
     } catch {
       problems.push(`${label}: its files could not be read`);
     }
@@ -1542,13 +1549,13 @@ async function guarded(name, check, job) {
     return [{ id: `unknown:check:${name}`, check, item: name, change: `Not checked: this check stopped with an error (${e.message.slice(0, 120)})`, outcome: "unknown", action: "review", checked_at: today() }];
   }
 }
-async function scan(cfg = loadConfig()) {
+async function scan(cfg = loadConfig(), save = true) {
   const notes = [], findings = [];
   const present = cfg.repos.filter((r) => existsSync4(r));
   for (const r of cfg.repos.filter((x) => !present.includes(x))) findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder is missing", outcome: "unknown", action: "review", checked_at: today(), next: `Stop watching it with: watch remove ${tilde(r)}` });
   const inv = inventory(present), now = snapshot(inv), base = loadBaseline(), firstRun = !base;
-  if (firstRun) saveBaseline(Object.fromEntries(now.items.map((s) => [s.key, toBaseline(s, "first run")])));
-  else findings.push(...changedSince(base, now.items));
+  if (firstRun && save) saveBaseline(Object.fromEntries(now.items.map((s) => [s.key, toBaseline(s, "first run")])));
+  if (base) findings.push(...changedSince(base, now.items));
   for (const p of [...inv.problems, ...now.problems]) findings.push({ id: `unknown:read:${p}`, check: "tooling", item: "your Claude setup", change: `Not checked: ${p}`, outcome: "unknown", action: "review", checked_at: today() });
   const repos = [];
   for (const r of present) {
@@ -1581,7 +1588,7 @@ async function scan(cfg = loadConfig()) {
     }),
     guarded("remote MCP servers", "tooling", async () => {
       const r = await toolSnapshots(inv), known = loadBaseline() ?? {}, fresh = r.items.filter((s) => !known[s.key]);
-      if (fresh.length) {
+      if (fresh.length && save) {
         saveBaseline({ ...known, ...Object.fromEntries(fresh.map((s) => [s.key, toBaseline(s, "first run")])) });
         if (!firstRun) notes.push(`${fresh.length} remote MCP server${fresh.length > 1 ? "s'" : "'s"} tools were recorded as the starting point.`);
       }
@@ -1602,7 +1609,7 @@ async function scan(cfg = loadConfig()) {
   const decisions = loadDecisions(), seen = /* @__PURE__ */ new Set(), unique = findings.filter((f) => !seen.has(f.id) && seen.add(f.id));
   const shown = unique.filter((f) => f.outcome !== "ignore" && !isHidden(f, decisions));
   const result = { at: (/* @__PURE__ */ new Date()).toISOString(), findings: sortFindings(shown), notes, firstRun, ignored: unique.length - shown.length };
-  saveScan(result);
+  if (save) saveScan(result);
   return result;
 }
 
@@ -1739,36 +1746,108 @@ function hide(action, args) {
 // src/session.ts
 import { readFileSync as readFileSync5 } from "node:fs";
 import { resolve as resolve3 } from "node:path";
+
+// src/daily.ts
+import { mkdirSync as mkdirSync3, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join8 } from "node:path";
+var key = (f) => f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}` : `${f.id}\0${fingerprint(f)}`;
+var isNews = (f) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:");
+function news() {
+  const d = loadDaily(), last = loadScan();
+  if (!d || last && last.at >= d.at) return [];
+  const known = /* @__PURE__ */ new Set([...(last?.findings ?? []).map(key), ...d.told]);
+  return d.findings.filter((f) => isNews(f) && !known.has(key(f)));
+}
+function markTold(fs) {
+  const d = loadDaily();
+  if (d && fs.length) saveDaily({ ...d, told: [.../* @__PURE__ */ new Set([...d.told, ...fs.map(key)])] });
+}
+var sameDay = (a, b) => new Date(a).toDateString() === b.toDateString();
+function isDue(now = /* @__PURE__ */ new Date()) {
+  if (!loadConfig().daily || !loadBaseline()) return false;
+  return ![loadDaily()?.at, loadScan()?.at].some((at) => at && sameDay(at, now));
+}
+function claim(now = Date.now()) {
+  const lock = join8(stateDir(), "daily.lock");
+  try {
+    if (now - statSync2(lock).mtimeMs < 36e5) return false;
+    rmSync2(lock, { force: true });
+  } catch {
+  }
+  try {
+    mkdirSync3(stateDir(), { recursive: true, mode: 448 });
+    writeFileSync2(lock, "", { flag: "wx", mode: 384 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+var online = async () => {
+  try {
+    await fetch("https://api.osv.dev/", { method: "HEAD", signal: AbortSignal.timeout(1e4) });
+    return true;
+  } catch {
+    return false;
+  }
+};
+async function daily(cwd, look = { online, scan: () => scan(loadConfig(), false) }) {
+  if (!isDue() || !claim() || !await look.online()) return null;
+  const s = await look.scan(), before = loadDaily(), last = loadScan();
+  if (s.findings.some((f) => f.id.startsWith("unknown:osv"))) {
+    const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security") ?? [];
+    s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
+  }
+  const keys = new Set(s.findings.map(key));
+  saveDaily({ at: s.at, findings: s.findings, told: (before?.told ?? []).filter((k) => keys.has(k)) });
+  if (loadConfig().exclude.some((x) => appliesTo(x, cwd))) return null;
+  const fresh = news(), urgent = fresh.filter((f) => f.outcome === "security").length, failed = s.findings.filter((f) => f.outcome === "unknown").length;
+  if (!fresh.length) return null;
+  return `MAXME Watch's daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgent ? `, ${urgent} of them a known security problem` : ""}${failed ? `, and could not check ${failed}` : ""}. The user has not seen this yet. /maxme-watch:check shows the full report.`;
+}
+
+// src/session.ts
 function sessionMessage(cwd) {
   const cfg = loadConfig();
   if (cfg.exclude.some((x) => appliesTo(x, cwd))) return null;
   const base = loadBaseline();
   if (!base) return "MAXME Watch hasn't checked your setup yet. Run /maxme-watch:check.";
   const changed = changedSince(base, snapshot(inventory(cfg.repos)).items), risky = changed.filter((f) => f.new_powers?.length);
-  if (changed.length) return `MAXME Watch: ${changed.length} thing${changed.length > 1 ? "s" : ""} changed since you last accepted your setup${risky.length ? `, ${risky.length} with new powers` : ""}: ${(risky.length ? risky : changed).slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}. Run /maxme-watch:check.`;
-  const scan2 = loadScan(), last = scan2?.at, urgent = scan2?.findings.filter((f) => f.outcome === "security").length ?? 0;
+  const fresh = news(), urgentNew = fresh.filter((f) => f.outcome === "security").length;
+  const found = fresh.length ? `the daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgentNew ? `, ${urgentNew} a known security problem` : ""}: ${fresh.slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}` : "";
+  markTold(fresh);
+  if (changed.length) return `MAXME Watch: ${changed.length} thing${changed.length > 1 ? "s" : ""} changed since you last accepted your setup${risky.length ? `, ${risky.length} with new powers` : ""}: ${(risky.length ? risky : changed).slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}.${found ? ` Also, ${found}.` : ""} Run /maxme-watch:check.`;
+  if (found) return `MAXME Watch: ${found}. Run /maxme-watch:check.`;
+  const report = loadScan(), later = loadDaily(), scan2 = later && (!report || later.at > report.at) ? later : report, last = scan2?.at, urgent = scan2?.findings.filter((f) => f.outcome === "security").length ?? 0;
   const remote = scan2?.findings.filter((f) => f.id.startsWith("changed:tools:")).length ?? 0;
   if (remote) return `MAXME Watch: ${remote} remote MCP server${remote > 1 ? "s" : ""} changed ${remote > 1 ? "their" : "its"} tools, seen in the check on ${last.slice(0, 10)}. Run /maxme-watch:check.`;
   if (urgent) return `MAXME Watch: ${urgent} known security problem${urgent > 1 ? "s" : ""} from the check on ${last.slice(0, 10)} still open. Run /maxme-watch:check.`;
   return !last || daysSince(last) > 7 ? "MAXME Watch: the last full check was over a week ago. Run /maxme-watch:check." : null;
 }
-function sessionStart() {
-  if (process.env.CLAUDE_CODE_REMOTE === "true") return;
+function hookFolder() {
+  if (process.env.CLAUDE_CODE_REMOTE === "true") return null;
   let input;
   try {
     input = JSON.parse(readFileSync5(0, "utf8"));
   } catch {
     input = {};
   }
-  const cwd = isObject(input) && typeof input.cwd === "string" ? input.cwd : process.cwd();
-  if (isObject(input) && input.source === "compact") return;
+  if (isObject(input) && input.source === "compact") return null;
+  return resolve3(isObject(input) && typeof input.cwd === "string" ? input.cwd : process.cwd());
+}
+function sessionStart() {
+  const cwd = hookFolder();
+  if (cwd === null) return;
   let message;
   try {
-    message = sessionMessage(resolve3(cwd));
+    message = sessionMessage(cwd);
   } catch (e) {
     message = `MAXME Watch could not check for changes: ${quote(e.message, 120)}`;
   }
   if (message) process.stdout.write(JSON.stringify({ systemMessage: message }) + "\n");
+}
+async function sessionDaily() {
+  const cwd = hookFolder(), line = cwd === null ? null : await daily(cwd);
+  if (line) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: line } }) + "\n");
 }
 
 // src/cli.ts
@@ -1779,6 +1858,7 @@ var HELP = `MAXME Watch: what changed under your Claude setup and projects.
   add <folder>...          watch a project
   repos                    list watched projects
   private <name>...        never send these package names anywhere (@scope/* works)
+  daily on                 run a full check by itself, in the first session of each day
   exclude <folder>...      stay quiet at session start in this folder
   vendors                  list the changelogs it can read
   vendor add <name> <address> [--package <name>] [--host <host>]
@@ -1790,6 +1870,7 @@ Only you, in your own terminal:
   approve <number>...      install a reviewed plugin update, or accept a change
   ignore <number>...       hide a finding until something about it changes
   snooze <number> [days]   hide it for a while (14 days)
+  daily off                stop the daily check
   remove <folder>...       stop watching a project
   vendor remove <name>     stop reading a changelog you added
   tool remove <command>    stop checking a tool you added
@@ -1824,7 +1905,7 @@ async function main([cmd, ...args]) {
       }
       for (const a of args) {
         const f = folder(a);
-        if (!existsSync6(f) || !statSync2(f).isDirectory()) {
+        if (!existsSync6(f) || !statSync3(f).isDirectory()) {
           console.error(`Not a folder: ${a}`);
           return 2;
         }
@@ -1942,8 +2023,26 @@ async function main([cmd, ...args]) {
     case "ignore":
     case "snooze":
       return hide(cmd, args);
+    case "daily": {
+      if (args[0] === "off") {
+        const no = refusal();
+        if (no) {
+          console.error(no);
+          return 2;
+        }
+      } else if (args[0] !== "on") {
+        console.log(`The daily check is ${cfg.daily ? "on" : "off"}. Use: daily on, or daily off`);
+        return args.length ? 2 : 0;
+      }
+      saveConfig({ ...cfg, daily: args[0] === "on" });
+      console.log(args[0] === "off" ? "The daily check is off." : `The daily check is on. It runs in the background of the first Claude Code session of each day.${loadBaseline() ? "" : " Run a check yourself first: that records your starting point."}`);
+      return 0;
+    }
     case "session-start":
       sessionStart();
+      return 0;
+    case "session-daily":
+      await sessionDaily();
       return 0;
     default:
       process.stdout.write(HELP);

@@ -1,0 +1,54 @@
+// The daily check: a full check in the background of the first session of a day, if you turned it on.
+// It never touches the last report, so the numbers you approve or ignore by stay the ones you saw.
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appliesTo } from "./inventory.js";
+import { scan } from "./scan.js";
+import { fingerprint, loadBaseline, loadConfig, loadDaily, loadScan, saveDaily, stateDir, type Scan } from "./state.js";
+import type { Finding } from "./types.js";
+import { join } from "node:path";
+
+/** Which findings are news. An update counts once, not again for every later version, unless its powers change. */
+const key = (f: Finding) => (f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}` : `${f.id}\0${fingerprint(f)}`);
+// Local changes are left out: the session notice already sees those without a full check.
+const isNews = (f: Finding) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:");
+
+/** What the daily check found that you haven't been told, in a report or a notice. */
+export function news(): Finding[] {
+  const d = loadDaily(), last = loadScan();
+  if (!d || (last && last.at >= d.at)) return [];
+  const known = new Set([...(last?.findings ?? []).map(key), ...d.told]);
+  return d.findings.filter((f) => isNews(f) && !known.has(key(f)));
+}
+export function markTold(fs: Finding[]): void { const d = loadDaily(); if (d && fs.length) saveDaily({ ...d, told: [...new Set([...d.told, ...fs.map(key)])] }); }
+
+const sameDay = (a: string, b: Date) => new Date(a).toDateString() === b.toDateString();
+export function isDue(now = new Date()): boolean {
+  if (!loadConfig().daily || !loadBaseline()) return false; // the first check is yours to run: it records the starting point
+  return ![loadDaily()?.at, loadScan()?.at].some((at) => at && sameDay(at, now));
+}
+
+/** One try an hour at most, so many short sessions can't each start a check. */
+export function claim(now = Date.now()): boolean {
+  const lock = join(stateDir(), "daily.lock");
+  try { if (now - statSync(lock).mtimeMs < 36e5) return false; rmSync(lock, { force: true }); } catch { /* no earlier try */ }
+  try { mkdirSync(stateDir(), { recursive: true, mode: 0o700 }); writeFileSync(lock, "", { flag: "wx", mode: 0o600 }); return true; } catch { return false; }
+}
+
+const online = async () => { try { await fetch("https://api.osv.dev/", { method: "HEAD", signal: AbortSignal.timeout(10_000) }); return true; } catch { return false; } };
+
+/** Runs the check if one is due. Returns a line for Claude, with counts only: names come from other people's packages. */
+export async function daily(cwd: string, look: { online: () => Promise<boolean>; scan: () => Promise<Scan> } = { online, scan: () => scan(loadConfig(), false) }): Promise<string | null> {
+  if (!isDue() || !claim() || !(await look.online())) return null;
+  const s = await look.scan(), before = loadDaily(), last = loadScan();
+  // A lookup that failed can't clear a known problem.
+  if (s.findings.some((f) => f.id.startsWith("unknown:osv"))) {
+    const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security") ?? [];
+    s.findings.push(...old.filter((f) => !s.findings.some((x) => x.id === f.id)));
+  }
+  const keys = new Set(s.findings.map(key));
+  saveDaily({ at: s.at, findings: s.findings, told: (before?.told ?? []).filter((k) => keys.has(k)) });
+  if (loadConfig().exclude.some((x) => appliesTo(x, cwd))) return null;
+  const fresh = news(), urgent = fresh.filter((f) => f.outcome === "security").length, failed = s.findings.filter((f) => f.outcome === "unknown").length;
+  if (!fresh.length) return null;
+  return `MAXME Watch's daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgent ? `, ${urgent} of them a known security problem` : ""}${failed ? `, and could not check ${failed}` : ""}. The user has not seen this yet. /maxme-watch:check shows the full report.`;
+}

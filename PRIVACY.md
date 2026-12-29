@@ -10,6 +10,8 @@ MAXME Watch runs on your computer. It has no server, no account and no tracking,
 
 ## What it sends, only during a full check
 
+A full check runs when you ask for one, and once a day by itself if you turned that on with `daily on`. It is off to begin with.
+
 | Where | What |
 | --- | --- |
 | registry.npmjs.org, pypi.org | Names of packages, including those of your command-line tools |
@@ -23,12 +25,12 @@ MAXME Watch runs on your computer. It has no server, no account and no tracking,
 
 These services see your IP address, as with any request, and have their own privacy policies. Packages from another registry in `.npmrc`, and names added with `private`, are not sent.
 
-The check at the start of a session sends nothing.
+The notice at the start of a session sends nothing.
 
 When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files.
 
 ## What it keeps
 
-Files in `~/.maxme-watch`: your settings, the starting point, your decisions, the last report and downloaded plugin copies. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. Delete the folder at any time to remove everything.
+Files in `~/.maxme-watch`: your settings, the starting point, your decisions, the last report, the last daily check and downloaded plugin copies. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. Delete the folder at any time to remove everything.
 
 Questions: [open an issue](https://github.com/maxme-dev/maxme-watch/issues).

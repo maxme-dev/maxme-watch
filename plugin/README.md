@@ -92,7 +92,7 @@ To approve updates before they arrive, turn auto-update off for each marketplace
 
 ## How you get notified
 
-Watch has no server, so it sends no email or push message. There are three ways to hear from it:
+Watch has no server, so it sends no email or push message. There are four ways to hear from it:
 
 **1. At the start of a Claude Code session, automatically.** One line appears when:
 
@@ -100,19 +100,32 @@ Watch has no server, so it sends no email or push message. There are three ways 
 - the last check found a remote MCP server with changed tools, or a known vulnerability, that is still open
 - the last full check was over a week ago, or there hasn't been one
 
-When there is nothing to say, it stays silent. This looks only at files on your computer and goes online for nothing.
+When there is nothing to say, it stays silent. This line comes from files on your computer; showing it sends nothing.
 
 ```text
 MAXME Watch: 2 things changed since you last accepted your setup, 1 with new powers: plugin example@tools. Run /maxme-watch:check.
 ```
 
-**2. On a schedule, if you set one up.** New releases, retired models, changed remote tools and new vulnerabilities are only found by a full check. To run one every week, ask Claude in a local session of the Claude desktop app:
+**2. Once a day, if you turn it on.** New releases, retired models, changed remote tools and new vulnerabilities are only found by a full check. `/maxme-watch:check` runs one; to have it run by itself, ask Claude to "turn on Watch's daily check", or run this with the path that `/maxme-watch:approve` shows:
+
+```bash
+node <path>/watch.mjs daily on
+```
+
+The first Claude Code session you open each day then runs the check in the background. If it finds something new, Claude hears how many things with your next message, and the next session you start shows a line naming them. Each is mentioned once. Run `/maxme-watch:check` for the full report and explanations.
+
+- A day without a Claude Code session has no check. If the session closes or you're offline, a later session tries again, at most once an hour
+- It only looks. It uses no AI, and it leaves your last report alone, so the numbers you approve by don't move
+- It sends the same things as a check you run yourself
+- `daily off`, in your own terminal, stops it
+
+**3. On a schedule, if you set one up.** For a full written report with no session open, ask Claude in a local session of the Claude desktop app:
 
 > Every Monday at 9:10, run /maxme-watch:check in this folder and start your answer with the most urgent finding.
 
 Make it a local task, because a cloud task can't see your Claude setup. It runs while the app is open and the computer is awake. The report is in that run's session, under Scheduled. The desktop app can show a system notification when a session finishes; allow notifications for Claude in your computer's settings. Click **Run now** once first, so you can approve the command it needs.
 
-**3. When you ask.** Run `/maxme-watch:check` at any time.
+**4. When you ask.** Run `/maxme-watch:check` at any time.
 
 To quiet it: `ignore` or `snooze` a finding, or `exclude <folder>` to switch off the session line in one folder. An ignored finding comes back if something about it changes.
 

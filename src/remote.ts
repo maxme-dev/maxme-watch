@@ -13,6 +13,7 @@ export async function toolSnapshots(inv: Inventory, only?: Set<string>, list = l
     // Your own keys are never sent, so a server that is set up with one counts as needing a sign-in.
     if ((isObject(m.def.headers) && Object.keys(m.def.headers).length) || m.def.headersHelper || m.def.oauth) return void signin.push(m.name);
     if (m.def.type === "sse") return; // reported separately, as an old connection type
+    if (!url.trim()) return fail("its address is empty, so it isn't set up");
     if (/[$][{(]/.test(url)) return fail("its address has a variable in it");
     if (!/^https:\/\//.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url)) return fail("its address is not secure (https)");
     const r = await list(url);
