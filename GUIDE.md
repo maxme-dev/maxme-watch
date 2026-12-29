@@ -1,6 +1,6 @@
 # MAXME Watch guide
 
-The [README](README.md) has the short version. This guide has every check, command, setting and limit.
+The [README](README.md) has the short version. This guide has the commands, settings and limits in full.
 
 ## Installing
 
@@ -23,23 +23,7 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 
 ## What it checks
 
-| Area | What it reports |
-| --- | --- |
-| Plugins | New versions, with the hooks, permissions, MCP servers, scripts and web addresses each update would add, and what its scripts would newly do, with file and line. Also what changed on disk since you last accepted it, and marketplaces that update plugins without asking |
-| Command-line tools | Newer versions of Claude Code, Codex, Gemini, GitHub, Supabase, Vercel, Netlify, Wrangler, Firebase, Stripe, npm, pnpm, Bun and uv, if you have them. Also when your Node version stops getting security fixes. You can add others |
-| Remote MCP servers | Tools that were added, removed or reworded, for servers that need no sign-in |
-| Skills, MCP servers, hooks | Changes since you last accepted them, with what a skill's changed scripts newly do, outdated or deprecated server packages, servers that can start a new version by themselves, broken links |
-| Files that run by themselves | In projects you add: a VS Code task that starts when the folder opens, hooks and MCP servers for Gemini, Cursor and Codex, Cursor rules that always apply, and skills kept in the project. Also Claude settings that start a command or send Claude's traffic to another address. The first check shows what already runs by itself, then you hear about new and changed ones |
-| AI models | Retired and retiring models named in your code, with file, line, date and suggested replacement |
-| Vendor changelogs | Entries from OpenAI, Anthropic, Supabase and Vercel that look like breaking changes, for projects that use them. If an entry names a field or endpoint found in your code, you get the file and line. You can add other vendors |
-| Packages | Known vulnerabilities, deprecated packages, and major versions behind, for npm and Python. Packages listed only in sample files, such as an agent skill's examples or test fixtures, are one note instead of an alarm each |
-| Keys in code | Passwords, tokens and private keys written in a project's files. Watch knows 62 kinds by their shape, such as OpenAI, Stripe, Google, GitHub and Vercel, and guesses at others from the name next to them. You get the kind, file and line, never the key itself |
-| Logins | Code that reads a cookie such as `admin_session` or `user_id` with no sign that its value is checked, for JavaScript, TypeScript and Python |
-| API addresses | A list to read, not an alarm: Next.js API routes and Supabase functions that change data, send something or cost money, with no sign that the caller is checked |
-| GitHub Actions | Workflows that could run a stranger's code or text while your keys are there, and outside actions without a fixed version |
-| Waiting time | Projects whose package manager would install a version less than a day old, when a stolen package is most often still online. For npm, pnpm, Yarn, Bun, uv and Poetry, with the setting that changes it. Packages you exempt are listed separately |
-| Cloud accounts | Security settings of a Supabase project or a Vercel team, such as a table anyone can read, or previews anyone can open. Only for accounts you add |
-| Your websites | Missing browser protections: HSTS, CSP, protection against being shown inside another site, and `nosniff`. Code that the pages load from a place they didn't use before. Files anyone can download that should not be public, such as `.env`, `.git` or a database copy. Secret keys in the pages or their scripts. Only for sites you add |
+The [README](https://github.com/maxme-dev/maxme-watch#what-it-checks) has the full table.
 
 ### What scripts newly do
 
