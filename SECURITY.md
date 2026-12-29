@@ -12,6 +12,8 @@ Report it privately: open the repository's **Security** tab and choose **Report 
 - an approved update installs content that differs from what was reviewed, without a warning
 - something from a downloaded plugin runs during a check
 - a secret in a common, recognizable form appears in a report or a saved file
+- a fix starts without being asked for, merges, pushes to a main branch, or changes files outside its own copy
+- a fix installs a package version that is reported as malicious, or that could not be looked up
 - a failed lookup is reported as fine
 
 ## What it doesn't cover

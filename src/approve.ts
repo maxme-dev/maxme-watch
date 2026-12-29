@@ -1,4 +1,4 @@
-// The only file that changes anything. It needs a person at a terminal, so Claude can't approve for you.
+// The only file that changes the user's setup. It needs a person at a terminal, so Claude can't approve for you.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";

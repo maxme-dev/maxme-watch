@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { readChangelog, vendorList } from "./api.js";
 import { approve, hide, refusal } from "./approve.js";
 import { CLIS, TOOL_SOURCE } from "./clis.js";
+import { fix } from "./fix.js";
 import { getText } from "./net.js";
 import { digest } from "./report.js";
 import { scan } from "./scan.js";
@@ -28,6 +29,14 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   sites                    list watched websites
   tool add <command> <npm:package | pypi:package | github:owner/repo>
                            check another command-line tool
+  fix plan <number>        say what fixing a finding takes
+  fix start <number> [--in <folder>] [--run "<check>"]
+                           prepare the fix on its own branch, in a separate copy
+  fix test [<name>]        run the project's checks again and compare
+  fix pr [<name>] [--title "..."] [--note "..."]
+                           open a pull request. Never merges
+  fix list, fix drop [<name>]
+                           list the copies, or remove one
 
 Only you, in your own terminal:
   approve <number>...      install a reviewed plugin update, or accept a change
@@ -103,6 +112,7 @@ async function main([cmd, ...args]: string[]): Promise<number> {
       }
       console.error("Use: tool add <command> <source>, or tool remove <command>"); return 2;
     }
+    case "fix": { const i = args.indexOf("--in"); if (i >= 0 && args[i + 1]) args[i + 1] = folder(args[i + 1]); return fix(args); }
     case "approve": return approve(args);
     case "ignore": case "snooze": return hide(cmd, args);
     case "daily": {
