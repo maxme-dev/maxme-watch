@@ -145,7 +145,7 @@ test("waiting time: each package manager, by its own rules", async () => {
   assert.equal(await at({ ...npm, ".npmrc": "min-release-age=7\n" }, "11.12.0"), null);
   assert.match((await at({ ...npm, ".npmrc": "min-release-age=7\n" }, "10.9.9"))!, /too old/);
   assert.match((await at({ ...npm, ".npmrc": "min-release-age=0\n" }, "11.12.0"))!, /no waiting time/);
-  assert.equal(await at(pnpm, "11.0.0"), null);
+  assert.match((await at(pnpm, "11.0.0"))!, /waits a day by itself/);
   assert.match((await at(pnpm, "10.28.0"))!, /before version 11/);
   assert.match((await at({ ...pnpm, "package.json": "{\"packageManager\":\"pnpm@10.20.0+sha\"}" }, "12.0.0"))!, /10\.20\.0/);
   assert.equal(await at({ ...pnpm, "pnpm-workspace.yaml": "minimumReleaseAge: 1440 # a day\n" }, "10.28.0"), null);
@@ -162,4 +162,73 @@ test("waiting time: each package manager, by its own rules", async () => {
   assert.equal(route(f).kind, "no"); assert.match(f.next!, /min-release-age=7 in ~\/\.npmrc\. An urgent/);
   const [old] = await checkCooldown([readRepo(put(temp(), npm))], async () => "10.8.2");
   assert.match(old.next!, /after updating npm: yours is 10\.8\.2/);
+});
+
+/** What the check says about one project: the gap, the notes, or null when all is well. */
+const waits = async (files: Record<string, string>, v = "11.12.0", home: Record<string, string> = {}) => {
+  const old = process.env.HOME; process.env.HOME = put(temp(), home);
+  try { return (await checkCooldown([readRepo(put(temp(), files))], async () => v)).map((f) => `${f.id}: ${f.entries!.map((e) => e.replace(/^.*?\): /, "")).join("; ")}`).join(" | ") || null; } finally { process.env.HOME = old; }
+};
+const SHORT = /^waiting:packages: it waits only/, ALL = /^waiting:packages: .*every package is exempt/;
+const kinds = {
+  npm: (x: string) => ({ "package-lock.json": "{\"packages\":{}}", ".npmrc": x }), pnpm: (x: string) => ({ "pnpm-lock.yaml": "", "pnpm-workspace.yaml": x }),
+  yarn: (x: string) => ({ "yarn.lock": "__metadata:\n", "package.json": "{\"packageManager\":\"yarn@4.18.1\"}", ".yarnrc.yml": x }), bun: (x: string) => ({ "bun.lock": "{}", "bunfig.toml": `[install]\n${x}` }),
+  uv: (x: string) => ({ "uv.lock": "", "uv.toml": x }), poetry: (x: string) => ({ "poetry.lock": "", "poetry.toml": `[solver]\n${x}` }),
+};
+
+test("waiting time: less than a day is a gap, in the unit of each tool", async () => {
+  const day = new Date(Date.now() - 36e5).toISOString();
+  const short: [keyof typeof kinds, string][] = [["npm", "min-release-age=0.5\n"], ["npm", `before=${day}\n`], ["pnpm", "minimumReleaseAge: 1\n"], ["pnpm", "minimumReleaseAge: 1439\n"], ["yarn", "npmMinimalAgeGate: 7\n"], ["yarn", "npmMinimalAgeGate: \"12h\"\n"], ["yarn", "npmMinimalAgeGate: 0.5d\n"],
+    ["bun", "minimumReleaseAge = 1440\n"], ["bun", "minimumReleaseAge = \"90m\"\n"], ["uv", "exclude-newer = \"30 minutes\"\n"], ["uv", "exclude-newer = \"PT23H\"\n"], ["uv", `exclude-newer = "${day}"\n`]];
+  for (const [t, x] of short) assert.match((await waits(kinds[t](x)))!, SHORT, `${t} ${x}`);
+  const fine: [keyof typeof kinds, string][] = [["npm", "min-release-age=1 ; a day\n"], ["npm", "before=2026-01-01\n"], ["pnpm", "minimumReleaseAge: 1440\n"], ["yarn", "npmMinimalAgeGate: 1440\n"], ["yarn", "npmMinimalAgeGate: \"1w\"\n"], ["yarn", ""], ["bun", "minimumReleaseAge = 86_400\n".replace("_", "")], ["bun", "minimumReleaseAge = \"2 weeks\"\n"],
+    ["uv", "exclude-newer = \"24 hours\"\n"], ["uv", "exclude-newer = \"P1W\"\n"], ["uv", "exclude-newer = \"1 day 2 hours\"\n"], ["uv", "exclude-newer = \"2026-01-01T00:00:00Z\"\n"], ["poetry", "min-release-age = 1\n"]];
+  for (const [t, x] of fine) assert.equal(await waits(kinds[t](x)), null, `${t} ${x}`);
+  for (const [t, x] of [["npm", "before=2099-01-01\n"], ["npm", "min-release-age=-7\n"], ["uv", "exclude-newer = false\n"], ["uv", "exclude-newer = \"2099-01-01T00:00:00Z\"\n"], ["poetry", "min-release-age = 0\n"], ["yarn", "npmMinimalAgeGate: 0\n"]] as const) assert.match((await waits(kinds[t](x)))!, /no waiting time|switched off/, `${t} ${x}`);
+  assert.match((await waits(kinds.uv("exclude-newer = \"soon\"\n")))!, /^waiting:exceptions: .*can't read/);
+  const [f] = await checkCooldown([readRepo(put(temp(), kinds.pnpm("minimumReleaseAge: 1\n")))], async () => "11.0.0");
+  assert.match(f.entries![0], /only 1 minute, less than a day/); assert.match(f.next!, /own setting wins/); assert.ok(f.next!.length < 400);
+});
+
+// Each of these was tried with the tool itself, against a registry with a version that was an hour old.
+test("waiting time: exemptions, by the pattern rules of each tool", async () => {
+  const npm = (x: string) => waits(kinds.npm(`min-release-age=7\nmin-release-age-exclude[]=${x}\n`)), pnpm = (x: string) => waits(kinds.pnpm(`minimumReleaseAge: 1440\nminimumReleaseAgeExclude:\n  # why\n  - ${x}\n`)), yarn = (x: string) => waits(kinds.yarn(`npmPreapprovedPackages: ["${x}"]\n`));
+  assert.match((await npm("**"))!, ALL); assert.match((await npm("**/*"))!, ALL); assert.match((await npm("*"))!, /every package without a scope/); assert.match((await npm("@*/*"))!, /every package with a scope/);
+  assert.equal(await npm("!zzz"), null); assert.match((await npm("@acme/*"))!, /^waiting:exceptions: not waiting: all of @acme$/); assert.match((await npm("left"))!, /not waiting: left$/);
+  for (const x of ["'*'", "'**'", "\"!zzz\"", "'?*'"]) assert.match((await pnpm(x))!, ALL, x);
+  assert.match((await waits(kinds.pnpm("minimumReleaseAge: 1440\nminimumReleaseAgeExclude: ['*', '!left']\n")))!, ALL); assert.match((await waits(kinds.pnpm("minimumReleaseAge: 1440\nminimumReleaseAgeExclude: '*'\n")))!, ALL); assert.match((await waits(kinds.pnpm("minimumReleaseAgeExclude: ['*']\n")))!, ALL);
+  assert.match((await pnpm("'@acme/*'\n  - nx@21.6.5"))!, /not waiting: all of @acme, nx@21\.6\.5$/);
+  assert.match((await waits({ "pnpm-lock.yaml": "", ".npmrc": "minimum-release-age=1440\nminimum-release-age-exclude[]=*\n" }, "10.28.0"))!, ALL);
+  for (const x of ["**", "**@*", "!zzz"]) assert.match((await yarn(x))!, ALL, x);
+  for (const x of ["*", "*@*", "*@^1.0.0"]) assert.match((await yarn(x))!, /every package without a scope/, x);
+  assert.match((await yarn("@acme/*@*"))!, /not waiting: all of @acme$/); assert.match((await yarn("typescript@^5.0.0"))!, /not waiting: typescript@\^5\.0\.0$/);
+  assert.match((await waits(kinds.yarn("npmScopes:\n  acme:\n    npmMinimalAgeGate: 0\n  other:\n    npmMinimalAgeGate: 3d\n")))!, /not waiting: all of @acme$/);
+  assert.equal(await waits(kinds.bun("minimumReleaseAge = 86400\nminimumReleaseAgeExcludes = [\"*\"]\n")), null);
+  assert.match((await waits(kinds.bun("minimumReleaseAge = 86400\nminimumReleaseAgeExcludes = [\n  \"left\", # why\n  \"@acme/a\",\n]\n")))!, /not waiting: left, @acme\/a$/);
+  assert.match((await waits(kinds.uv("exclude-newer = \"7 days\"\nexclude-newer-package = { left = false, right = \"1 minute\", old = \"30 days\" }\n")))!, /not waiting: left, right$/);
+  assert.match((await waits({ "uv.lock": "", "pyproject.toml": "[tool.uv]\nexclude-newer = \"7 days\"\n[tool.uv.exclude-newer-package]\nleft = false\n" }))!, /not waiting: left$/);
+  assert.match((await waits(kinds.uv("exclude-newer = \"7 days\"\n[[index]]\nname = \"own\"\nurl = \"https://me:pw@x.example/simple\"\nexclude-newer = false\n")))!, /not waiting: everything from own$/);
+  assert.match((await waits(kinds.uv("exclude-newer = \"7 days\"\n[[index]]\nurl = \"https://pypi.org/simple\"\nexclude-newer = false\n")))!, /no waiting time/);
+  assert.match((await waits(kinds.poetry("min-release-age = 7\nmin-release-age-exclude = [\"left\"]\nmin-release-age-exclude-source = [\"own\"]\n")))!, /not waiting: left, everything from own$/);
+  assert.match((await waits(kinds.poetry("min-release-age = 7\nmin-release-age-exclude-source = [\"PyPI\"]\n")))!, /everything from PyPI is exempt/);
+  assert.match((await npm(`${"*a".repeat(90)}`))!, /not waiting/);
+});
+
+test("waiting time: which file counts", async () => {
+  assert.match((await waits(kinds.npm("min-release-age=0.1\n"), "11.12.0", { ".npmrc": "min-release-age=7\n" }))!, SHORT);
+  assert.match((await waits(kinds.npm("min-release-age=7\n"), "11.12.0", { ".npmrc": "min-release-age-exclude[]=**\n" }))!, ALL);
+  assert.match((await waits(kinds.npm("min-release-age=7\nmin-release-age-exclude[]=left\n"), "11.12.0", { ".npmrc": "min-release-age-exclude[]=**\n" }))!, /not waiting: left$/);
+  assert.match((await waits({ "uv.lock": "", "uv.toml": "", "pyproject.toml": "[tool.uv]\nexclude-newer = \"7 days\"\n" }))!, /no waiting time/);
+  assert.match((await waits(kinds.uv("[pip]\nexclude-newer = \"7 days\"\n")))!, /no waiting time/);
+  // pnpm 11 no longer reads this from .npmrc, so its own wait stays.
+  assert.match((await waits({ "pnpm-lock.yaml": "", ".npmrc": "minimum-release-age=1\n" }))!, /^waiting:exceptions: pnpm waits a day by itself/);
+  assert.match((await waits({ "pnpm-lock.yaml": "", ".npmrc": "minimum-release-age=1\n" }, "10.28.0"))!, SHORT);
+});
+
+test("waiting time: pnpm's own wait isn't strict until you set it", async () => {
+  const [f, ...rest] = await checkCooldown([readRepo(put(temp(), { "pnpm-lock.yaml": "" }))], async () => "11.0.0");
+  assert.equal(rest.length, 0); assert.equal(f.id, "waiting:exceptions"); assert.equal(f.outcome, "notice"); assert.equal(route(f).kind, "no");
+  assert.match(f.next!, /set it yourself: minimumReleaseAge: 1440/);
+  assert.equal(await waits(kinds.pnpm("minimumReleaseAgeStrict: true\n")), null);
+  assert.match((await waits(kinds.pnpm("minimumReleaseAge: 1440\nminimumReleaseAgeStrict: false\n")))!, /^waiting:exceptions: minimumReleaseAgeStrict is false/);
 });
