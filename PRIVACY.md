@@ -24,6 +24,20 @@ A full check runs when you ask for one, and once a day by itself if you turned t
 | Websites you add | A visit to the home page, without signing in. It says it comes from maxme-watch |
 | Remote MCP servers in your setup that have no key or header | A request for their list of tools. It says it comes from maxme-watch. No key is sent, and no tool is called |
 
+## What a fix sends
+
+`/maxme-watch:fix` runs only when you type it.
+
+| Where | What |
+| --- | --- |
+| registry.npmjs.org, pypi.org | The name of the package to update |
+| api.osv.dev | Names and versions of the package to update and of the new packages, without the private ones |
+| Your package manager's registry | What your package manager normally sends to install the project |
+| Your project's own git server | A download request. For a pull request, a branch with the change |
+| github.com, through your own `gh` | A search for open pull requests that name the package, questions about whether the project is public and what your no-reply address is, and the pull request: the finding, file names and lines, package versions and the results of your checks |
+
+It also runs your project's install, tests, lint and build. What those send is up to your project.
+
 These services see your IP address, as with any request, and have their own privacy policies. Packages from another registry in `.npmrc`, and names added with `private`, are not sent.
 
 The notice at the start of a session sends nothing.
@@ -32,6 +46,6 @@ When you run a check in Claude Code, its report becomes part of that conversatio
 
 ## What it keeps
 
-Files in `~/.maxme-watch`: your settings, the starting point, your decisions, the last report, the last daily check and downloaded plugin copies. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. A key found in your code is never saved or shown: only its kind, file and line. Delete the folder at any time to remove everything.
+Files in `~/.maxme-watch`: your settings, the starting point, your decisions, the last report, the last daily check and downloaded plugin copies. While a fix is open, also a copy of that project and the logs of its checks. `fix drop` removes both. What looks like a key or password in a command or address is hidden before it is saved, but that filter can miss things. A key found in your code is never saved or shown: only its kind, file and line. Delete the folder at any time to remove everything.
 
 Questions: [open an issue](https://github.com/maxme-dev/maxme-watch/issues).

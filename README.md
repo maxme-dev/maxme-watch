@@ -7,7 +7,7 @@ Your setup changes without you. A plugin update can add a hook that runs by itse
 1. **It records** what you have now: plugins, skills, MCP servers and hooks.
 2. **It checks** for new versions, changed files, retiring models, API changes and known vulnerabilities, in your setup and in the projects you add.
 3. **It shows** what each change means: what a plugin update would newly be able to do, or which file and line of your code uses a retiring model.
-4. **You decide.** You approve plugin updates in your own terminal, not through Claude. Watch installs only the exact content you reviewed.
+4. **You decide.** Watch can prepare a fix for a project as a pull request, and you merge it. You approve plugin updates in your own terminal, not through Claude. Watch installs only the exact content you reviewed.
 
 **Status:** early version. It has been tested on real plugins and projects, but has had little daily use.
 
@@ -80,7 +80,33 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 | --- | --- |
 | `/maxme-watch:check` | Looks everything up and explains what needs you. Add a folder to start watching a project |
 | `/maxme-watch:approve 1 3` | Gives you the terminal command to approve findings 1 and 3 |
-| `/maxme-watch:fix 2` | Fixes one finding in a project, on its own branch. Never merges |
+| `/maxme-watch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Never merges |
+
+### Fix a finding
+
+`/maxme-watch:fix 2` works in a separate copy of the project, so your own folder and unfinished work stay as they are.
+
+1. It starts from the newest version on your git server, on a new branch such as `watch/lodash-4.17.21`. If the problem is already solved there, it says so and stops.
+2. It runs the project's own tests, lint and build, to learn what works before the change.
+3. It makes the change. Small updates to vulnerable packages happen by themselves. For anything else, Claude shows you the plan first and waits for your yes.
+4. It takes the first fixed version that is not withdrawn and has no known vulnerability of its own. It looks up every new package version before installing it, then runs the same checks again.
+5. It opens a pull request with the results. If something worked before and doesn't now, it opens none.
+
+| Finding | What happens |
+| --- | --- |
+| Vulnerable package, small update | Done by itself with npm, pnpm, uv, or versions pinned in `requirements.txt` |
+| Major update, another package manager, or a package that others hold back | Plan first, then a draft pull request |
+| AI model, API change, website protections | Plan first, then a draft pull request |
+| Login code | Plan first, then a draft. In a public project it stays on your computer, so nobody sees the problem before it is fixed |
+| Key in the code | You make a new key and switch off the old one. Then the same as login code |
+
+- The pull request is a draft unless Watch made the change itself, the project's tests passed and every other check did too
+- In a public project, the commit uses your GitHub no-reply address, unless the project's history already shows your usual one
+- It never merges, deploys, pushes to your main branch or replaces a key
+- It leaves out scripts that look like they deploy, publish or change a database, and says which. It goes by their text, so a script that hides this can still run
+- The checks run your project's code and its packages on your computer, as they do when you run them yourself
+- It needs a project in git. Pull requests need GitHub and its `gh` tool, signed in. Without them, the fix stays on the branch
+- The daily check never fixes anything. A fix starts only when you type the command
 
 ### Add a website
 
@@ -160,7 +186,7 @@ This stops accidents and an over-eager agent. It is not a sandbox: a program alr
 - Requests for the model list (deprecations.info, or GitHub if it's down), the changelogs of vendors your projects use, and the versions of your command-line tools
 - A request for the list of tools, to each remote MCP server that is set up without a key. No key is ever sent and no tool is called
 
-Your code, file names and settings are not sent. No account and no tracking. In Claude Code, Claude does read the report, like any other command's output. Watch keeps its files in `~/.maxme-watch`.
+A check never sends your code, file names or settings. `/maxme-watch:fix` does put its change on GitHub, in your own project, as a branch and a pull request. It also asks osv.dev about new package versions, and your package manager downloads them. No account and no tracking. In Claude Code, Claude does read the report, like any other command's output. Watch keeps its files in `~/.maxme-watch`.
 
 ## What it doesn't do
 
@@ -168,6 +194,7 @@ Your code, file names and settings are not sent. No account and no tracking. In 
 - Check command-line tools it doesn't know. Add them yourself
 - Tell whether what you had on the first run was safe. It records that as the starting point
 - Read what a script does. It shows that a script is new or changed, not that it's harmful
+- Promise that a fix is right. It shows what your tests say, and many projects have few. Read the pull request before you merge
 - Prove that an API change is safe for you. It looks for the names an entry mentions, so it misses changes described only in words, and calls built from variables
 - Replace a security review. The key and login checks look for known patterns, so they miss things and are sometimes wrong. A finding marked "Less certain" needs a look at the code
 - Search git history for old keys, or tell whether a key still works
