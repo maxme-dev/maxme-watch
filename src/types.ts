@@ -5,7 +5,7 @@ export interface Match { repo: string; file: string; line: number; kind: "live" 
 
 export interface Finding {
   id: string;
-  check: "tooling" | "api" | "package" | "code" | "site";
+  check: "tooling" | "api" | "package" | "code" | "site" | "cloud";
   item: string;
   change: string;
   outcome: Outcome;

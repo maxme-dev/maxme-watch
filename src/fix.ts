@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { checkLogins, checkSecrets, secretsIn } from "./code.js";
+import { checkRoutes } from "./routes.js";
 import { advisories, npmInfo, pypiInfo, type Locked } from "./net.js";
 import { pickFix, privateScopes } from "./packages.js";
 import { isSample, LOCKS, parseLock, readRepo } from "./repos.js";
@@ -52,17 +53,19 @@ export function route(f: Finding): Route {
   }
   if (f.id.startsWith("secret:")) return { kind: "hand", why: "The user has to make a new key and switch the old one off. Only then move the code to an environment variable. Git keeps the old key." };
   if (f.id.startsWith("login:")) return { kind: "hand", why: "Login code. A mistake can lock people out or let them in, so it needs a close review." };
+  if (f.id.startsWith("route:")) return { kind: "hand", why: "Pick one address. Who may call it is the user's decision, and a wrong check can lock people out." };
+  if (f.check === "cloud") return { kind: "no", why: "This is a setting in your cloud account, not a file in a project. Change it there, or in a database migration, and check again." };
   if (f.check === "site") return { kind: "hand", why: "Headers can stop parts of a site from working. Start with a CSP that only reports." };
   if (f.id.startsWith("major:")) return { kind: "hand", why: "Pick one package. Each major update is a fix of its own." };
   return { kind: "hand", why: "This changes code, so the change has to be agreed first." };
 }
 /** Findings that would show outsiders a way in. */
-const sensitive = (f: Finding) => /^(?:secret|login):/.test(f.id);
+const sensitive = (f: Finding) => /^(?:secret|login|route):/.test(f.id);
 
 /** The watched projects a finding is about. */
 export function projects(f: Finding, repos: string[], only?: string): string[] {
   if (only) return repos.filter((r) => r === only);
-  const at = f.id.match(/^(?:secret|login):(.+)$/)?.[1];
+  const at = f.id.match(/^(?:secret|login|route):(.+)$/)?.[1];
   if (at) return repos.filter((r) => at.startsWith(`${r}:`));
   const names = new Set([...(f.scopes ?? []), ...(f.matches ?? []).map((m) => m.repo), ...(f.id.startsWith("major:") ? [f.item] : [])]);
   return repos.filter((r) => names.has(basename(r)));
@@ -326,8 +329,8 @@ async function start(n: string, only: string | undefined, extra: string[], go: R
   const root = join(dir, prefix), undo = () => { here.maybe("worktree", "remove", "--force", dir); here.maybe("branch", "-D", branch); };
   try {
     if (!existsSync(root)) stop(`${baseBranch} on origin has no ${prefix}, so there is nothing to fix there.`);
-    const repo = readRepo(root), end = f.id.match(/^(?:secret|login):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
-    const there = r.name ? real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`) : end ? [...checkSecrets([repo]), ...checkLogins([repo])].some((x) => x.id.endsWith(`${root}${end}`)) : true;
+    const repo = readRepo(root), end = f.id.match(/^(?:secret|login|route):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
+    const there = r.name ? real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`) : end ? [...checkSecrets([repo]), ...checkLogins([repo]), ...checkRoutes([repo])].some((x) => x.id.endsWith(`${root}${end}`)) : true;
     if (!there) stop(repo.problems.length ? `Could not tell whether ${baseBranch} still has this: ${repo.problems.join(", ")}.` : `The newest ${baseBranch} doesn't have this problem. Your folder may be behind it, or the change isn't shared yet.`);
     const near = r.name ? repo.files.filter((x) => (LOCKS.has(basename(x)) && !isSample(x) && has(root, x, r)) || (r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x))) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename(project)).map((m) => m.file))];
     const found = findChecks(root, repo.files, near);

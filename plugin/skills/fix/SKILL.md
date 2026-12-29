@@ -16,6 +16,7 @@ Typing this command is the user's go-ahead to prepare the fix and open a pull re
 2. **Agree, if it says "Ask first".** Open the finding's source and confirm it on the vendor's or publisher's own page. Show which files change, from what to what, and what could break. Wait for a yes. If it says "Go ahead", skip this step.
    - A key in the code: never repeat it. The user makes the new key and switches the old one off first. You only move the code to an environment variable. Say that git still holds the old key.
    - Login code: explain how the login works now, and how it will.
+   - An API address with no check: read the whole file and what it calls first. Say whether it is really open, and ask who may call it.
    - A website's protections: find where the project sets its headers. Start a CSP in report-only mode.
    - A major update: list the breaking changes that touch this project's code.
 3. **Start.** Run `W fix start <number>`. It makes a separate copy of the project's newest shared version, on a branch named `watch/…`, runs the checks once, and does a small package update by itself. If the project has other checks, add each with `--run "<command>"`, never one that deploys or changes a database. If it names an open pull request that already does this, tell the user and stop.

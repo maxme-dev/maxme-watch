@@ -1,6 +1,6 @@
 ---
 name: stop
-description: Turn off the daily check, or stop watching a project, website, changelog or tool
+description: Turn off the daily check, or stop watching a project, website, cloud account, changelog or tool
 disable-model-invocation: true
 ---
 

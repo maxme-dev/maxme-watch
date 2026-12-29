@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- `cloud add` watches the security settings of a Supabase project or a Vercel team. It is off until you add one, only reads, and uses the vendor's own command-line tool with your sign-in, so Watch never holds a key
+- Finds Next.js API routes and Supabase functions that change data, send something or cost money with no sign that the caller is checked. It is a list to read, not an alarm
+- A cloud account that can't be read is listed under "Could not check", and the daily check keeps what it knew
+
 ## 0.5.2
 
 - New licence: the Sustainable Use License instead of MIT. MAXME Watch stays free to use, also at work, but nobody may sell it. Versions up to 0.5.1 stay under MIT
