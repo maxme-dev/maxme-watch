@@ -8,7 +8,7 @@ allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" check) Bash(node "${C
 Folder given, if any: $ARGUMENTS
 
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" repos`.
-   - If no project is watched and the user gave no folder, this is the first time. Run `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" suggest` and ask one question with AskUserQuestion, with several answers allowed: "Which projects should Watch look after?" The answers are the suggested folders, in that order, and the user can type another. Before it, say in one sentence what Watch reads: the projects they choose, the settings of Claude and other AI tools, and command history and saved chats, where it looks for keys. Package names are looked up online, and nothing goes to MAXME. If there is nothing to suggest, ask for a folder in the chat. Never look for projects yourself. If they want none, go on without one.
+   - If no project is watched and the user gave no folder, this is the first time. Run `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" suggest` and ask one question with AskUserQuestion, with several answers allowed: "Which projects should MaxWatch look after?" The answers are the suggested folders, in that order, and the user can type another. Before it, say in one sentence what MaxWatch reads: the projects they choose, the settings of Claude and other AI tools, and command history and saved chats, where it looks for keys. Package names are looked up online, and the makers of MaxWatch receive nothing. If there is nothing to suggest, ask for a folder in the chat. Never look for projects yourself. If they want none, go on without one.
    - Otherwise, if the user gave a folder, or the current project isn't listed, offer to add it.
    - Add only what they gave or chose, all in one go: `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" add "<folder>" "<folder>"`.
 2. Run `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" check`. It can take a few minutes and changes nothing in the user's setup.
@@ -36,8 +36,8 @@ Keep it short: a new user reads this. Leave the rest for when they ask.
 1. Give the problems under "First result", at most three, in its order and with their finding numbers. For each, one or two plain sentences: what it is, why it matters to them, and what to do. Steps 4 to 9 above still hold: look at the place before you call it real, and never repeat a key or open a `.env` file. If it turns out harmless, say so.
 2. Pass on what could not be checked, in one sentence. Never say that all is well when something was not checked. If no project is watched, say that too.
 3. Give the ordinary updates and other findings as one line with their numbers, and the address of the whole report.
-4. If it names a first fix to offer, offer that one: the user types the line, Watch prepares a pull request, and they decide whether to merge it. For a leaked key, say what they do themselves: make a new key, switch the old one off, then clean up the code.
-5. End with one question: should Watch check every day and speak up only when something is new? Only after a yes, run `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" daily on`. Don't bring up websites, cloud accounts, automatic pull requests or the log now.
+4. If it names a first fix to offer, offer that one: the user types the line, MaxWatch prepares a pull request, and they decide whether to merge it. For a leaked key, say what they do themselves: make a new key, switch the old one off, then clean up the code.
+5. End with one question: should MaxWatch check every day and speak up only when something is new? Only after a yes, run `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" daily on`. Don't bring up websites, cloud accounts, automatic pull requests or the log now.
 
 ## When they ask for more
 

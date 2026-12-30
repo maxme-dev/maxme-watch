@@ -50,7 +50,7 @@ export function describe(f: Finding, n: number, long = false): string {
 
 export function digest(s: Scan): string {
   const out = [`# MaxWatch, ${s.at.slice(0, 10)}`, ""];
-  if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. Watch has not judged whether it is safe.", "", ...firstResult(s));
+  if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. MaxWatch has not judged whether it is safe.", "", ...firstResult(s));
   const real = s.findings.filter((f) => f.outcome !== "unknown").length, unknown = s.findings.length - real;
   out.push(real ? `${real} finding${real > 1 ? "s" : ""}${unknown ? `, and ${unknown} thing${unknown > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown ? `Nothing found, but ${unknown} thing${unknown > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
   out.push(...summary(s, existsSync(pagePath()) ? pagePath() : undefined));

@@ -34,7 +34,7 @@ const lookupFailed = finding("unknown:osv", 0, { rating: undefined, outcome: "un
 
 test("1. no projects: nothing is suggested, and the user is asked", () => {
   claudeKnows();
-  assert.deepEqual(suggest(home), { folders: [], here: undefined, blind: false });
+  assert.deepEqual(suggest(home), { folders: [], here: undefined, blind: false, crowded: 0 });
   assert.match(suggestText(suggest(home)), /Ask the user for a folder/);
   assert.match(firstResult(scan(update("gh")), 0).join("\n"), /No project is watched yet[\s\S]*Nothing urgent found there\.[\s\S]*Ordinary updates: 1\./);
 });
@@ -43,7 +43,7 @@ test("2. one project: a folder inside it counts as the project", () => {
   const p = project("app", 1);
   mkdirSync(join(p, "src"));
   claudeKnows(p, join(p, "src"));
-  assert.deepEqual(suggest(join(p, "src")), { folders: [p], here: p, blind: false });
+  assert.deepEqual(suggest(join(p, "src")), { folders: [p], here: p, blind: false, crowded: 0 });
   assert.match(suggestText(suggest(p)), /^- ~\/code\/app \(current project\)$/m);
 });
 
@@ -70,7 +70,7 @@ test("4 and 5. Claude Code's list is missing, broken or different: only the curr
   for (const text of [null, "{ broken", "[]", '{"projects":["a"]}', '{"other":1}']) {
     rmSync(claudeJson(), { force: true });
     if (text !== null) writeFileSync(claudeJson(), text);
-    assert.deepEqual(suggest(p), { folders: [p], here: p, blind: true }, String(text));
+    assert.deepEqual(suggest(p), { folders: [p], here: p, blind: true, crowded: 0 }, String(text));
   }
   assert.match(suggestText(suggest(p)), /could not be read, so there may be more/);
 });
@@ -133,4 +133,28 @@ test("the skills use commands that exist, and Claude may list suggestions but no
   const skill = readFileSync("plugin/skills/check/SKILL.md", "utf8"), allowed = skill.match(/^allowed-tools: (.*)$/m)![1];
   assert.match(allowed, /watch\.mjs" suggest\)/);
   assert.doesNotMatch(allowed, / (?:add|daily|fix)\b/);
+});
+
+test("a folder that holds projects: up to three are suggested, more only get a note", () => {
+  const holder = project("client", 1, false), other = project("app", 2);
+  const inner = ["web", "api"].map((n) => { mkdirSync(join(holder, n, ".git"), { recursive: true }); return join(holder, n); });
+  mkdirSync(join(holder, "notes")); mkdirSync(join(holder, ".hidden", ".git"), { recursive: true });
+  inner.forEach((p, i) => { const f = join(p, ".git", "HEAD"), at = new Date(Date.now() - (2 - i) * 1e6); writeFileSync(f, "x"); utimesSync(f, at, at); });
+  claudeKnows(other, holder);
+  assert.deepEqual(suggest(home), { folders: [inner[1], inner[0], other], here: undefined, blind: false, crowded: 0 });
+  assert.deepEqual(suggest(holder).folders, [inner[1], inner[0], other], "used now: they come first");
+  saveConfig({ ...cfg, repos: [inner[1]] });
+  assert.equal(suggest(holder).here, inner[0], "the only one left is the current one");
+  rmSync(stateDir(), { recursive: true, force: true });
+  for (const n of ["c", "d"]) mkdirSync(join(holder, n, ".git"), { recursive: true });
+  assert.deepEqual(suggest(holder), { folders: [other], here: undefined, blind: false, crowded: 1 });
+  assert.match(suggestText(suggest(home)), /1 folder that holds many projects, so the list may be incomplete/);
+});
+
+test("a possible key in a test never leads, and one reason is said once", () => {
+  const maybe = finding("secret:/p/app:test/a.test.ts:Password", 50, { item: "Password in app/test/a.test.ts", confidence: "low", matches: [{ repo: "/p/app", file: "test/a.test.ts", line: 1, kind: "test" }] });
+  const gap = (n: string) => finding(`unknown:mcp:${n}`, 0, { rating: undefined, outcome: "unknown", item: n, change: "Not checked: it has no address" });
+  const text = firstResult(scan(maybe, pack("lodash", 60), ...["a", "b", "c", "d"].map(gap)), 1).join("\n");
+  assert.match(text, /1\. Finding 2, /); assert.doesNotMatch(text, /a\.test\.ts/); assert.match(text, /Other findings: 1\./);
+  assert.match(text, /Could not be checked: 4\. a, b and 2 more: Not checked: it has no address$/m);
 });

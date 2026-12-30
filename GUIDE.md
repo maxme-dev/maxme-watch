@@ -23,10 +23,10 @@ Then restart Claude Code. In its first reply, Claude offers to run the first che
 
 ### The first check
 
-1. **Your projects.** Claude suggests up to four projects you used Claude Code in, the current one first. The list comes from Claude Code's own settings; Watch doesn't search your computer. You choose, or name another folder. Nothing is added without your answer.
+1. **Your projects.** Claude suggests up to four projects you used Claude Code in, the current one first. The list comes from Claude Code's own settings; MaxWatch doesn't search your computer. You choose, or name another folder. Nothing is added without your answer.
 2. **The check.** It changes nothing and records what you have now as the starting point.
 3. **The first result.** At most three problems, one of each kind in a project. Everything else is in the full report. If something could not be checked, it says so.
-4. **A first fix, if Watch can make one.** You type `/maxwatch:fix` and its number. That needs GitHub's command-line tool, `gh`, signed in as you, and Watch says so before it starts. That sign-in reaches all your repositories. Watch only touches the projects you add. Without it, the fix stays on your computer.
+4. **A first fix, if MaxWatch can make one.** You type `/maxwatch:fix` and its number. That needs GitHub's command-line tool, `gh`, signed in as you, and MaxWatch says so before it starts. That sign-in reaches all your repositories. MaxWatch only touches the projects you add. Without it, the fix stays on your computer.
 5. **The daily check,** if you want it.
 
 It runs in Claude Code on your computer. In claude.ai chat it can't see your setup.

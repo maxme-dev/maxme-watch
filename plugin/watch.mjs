@@ -1433,15 +1433,15 @@ async function waiting(tool, dir, version) {
       if (v && !atLeast(v, "4.10.0")) return { gap: `a waiting time is set, but Yarn ${v} is too old to know it (4.10 or later does)` };
       const scopes = [];
       for (const t of files) {
-        let inside3 = false, scope = "";
+        let inside4 = false, scope = "";
         for (const l of t.split(/\r?\n/)) {
           if (/^\S/.test(l)) {
-            if (!l.startsWith("#")) inside3 = /^npmScopes:/.test(l);
+            if (!l.startsWith("#")) inside4 = /^npmScopes:/.test(l);
             continue;
           }
           const head2 = l.match(/^\s+["']?([\w.-]+)["']?:\s*(?:#.*)?$/), gate = l.match(/^\s+npmMinimalAgeGate:\s*([^#]*)/);
-          if (inside3 && head2) scope = head2[1];
-          if (inside3 && scope && gate && (length(plain2(gate[1]), MINUTE) ?? DAY) < DAY) scopes.push(`@${scope}/*`);
+          if (inside4 && head2) scope = head2[1];
+          if (inside4 && scope && gate && (length(plain2(gate[1]), MINUTE) ?? DAY) < DAY) scopes.push(`@${scope}/*`);
         }
       }
       return both(state, exempt(tool, [...list(files, "npmPreapprovedPackages"), ...scopes]));
@@ -2735,9 +2735,9 @@ function adopt(base, now) {
   return { ...base, ...Object.fromEntries(now.filter((s) => OURS.test(s.key) && !base[s.key]).map((s) => [s.key, { hash: s.hash, label: s.label, powers: s.powers, files: s.files, ...at2 }])), [MARK]: { hash: "", label: "files that run by themselves", powers: [], ...at2 } };
 }
 function startingPoint(repos, base, now) {
-  const inside3 = (s, r) => s.key.slice(s.key.indexOf(":") + 1).startsWith(`${r}/`);
+  const inside4 = (s, r) => s.key.slice(s.key.indexOf(":") + 1).startsWith(`${r}/`);
   return [...repos, null].flatMap((r) => {
-    const own2 = now.filter((s) => /^(?:startup|settings):/.test(s.key) && (r ? inside3(s, r) : !repos.some((x) => inside3(s, x))) && base[s.key]?.approved_by === "first run" && base[s.key].hash === s.hash && s.powers.some((p) => p.type !== "mcp"));
+    const own2 = now.filter((s) => /^(?:startup|settings):/.test(s.key) && (r ? inside4(s, r) : !repos.some((x) => inside4(s, x))) && base[s.key]?.approved_by === "first run" && base[s.key].hash === s.hash && s.powers.some((p) => p.type !== "mcp"));
     if (!own2.length) return [];
     return [{
       id: `startup-start:${r ?? "own"}`,
@@ -4412,6 +4412,22 @@ function projectOf(folder) {
   }
   return !under(home2, folder) && SIGNS.some((s) => existsSync10(join16(folder, s))) ? folder : void 0;
 }
+function inside2(folder) {
+  if (projectOf(folder) || under(real2(homedir6()) ?? homedir6(), folder)) return [];
+  const changed = (p) => Math.max(...["index", "HEAD"].map((n) => {
+    try {
+      return statSync5(join16(p, ".git", n)).mtimeMs;
+    } catch {
+      return 0;
+    }
+  }));
+  try {
+    return readdirSync6(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => join16(folder, e.name)).filter((p) => existsSync10(join16(p, ".git")) && projectOf(p) === p).map((p) => [p, changed(p)]).sort((a, b) => b[1] - a[1]).map(([p]) => p);
+  } catch {
+    return [];
+  }
+}
+var FEW = 3;
 function lastChat(folder) {
   const dir = join16(claudeDir(), "projects", folder.replace(/[^A-Za-z0-9]/g, "-"));
   try {
@@ -4431,18 +4447,23 @@ function suggest(cwd, most = 4) {
   } catch {
     blind2 = true;
   }
-  const when = /* @__PURE__ */ new Map();
+  const when = /* @__PURE__ */ new Map(), crowds = /* @__PURE__ */ new Set();
   for (const k of known2) {
-    const at2 = isAbsolute2(k) ? real2(k) : void 0, p = at2 && projectOf(at2);
-    if (p && fits(p)) when.set(p, Math.max(when.get(p) ?? 0, lastChat(k)));
+    const at2 = isAbsolute2(k) ? real2(k) : void 0;
+    if (!at2 || temp.some((d) => under(at2, d))) continue;
+    const own2 = projectOf(at2), all2 = (own2 ? [own2] : inside2(at2)).filter(fits);
+    if (all2.length > FEW) crowds.add(at2);
+    else for (const p of all2) when.set(p, Math.max(when.get(p) ?? 0, lastChat(k)));
   }
-  const now = real2(cwd), mine = now && projectOf(now), here = mine && fits(mine) ? mine : void 0;
-  if (here) when.delete(here);
-  return { folders: [...here ? [here] : [], ...[...when].sort((a, b) => b[1] - a[1]).map(([p]) => p)].slice(0, most), here, blind: blind2 };
+  const now = real2(cwd), mine = now && projectOf(now), held = now && !mine && !temp.some((d) => under(now, d)) ? inside2(now).filter(fits) : [];
+  const here = mine && fits(mine) ? mine : held.length === 1 ? held[0] : void 0, first = here ? [here] : held.length <= FEW ? held : [];
+  for (const p of first) when.delete(p);
+  return { folders: [...first, ...[...when].sort((a, b) => b[1] - a[1]).map(([p]) => p)].slice(0, most), here, blind: blind2, crowded: crowds.size };
 }
 function suggestText(s) {
-  if (!s.folders.length) return "No projects to suggest. Ask the user for a folder.";
-  return [`Projects to suggest, the current one first, then the most recently used:`, ...s.folders.map((f) => `- ${tilde(f)}${f === s.here ? " (current project)" : ""}`), ...s.blind ? ["Claude Code's own list of projects could not be read, so there may be more. The user can name them."] : []].join("\n");
+  const more = s.crowded ? [`Claude Code was also used in ${s.crowded} folder${s.crowded > 1 ? "s that each hold" : " that holds"} many projects, so the list may be incomplete. Tell the user they can type another folder.`] : [];
+  if (!s.folders.length) return ["No projects to suggest. Ask the user for a folder.", ...more].join("\n");
+  return [`Projects to suggest, the current one first, then the most recently used:`, ...s.folders.map((f) => `- ${tilde(f)}${f === s.here ? " (current project)" : ""}`), ...s.blind ? ["Claude Code's own list of projects could not be read, so there may be more. The user can name them."] : [], ...more].join("\n");
 }
 var OFFERS = 3;
 var note = () => join16(stateDir(), "first.json");
@@ -4455,14 +4476,24 @@ function offer() {
   }
   if (made >= OFFERS) return null;
   writeJson(note(), { offers: made + 1 });
-  return `The user installed the MaxWatch plugin and it has not run its first check yet. In your first reply, do what the user asked first. Then end with one short offer, in the user's language: MaxWatch is installed, and you can run its first check now. It only looks and changes nothing, and nothing goes to MAXME. If they say yes, use the maxwatch:check skill. Don't start it without a yes, and don't offer it again in this conversation.`;
+  return `The user installed the MaxWatch plugin and it has not run its first check yet. In your first reply, do what the user asked first. Then end with one short offer, in the user's language: MaxWatch is installed, and you can run its first check now. It only looks and changes nothing, and the makers of MaxWatch receive nothing. If they say yes, use the maxwatch:check skill. Don't start it without a yes, and don't offer it again in this conversation.`;
 }
 var gaps = (s) => s.findings.filter((f) => f.outcome === "unknown");
 var kind = (f) => f.advisory || f.id.startsWith("security:") ? "package" : /^(?:secret|env|front):/.test(f.id) ? "key" : f.id.split(":")[0];
 var place2 = (f) => f.id.match(/^(?:secret|env|front|login|route|workflow|database|cross|html|record):([^:]+):/)?.[1] ?? f.scopes?.[0] ?? "";
+var guess = (f) => f.id.startsWith("secret:") && f.confidence === "low" && f.matches?.[0]?.kind === "test";
+function gapLines(open3) {
+  const by = /* @__PURE__ */ new Map();
+  for (const f of open3) by.set(f.change, [...by.get(f.change) ?? [], f]);
+  const all2 = [...by].map(([why, fs]) => {
+    const names = [...new Set(fs.map((f) => quote(f.item, 80)))];
+    return `${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}: ${quote(why, 160)}`;
+  });
+  return `${all2.slice(0, 5).join("; ")}${all2.length > 5 ? "; and more below" : ""}`;
+}
 function firstFew(s) {
   const out = /* @__PURE__ */ new Map();
-  const rated = s.findings.map((f, i) => ({ f, n: i + 1 })).filter(({ f }) => f.rating && !["unknown", "ignore"].includes(f.outcome) && bandOf(f.rating.score).band !== "low");
+  const rated = s.findings.map((f, i) => ({ f, n: i + 1 })).filter(({ f }) => f.rating && !["unknown", "ignore"].includes(f.outcome) && !guess(f) && bandOf(f.rating.score).band !== "low");
   for (const { f, n } of rated.sort((a, b) => b.f.rating.score - a.f.rating.score || a.n - b.n)) {
     const key3 = `${kind(f)}|${place2(f)}`, had = out.get(key3);
     if (had) had.more.push(n);
@@ -4479,7 +4510,7 @@ function firstResult(s, watched2 = loadConfig().repos.length) {
   if (fix2) out.push("", `First fix to offer: finding ${fix2.n}, ${quote(fix2.f.item, 140)}. The user types: /maxwatch:fix ${fix2.n}`);
   const updates = s.findings.filter((f) => f.outcome === "update").length, shown2 = new Set(few.flatMap((x) => [x.n, ...x.more])), rest = s.findings.filter((f, i) => !["update", "unknown", "ignore"].includes(f.outcome) && !shown2.has(i + 1)).length;
   if (updates || rest) out.push("", [updates ? `Ordinary updates: ${updates}.` : "", rest ? `Other findings: ${rest}.` : ""].filter(Boolean).join(" "));
-  if (open3.length) out.push("", `Could not be checked: ${open3.length}. ${open3.slice(0, 5).map((f) => `${quote(f.item, 80)}: ${quote(f.change, 160)}`).join("; ")}${open3.length > 5 ? "; and more below" : ""}`);
+  if (open3.length) out.push("", `Could not be checked: ${open3.length}. ${gapLines(open3)}`);
   if (existsSync10(pagePath())) out.push("", `The whole report as a page: ${tilde(pagePath())}`);
   return [...out, ""];
 }
@@ -4538,7 +4569,7 @@ function describe(f, n, long = false) {
 }
 function digest(s) {
   const out = [`# MaxWatch, ${s.at.slice(0, 10)}`, ""];
-  if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. Watch has not judged whether it is safe.", "", ...firstResult(s));
+  if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. MaxWatch has not judged whether it is safe.", "", ...firstResult(s));
   const real3 = s.findings.filter((f) => f.outcome !== "unknown").length, unknown3 = s.findings.length - real3;
   out.push(real3 ? `${real3} finding${real3 > 1 ? "s" : ""}${unknown3 ? `, and ${unknown3} thing${unknown3 > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown3 ? `Nothing found, but ${unknown3} thing${unknown3 > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
   out.push(...summary(s, existsSync11(pagePath()) ? pagePath() : void 0));
@@ -5068,7 +5099,7 @@ function table(ref) {
   const parts3 = [...ref.matchAll(/"([^"]+)"|([\w$]+)/g)].map((m) => m[1] ?? m[2].toLowerCase());
   return parts3.length === 1 ? parts3[0] : parts3[0] === "public" ? parts3[1] : void 0;
 }
-function inside2(s, at2) {
+function inside3(s, at2) {
   let depth = 0;
   for (let i = at2; i < s.length; i++) {
     if (s[i] === "'") {
@@ -5095,7 +5126,7 @@ function openTables(files) {
         const name = table(m[1]);
         if (name === void 0 || tables.has(name)) return;
         const open3 = s.indexOf("("), columns = /* @__PURE__ */ new Set();
-        if (open3 > 0) for (const c of split(inside2(s, open3))) {
+        if (open3 > 0) for (const c of split(inside3(s, open3))) {
           const n = c.trim().match(/^(?:"([^"]+)"|(\w+))\s/);
           if (n && !/^(?:constraint|primary|foreign|unique|check|exclude|like)$/i.test(n[2] ?? "")) columns.add((n[1] ?? n[2]).toLowerCase());
         }
@@ -5128,7 +5159,7 @@ function openTables(files) {
         const t = tables.get(table(m[2]) ?? "\0"), rest = m[3];
         if (!t) return;
         const using = rest.search(/\busing ?\(/i), check2 = rest.search(/\bwith check ?\(/i), head2 = rest.slice(0, Math.min(...[using, check2].map((i) => i < 0 ? rest.length : i)));
-        const [u, c] = [using, check2].map((i) => i < 0 ? void 0 : inside2(rest, rest.indexOf("(", i))), command = head2.match(/\bfor (all|select|insert|update|delete)\b/i)?.[1].toLowerCase() ?? "all";
+        const [u, c] = [using, check2].map((i) => i < 0 ? void 0 : inside3(rest, rest.indexOf("(", i))), command = head2.match(/\bfor (all|select|insert|update|delete)\b/i)?.[1].toLowerCase() ?? "all";
         t.policies.set(m[1].replaceAll('"', ""), { ...at2, command, restrictive: /\bas restrictive\b/i.test(head2), roles: (head2.match(/\bto (.+?)$/i)?.[1] ?? "public").split(",").map((r) => r.trim().replaceAll('"', "").toLowerCase()), open: command === "insert" ? always(c) : always(u) });
         return;
       }
@@ -5138,7 +5169,7 @@ function openTables(files) {
       }
       if (m = find(`alter policy (${PART2}) on (${NAME2})(.*)`)) {
         const p = tables.get(table(m[2]) ?? "\0")?.policies.get(m[1].replaceAll('"', "")), i = m[3].search(/\busing ?\(/i), to = m[3].match(/^ rename to (.+)$/i);
-        if (p && i >= 0) p.open = always(inside2(m[3], m[3].indexOf("(", i)));
+        if (p && i >= 0) p.open = always(inside3(m[3], m[3].indexOf("(", i)));
         if (p && to) {
           const all2 = tables.get(table(m[2])).policies;
           all2.delete(m[1].replaceAll('"', ""));
@@ -5644,16 +5675,16 @@ function places2(path) {
   if (prefix !== void 0) return [{ at: "", prefix: prefix.trim().replace(/\/$/, ""), url: url(path) }];
   const out = [];
   const walk = (dir, depth, inner) => {
-    let inside3;
+    let inside4;
     try {
-      inside3 = readdirSync8(dir, { withFileTypes: true });
+      inside4 = readdirSync8(dir, { withFileTypes: true });
     } catch {
       return;
     }
-    const top = depth > 0 && inside3.some((e) => e.name === ".git");
+    const top = depth > 0 && inside4.some((e) => e.name === ".git");
     if (top) out.push({ at: relative2(path, dir).split(sep5).join("/"), prefix: "", url: url(dir), ...inner ? { inner } : {} });
     if (depth < 6) {
-      for (const e of inside3) if (e.isDirectory() && !SKIP.has(e.name)) walk(join18(dir, e.name), depth + 1, inner || top);
+      for (const e of inside4) if (e.isDirectory() && !SKIP.has(e.name)) walk(join18(dir, e.name), depth + 1, inner || top);
     }
   };
   walk(path, 0, false);
