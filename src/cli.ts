@@ -9,7 +9,7 @@ import { CLIS, TOOL_SOURCE } from "./clis.js";
 import { cloudName, CLOUDS, findCloud } from "./cloud.js";
 import { suggest, suggestText } from "./first.js";
 import { fix, run, Stop } from "./fix.js";
-import { loadHistory, results, saveHistory, settle } from "./history.js";
+import { loadHistory, results, saveSettled } from "./history.js";
 import { details, logName, putTotals, sendLog, totals, unsafe } from "./log.js";
 import { getText } from "./net.js";
 import { savePage } from "./page.js";
@@ -182,11 +182,11 @@ async function main([cmd, ...args]: string[]): Promise<number> {
       const sent = loadHistory()?.sent;
       console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}. It holds overall numbers only.${sent ? `\n${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxwatch:approve log <owner/name>"); return 0;
     }
-    case "results": { const h = loadHistory(); if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; } const now = settle(h, run); saveHistory(now); process.stdout.write(results(now)); return 0; }
+    case "results": { const h = loadHistory(); if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; } process.stdout.write(results(saveSettled(h, run)())); return 0; }
     case "totals": {
       let h = loadHistory();
       if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; }
-      h = settle(h, run); saveHistory(h);
+      h = saveSettled(h, run)();
       const at = args.indexOf("--into");
       if (at < 0) { process.stdout.write(totals(h)); return 0; }
       if (!args[at + 1]) { console.error("Which file? totals --into <file>"); return 2; }

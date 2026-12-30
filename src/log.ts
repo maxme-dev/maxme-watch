@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { slug, Stop, stop, type Run } from "./fix.js";
-import { fixedBy, loadHistory, saveHistory, settle, type History, type Problem } from "./history.js";
+import { fixedBy, loadHistory, saveSettled, type History, type Problem } from "./history.js";
 import { KINDS, type Kind } from "./page.js";
 import { BANDS, type Band } from "./score.js";
 import { loadConfig, stateDir } from "./state.js";
@@ -11,7 +11,7 @@ import { isObject, quote } from "./util.js";
 
 /** The numbers of one computer. This is all that goes to GitHub: no name of anything, no version, no words from a finding. */
 type Count = Partial<Record<Kind, Partial<Record<Band, number>>>>;
-export interface Part { format: 2; since: string; open: Count; fixed: Count; hidden: Count; unclear: Count; /** Fixed by pull requests that Watch prepared. */ pulls: number; /** How many of them the first check found. They are in its month too. */ start: number; months: Record<string, { found: number; fixed: number }> }
+export interface Part { format: 2; since: string; /** When the last check ended, to the minute. */ checked?: string; open: Count; fixed: Count; hidden: Count; unclear: Count; /** Fixed by pull requests that Watch prepared. */ pulls: number; /** How many of them the first check found. They are in its month too. */ start: number; months: Record<string, { found: number; fixed: number }> }
 
 // OLD_MARK is on pages written under the old name. They are its own too.
 const MARK = "<!-- Written by MaxWatch. Changes made by hand are lost. -->", OLD_MARK = MARK.replace("MaxWatch", "MAXME Watch"), REPO = /^[\w][\w.-]*\/[\w.-]+$/;
@@ -29,7 +29,7 @@ const count = (of: Entry[]): Count => Object.fromEntries(KINDS.flatMap(([k]) => 
 export function partOf(h: History): Part {
   const s = sorted(h), later = s.all.filter(([, p]) => p.first !== h.since), at = (of: string[], m: string) => of.filter((x) => x.startsWith(m)).length, found = s.all.map(([, p]) => p.first), fixed = s.fixed.map(([, p]) => p.gone!);
   const months = [...new Set([...found, ...fixed].map((x) => x.slice(0, 7)))].sort();
-  return { format: 2, since: day(h.since), open: count(s.open), fixed: count(s.fixed), hidden: count(s.hidden), unclear: count(s.unclear), pulls: s.fixed.filter(([k]) => fixedBy(h, k)).length, start: s.all.length - later.length, months: Object.fromEntries(months.map((m) => [m, { found: at(found, m), fixed: at(fixed, m) }])) };
+  return { format: 2, since: day(h.since), ...(h.checked ? { checked: h.checked.at.slice(0, 16) } : {}), open: count(s.open), fixed: count(s.fixed), hidden: count(s.hidden), unclear: count(s.unclear), pulls: s.fixed.filter(([k]) => fixedBy(h, k)).length, start: s.all.length - later.length, months: Object.fromEntries(months.map((m) => [m, { found: at(found, m), fixed: at(fixed, m) }])) };
 }
 
 /** Another computer's file. It came from the network, so only numbers in known places are taken from it. */
@@ -39,7 +39,7 @@ export function readPart(text: string): Part | undefined {
   if (!isObject(j) || j.format !== 2 || typeof j.since !== "string" || !/^\d{4}-\d\d-\d\d$/.test(j.since)) return undefined;
   const n = (x: unknown) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0), o = (x: unknown): Record<string, unknown> => (isObject(x) ? x : {});
   const counts = (x: unknown): Count => Object.fromEntries(KINDS.map(([k]) => [k, Object.fromEntries(BANDS.map((b) => [b.band, n(o(o(x)[k])[b.band])]))]));
-  return { format: 2, since: j.since, open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
+  return { format: 2, since: j.since, ...(typeof j.checked === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(j.checked) ? { checked: j.checked } : {}), open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
 }
 
 /** Never 100% while something is left, and never 0% once something is fixed. */
@@ -66,6 +66,8 @@ export function logPage(parts: Part[]): string {
     return [`| ${head.join(" | ")} |`, `| --- | ${head.slice(1, -1).map(() => "---:").join(" | ")} | :--- |`, ...[...some.map((r) => line(r.name, r.t)), ...(some.length > 1 ? [line("**All**", all)] : [])].map((r) => `| ${r.join(" | ")} |`)];
   };
   const out = [MARK, "# MaxWatch log", "", `**${headline(all.found, all.fixed, all.open, all.hidden, all.unclear)}** since ${parts.map((p) => p.since).sort()[0] ?? ""}.`];
+  const last = parts.flatMap((p) => (p.checked ? [`${p.checked.replace("T", " ")} UTC`] : [])).sort().reverse();
+  if (last.length) out.push("", `Last check${last.length > 1 ? "s" : ""}: ${last.join(", ")}.`);
   if (pulls) out.push("", `${pulls} of ${all.fixed} fixes came from pull requests that Watch prepared.`);
   if (parts.length > 1) out.push("", `The numbers of ${parts.length} computers together. A project that is on more than one of them counts each time.`);
   if (!all.found) return [...out, "", "Nothing was found yet."].join("\n") + "\n";
@@ -136,12 +138,18 @@ export function unsafe(go: Run, repo: string): string | null {
   return front && ![MARK, OLD_MARK].some((m) => front.text.startsWith(m)) ? `${repo} already has a README that isn't Watch's. Use an empty repository, so that nothing of yours is replaced.` : null;
 }
 
+/** Whether the last check hasn't reached the private log: writing it failed, or was cut off. Not in the first ten minutes, because another session may be at it. */
+export function logWaits(now = Date.now()): boolean {
+  const h = loadHistory(), old = (at: string) => now - Date.parse(at) > 6e5;
+  if (!loadConfig().log || !h?.checked) return false;
+  return h.sent?.ok ? h.sent.at < h.checked.at && old(h.checked.at) : old(h.sent?.at ?? h.checked.at);
+}
 /** Brings the private log up to date. Returns what happened, or undefined when it is off. */
 export function sendLog(go: Run): string | undefined {
   const cfg = loadConfig(), had = loadHistory();
   if (!cfg.log || !had) return undefined;
   // The file's name says nothing about the computer.
-  const { repo, name } = cfg.log, h = { ...settle(had, go), code: had.code ?? randomBytes(4).toString("hex") }, done = (ok: boolean, say: string) => { saveHistory({ ...h, sent: { at: new Date().toISOString(), ok, say } }); return say; };
+  const { repo, name } = cfg.log, save = saveSettled(had, go), h = save({ code: had.code ?? randomBytes(4).toString("hex") }), done = (ok: boolean, say: string) => { save({ sent: { at: new Date().toISOString(), ok, say } }); return say; };
   try {
     const no = unsafe(go, repo);
     if (no) return done(false, `The private log was not updated. ${no}`);

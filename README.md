@@ -106,7 +106,7 @@ If a lookup fails, the report says so. It never counts as "no problems". The gui
 | `/maxwatch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Small package updates, fixed versions for GitHub Actions and a waiting time for new packages need no plan from you. Never merges |
 | `/maxwatch:approve auto` | Lets Watch open pull requests by itself for small package updates, in one project you pick. Off to begin with. Never merges |
 
-`/maxwatch:check` runs only when you ask. To have it look once a day, ask Claude to "turn on Watch's daily check". The guide explains [how you get notified](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#how-you-get-notified) and [what a fix does](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#fix-a-finding).
+`/maxwatch:check` runs only when you ask. To have it look once a day, ask Claude to "turn on Watch's daily check". It then also checks again when a project with open problems changed on GitHub, so that a merged fix shows up at your next session. The guide explains [how you get notified](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#how-you-get-notified) and [what a fix does](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#fix-a-finding).
 
 ## Limits
 

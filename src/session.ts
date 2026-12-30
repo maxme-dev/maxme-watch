@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { autoFix } from "./auto.js";
 import { run } from "./fix.js";
-import { sendLog } from "./log.js";
+import { logWaits, sendLog } from "./log.js";
 import { daily, markTold, news } from "./daily.js";
 import { offer } from "./first.js";
 import { appliesTo, inventory } from "./inventory.js";
@@ -67,8 +67,8 @@ export async function sessionDaily(): Promise<void> {
   const before = loadDaily()?.at, found = await daily(cwd);
   let made = 0;
   try { made = await autoFix(); } catch { /* the report says what is still open */ }
-  // After the pull requests, so that the log knows about them. A failure is in the next report.
-  if (made || loadDaily()?.at !== before) try { sendLog(run); } catch { /* nobody is there to tell */ }
+  // After the pull requests, so that the log knows about them. A failure is in the next report, and tried again in a later session.
+  if (made || loadDaily()?.at !== before || logWaits()) try { sendLog(run); } catch { /* nobody is there to tell */ }
   // Counts only: names and addresses come from other people's packages and projects.
   const line = [found, made && !loadConfig().exclude.some((x) => appliesTo(x, cwd)) ? `MaxWatch opened ${made} pull request${made > 1 ? "s" : ""} with package fixes. The user merges, nobody else. /maxwatch:check shows the link${made > 1 ? "s" : ""}.` : ""].filter(Boolean).join(" ");
   if (line) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: line } }) + "\n");

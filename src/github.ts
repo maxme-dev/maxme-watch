@@ -1,5 +1,5 @@
 // The newest main branch of your projects on GitHub, in a copy of Watch's own. Your folders are never fetched into or changed.
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git, type Result } from "./net.js";
 import { stateDir } from "./state.js";
@@ -38,8 +38,24 @@ async function alone<T>(dir: string, job: () => Promise<T>, busy: () => T): Prom
 }
 
 type Git = typeof git;
+const addressesOf = (url: string) => (repo: string) => [/^https:/.test(url) ? `https://github.com/${repo}.git` : url, `https://github.com/${repo}.git`];
+/** What the main branch is now. One small question to GitHub, nothing is downloaded. */
+async function newestOf(addresses: string[], go: Git) {
+  for (const [i, from] of addresses.entries()) {
+    const sign = i ? GH : [], r = await go([...CALM, ...sign, "ls-remote", "--symref", from, "HEAD"], home());
+    if (r.code === 0) return { from, sign, branch: r.out.match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1], commit: r.out.match(/^([0-9a-f]{40,64})\s+HEAD$/m)?.[1] };
+  }
+  return undefined;
+}
+/** The newest commit of a project's main branch, or undefined when GitHub doesn't say. */
+export async function headOf(url: string, go: Git = git, addresses = addressesOf(url)): Promise<string | undefined> {
+  const repo = slugOf(url);
+  mkdirSync(home(), { recursive: true, mode: 0o700 });
+  return repo ? (await newestOf(addresses(repo), go))?.commit : undefined;
+}
+
 /** Brings Watch's copy of a project up to the newest commit of its main branch. Uses the git or gh sign-in you already have, and only reads. */
-export async function copyOf(url: string, go: Git = git, addresses = (repo: string) => [/^https:/.test(url) ? `https://github.com/${repo}.git` : url, `https://github.com/${repo}.git`]): Promise<Result<Copy>> {
+export async function copyOf(url: string, go: Git = git, addresses = addressesOf(url)): Promise<Result<Copy>> {
   const repo = slugOf(url);
   if (!repo) return { ok: false, error: "it isn't on GitHub" };
   const dir = placeFor(repo), note = `${dir}.json`;
@@ -50,13 +66,9 @@ export async function copyOf(url: string, go: Git = git, addresses = (repo: stri
       ? { ok: true, value: { repo, branch: String(had.branch), commit: String(had.commit), dir, at: had.at, late: why } } : { ok: false, error: why };
   };
   return alone(dir, async () => {
-    let said: string | undefined, from = "", sign: string[] = [];
-    for (const [i, address] of addresses(repo).entries()) {
-      const more = i ? GH : [], r = await go([...CALM, ...more, "ls-remote", "--symref", address, "HEAD"], home());
-      if (r.code === 0) { said = r.out; from = address; sign = more; break; }
-    }
-    if (said === undefined) return earlier("GitHub could not be reached, or gave no access");
-    const branch = said.match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1], newest = said.match(/^([0-9a-f]{40,64})\s+HEAD$/m)?.[1];
+    const there = await newestOf(addresses(repo), go);
+    if (!there) return earlier("GitHub could not be reached, or gave no access");
+    const { from, sign, branch, commit: newest } = there;
     if (!branch || !newest) return { ok: false, error: "its main branch on GitHub is empty" };
     const now = earlier("");
     if (now.ok && now.value.commit === newest && now.value.branch === branch) { const at = new Date().toISOString(); writeJson(note, { ready: true, repo, branch, commit: newest, at }); return { ok: true, value: { repo, branch, commit: newest, dir, at } }; }
@@ -79,10 +91,29 @@ export async function copyOf(url: string, go: Git = git, addresses = (repo: stri
   }, () => earlier("another check was reading it"));
 }
 
+/** How many earlier states of a project are looked at. */
+const STATES = 5;
+/** Shows what the main branch was at earlier checks, newest first, until `see` has seen enough. Each is taken from Watch's copy, in a copy of that. False when the copy could not be used now. */
+export async function earlierStates(repo: string, see: (dir: string) => boolean | Promise<boolean>, go: Git = git): Promise<boolean> {
+  const dir = placeFor(repo), old = `${dir}.before`;
+  if (!existsSync(join(dir, ".git"))) return false;
+  return alone(dir, async () => {
+    try {
+      const now = (await go(["rev-parse", "HEAD"], dir)).out.trim(), past = [...new Set((await go(["reflog", "show", "--format=%H", "HEAD"], dir)).out.split("\n"))].filter((c) => /^[0-9a-f]{40,64}$/.test(c) && c !== now).slice(0, STATES);
+      if (!past.length) return true;
+      rmSync(old, { recursive: true, force: true });
+      cpSync(dir, old, { recursive: true, mode: constants.COPYFILE_FICLONE });
+      for (const c of past) if ((await go([...CALM, "checkout", "-q", "--force", "--detach", c], old)).code === 0 && await see(old)) break;
+      return true;
+    } finally { rmSync(old, { recursive: true, force: true }); }
+  }, () => false);
+}
+export const copyDir = placeFor;
+
 /** Removes the copies of projects that aren't watched any more. */
 export function dropCopies(used: string[]): void {
   const keep = new Set(used.map((r) => placeFor(r)));
   let there: string[] = [];
   try { there = readdirSync(home()); } catch { return; }
-  for (const n of there) if (/^[0-9a-f]{16}(?:\.json)?$/.test(n) && !keep.has(join(home(), n.slice(0, 16)))) rmSync(join(home(), n), { recursive: true, force: true });
+  for (const n of there) if (/^[0-9a-f]{16}(?:\.json|\.before)?$/.test(n) && !keep.has(join(home(), n.slice(0, 16)))) rmSync(join(home(), n), { recursive: true, force: true });
 }

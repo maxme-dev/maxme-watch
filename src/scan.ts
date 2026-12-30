@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { tally } from "./behaviour.js";
-import { checkModels, checkVendors, retirements } from "./api.js";
+import { checkModels, checkVendors, retirements, type Retirement } from "./api.js";
 import { checkClis } from "./clis.js";
 import { checkClouds } from "./cloud.js";
 import { checkComputer } from "./computer.js";
@@ -10,8 +10,8 @@ import { checkCooldown } from "./cooldown.js";
 import { checkLogins, checkSecrets } from "./code.js";
 import { checkDatabases } from "./database.js";
 import { checkExposed } from "./exposed.js";
-import { loadHistory, record } from "./history.js";
-import { dropCopies } from "./github.js";
+import { loadHistory, record, settleUnclear } from "./history.js";
+import { copyDir, dropCopies, earlierStates } from "./github.js";
 import { inventory } from "./inventory.js";
 import { toolSnapshots } from "./remote.js";
 import { checkPackages } from "./packages.js";
@@ -23,7 +23,7 @@ import { checkRoutes } from "./routes.js";
 import { checkKeys } from "./sitekeys.js";
 import { isOpen, rate } from "./score.js";
 import { checkSites } from "./sites.js";
-import { findSources, onceShared, onlyHere } from "./sources.js";
+import { findSources, onceShared, onlyHere, type Source } from "./sources.js";
 import { adopt, startingPoint } from "./startup.js";
 import { isHidden, loadBaseline, loadConfig, loadDecisions, saveBaseline, saveScan, type Config, type Scan } from "./state.js";
 import { changedSince, checkMcp, checkPlugins, checkSkills, snapshot, type Snapshot } from "./tooling.js";
@@ -48,8 +48,21 @@ async function guarded(name: string, check: Finding["check"], job: () => Promise
   try { return await job(); } catch (e) { return [{ id: `unknown:check:${name}`, check, item: name, change: `Not checked: this check stopped with an error (${(e as Error).message.slice(0, 120)})`, outcome: "unknown", action: "review", checked_at: today() }]; }
 }
 
+/** The findings in the files of one project as it was at earlier checks, with the rules of now. */
+export async function lookBack(from: Source, models: Retirement[], see: (found: Finding[]) => boolean): Promise<boolean> {
+  for (const repo of from.uses) {
+    const now = copyDir(repo), ok = await earlierStates(repo, (dir) => {
+      const was = [readRepo(from.path, from.parts.map((p) => (p.dir === now || p.dir?.startsWith(`${now}/`) ? { ...p, dir: `${dir}${p.dir.slice(now.length)}` } : p)))];
+      return see([...checkModels(was, models), ...checkSecrets(was), ...checkLogins(was), ...checkRoutes(was), ...checkDatabases(was), ...checkRisky(was), ...checkWorkflows(was)].map((f) => ({ ...f, rating: rate(f, { sites: [], open: new Map() }) })));
+    });
+    if (!ok) return false;
+  }
+  return true;
+}
+
 export async function scan(cfg: Config = loadConfig(), save = true, find = findSources): Promise<Scan> {
-  const notes: string[] = [], findings: Finding[] = [];
+  const began = new Date().toISOString(), notes: string[] = [], findings: Finding[] = [];
+  let models: Retirement[] | undefined;
   const present = cfg.repos.filter((r) => existsSync(r));
   for (const r of cfg.repos.filter((x) => !present.includes(x))) findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder is missing", outcome: "unknown", action: "review", checked_at: today(), next: `Stop watching it with: watch remove ${tilde(r)}` });
 
@@ -76,6 +89,7 @@ export async function scan(cfg: Config = loadConfig(), save = true, find = findS
     guarded("AI models", "api", async () => {
       if (!repos.length) return [];
       const list = await retirements();
+      if (list.ok) models = list.value;
       return list.ok ? checkModels(repos, list.value) : [{ id: "unknown:models", check: "api", item: "retired AI models", change: `Not checked: ${list.error}`, outcome: "unknown", action: "review", checked_at: today() }];
     }),
     guarded("vendor changelogs", "api", async () => { const r = await checkVendors(repos, cfg.vendors); if (r.checked.length) notes.push(`Vendor changelogs read: ${r.checked.join(", ")}. Other APIs you use are not covered; add one with: vendor add.`); return r.findings; }),
@@ -118,9 +132,13 @@ export async function scan(cfg: Config = loadConfig(), save = true, find = findS
   for (const f of shown) f.rating = rate(f, { sites: cfg.sites.map(hostOf), open });
   if (cfg.log && loadHistory()?.sent?.ok === false) notes.push(`${quote(loadHistory()!.sent!.say, 300)} (${loadHistory()!.sent!.at.slice(0, 10)})`);
   const hidden = unique.filter((f) => f.outcome !== "ignore" && !shown.includes(f));
-  try { record({ at: new Date().toISOString(), findings: [...shown, ...hidden.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open }) }))], hidden: new Set(hidden.map((f) => f.id)), cfg, repos, sources: sources.map((x) => { let had: Set<string> | undefined; return { path: x.path, id: x.id, ...(x.stuck ? { stuck: true } : {}), shared: () => (had ??= onceShared(x)) }; }) }); }
+  const at = new Date().toISOString();
+  try {
+    record({ at, began, findings: [...shown, ...hidden.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open }) }))], hidden: new Set(hidden.map((f) => f.id)), cfg, repos, sources: sources.map((x) => { let had: Set<string> | undefined; return { path: x.path, id: x.id, commits: x.commits, ...(x.stuck ? { stuck: true } : {}), shared: () => (had ??= onceShared(x)) }; }) });
+    if (models) await settleUnclear(sources.filter((x) => x.uses.length && !x.stuck).map((x) => x.path), (path, see) => lookBack(sources.find((x) => x.path === path)!, models!, see));
+  }
   catch (e) { notes.push(`The history of findings could not be saved: ${quote((e as Error).message, 120)}.`); }
-  const result: Scan = { at: new Date().toISOString(), findings: sortFindings(shown), notes, sources: sources.map((x) => ({ project: basename(x.path), say: x.say })), firstRun, ignored: unique.length - shown.length };
+  const result: Scan = { at, findings: sortFindings(shown), notes, sources: sources.map((x) => ({ project: basename(x.path), say: x.say })), firstRun, ignored: unique.length - shown.length };
   dropCopies(sources.flatMap((x) => x.uses));
   if (save) { saveScan(result); savePage(result); }
   return result;

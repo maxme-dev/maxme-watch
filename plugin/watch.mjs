@@ -1,6 +1,6 @@
 // src/cli.ts
 import { spawnSync as spawnSync4 } from "node:child_process";
-import { existsSync as existsSync16, realpathSync as realpathSync5, statSync as statSync7 } from "node:fs";
+import { existsSync as existsSync16, realpathSync as realpathSync5, statSync as statSync8 } from "node:fs";
 import { homedir as homedir10 } from "node:os";
 import { resolve as resolve5 } from "node:path";
 
@@ -701,12 +701,12 @@ async function checkVendors(repos, own2 = [], f = fetch) {
 }
 
 // src/auto.ts
-import { mkdirSync as mkdirSync6, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync7, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync6 } from "node:fs";
 import { basename as basename7, join as join14 } from "node:path";
 
 // src/fix.ts
 import { spawnSync } from "node:child_process";
-import { existsSync as existsSync8, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync2, rmSync as rmSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { existsSync as existsSync8, mkdirSync as mkdirSync6, readFileSync as readFileSync9, realpathSync as realpathSync2, rmSync as rmSync5, writeFileSync as writeFileSync5 } from "node:fs";
 import { basename as basename6, dirname as dirname4, join as join13 } from "node:path";
 
 // src/code.ts
@@ -895,11 +895,11 @@ var SERVER = /\.(?:[cm]?[jt]sx?|py|vue|svelte|astro)$/;
 var READ = /(?:\w*cookies?\w*(?:\(\))?\s*\)?\s*\??\.\s*get\(\s*|\bcookies\s*\[\s*|\bCOOKIES\s*\[\s*)(?:["'`]([\w.-]+)["'`]|([A-Za-z_$][\w$]*(?:\.[\w$]+)?))\s*[,)\]]|\breq(?:uest)?\.cookies\??\.(?!get\b|set\b|has\b|delete\b|getAll\b)([A-Za-z_$][\w$]*)/g;
 var escape2 = (s) => s.replace(/[$.*+?()[\]{}|^\\]/g, "\\$&");
 var uncomment = (body) => body.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " ")).replace(/^[ \t]*(?:\/\/|#).*$/gm, "");
-function unverifiedCookies(body, constants = /* @__PURE__ */ new Map()) {
+function unverifiedCookies(body, constants2 = /* @__PURE__ */ new Map()) {
   if (/^\s*["']use client["']/m.test(body) || /from\s+["']js-cookie["']/.test(body)) return [];
   const code = uncomment(body), out = [];
   for (const m of code.matchAll(READ)) {
-    const ref = m[2]?.split(".").pop(), names = m[1] ? [m[1]] : m[3] ? [m[3]] : [...constants.get(ref) ?? [ref]];
+    const ref = m[2]?.split(".").pop(), names = m[1] ? [m[1]] : m[3] ? [m[3]] : [...constants2.get(ref) ?? [ref]];
     const cookie = names.find(isIdentity);
     if (!cookie) continue;
     const start2 = Math.max(code.lastIndexOf(";", m.index), code.lastIndexOf("{", m.index), code.lastIndexOf("}", m.index), 0), before = code.slice(start2, m.index);
@@ -917,17 +917,17 @@ function unverifiedCookies(body, constants = /* @__PURE__ */ new Map()) {
 function checkLogins(repos) {
   const out = [];
   for (const repo of repos) {
-    const files = repo.files.filter((f) => SERVER.test(f) && !isSample(f)), bodies = /* @__PURE__ */ new Map(), constants = /* @__PURE__ */ new Map();
+    const files = repo.files.filter((f) => SERVER.test(f) && !isSample(f)), bodies = /* @__PURE__ */ new Map(), constants2 = /* @__PURE__ */ new Map();
     for (const f of files) {
       const body = sourceText(repo, f);
       if (!body) continue;
       if (/cookie/i.test(body)) bodies.set(f, body);
-      for (const m of body.matchAll(/(?:^|\s)(?:const\s+)?([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?[:=]\s*["'`]([\w.-]{2,60})["'`]/g)) if (/cookie|session/i.test(m[1])) constants.set(m[1], (constants.get(m[1]) ?? /* @__PURE__ */ new Set()).add(m[2]));
+      for (const m of body.matchAll(/(?:^|\s)(?:const\s+)?([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?[:=]\s*["'`]([\w.-]{2,60})["'`]/g)) if (/cookie|session/i.test(m[1])) constants2.set(m[1], (constants2.get(m[1]) ?? /* @__PURE__ */ new Set()).add(m[2]));
     }
     const found = /* @__PURE__ */ new Map();
     for (const [file3, body] of bodies) {
       if (isTest(file3)) continue;
-      for (const x of unverifiedCookies(body, constants)) found.set(x.cookie, [...found.get(x.cookie) ?? [], { repo: repo.name, file: file3, line: x.line, kind: "live" }]);
+      for (const x of unverifiedCookies(body, constants2)) found.set(x.cookie, [...found.get(x.cookie) ?? [], { repo: repo.name, file: file3, line: x.line, kind: "live" }]);
     }
     for (const [cookie, matches] of found) out.push({
       id: `login:${repo.path}:${cookie}`,
@@ -1169,12 +1169,12 @@ function checkWorkflows(repos) {
       }
     }
     const matches = (xs) => xs.map((x) => ({ repo: repo.name, file: x.file, line: x.line, kind: "config" }));
-    for (const [what, change, next] of [
+    for (const [what, change2, next] of [
       ["code", "It fetches the code of a pull request while your keys are there, so a stranger's pull request could run with them", "Build outside pull requests with the pull_request trigger, which gets no keys. Matters most in a public project; in a private one, only people you invited can do this."],
       ["text", "It puts text that others write, such as a title or a branch name, straight into a command, so that text can run as a command", 'Put the text in an env: value first and use it as "$NAME" in the command. Matters most in a public project; in a private one, only people you invited can do this.']
     ]) for (const sure of [true, false]) {
       const xs = open3.filter((x) => x.what === what && x.sure === sure);
-      if (xs.length) out.push({ id: `workflow:${repo.path}:${what}${sure ? "" : "-maybe"}`, check: "code", item: `GitHub Actions in ${repo.name}`, change: sure ? change : `${change}. Something in the workflow limits who can start it, or keeps your keys out`, outcome: sure ? "security" : "notice", action: "review", checked_at: today(), confidence: "low", matches: matches(xs), next, source_url: "https://docs.github.com/en/actions/reference/security/secure-use" });
+      if (xs.length) out.push({ id: `workflow:${repo.path}:${what}${sure ? "" : "-maybe"}`, check: "code", item: `GitHub Actions in ${repo.name}`, change: sure ? change2 : `${change2}. Something in the workflow limits who can start it, or keeps your keys out`, outcome: sure ? "security" : "notice", action: "review", checked_at: today(), confidence: "low", matches: matches(xs), next, source_url: "https://docs.github.com/en/actions/reference/security/secure-use" });
     }
     if (unpinned.size) out.push({
       id: `workflow:${repo.path}:unpinned`,
@@ -1655,7 +1655,7 @@ ${before}` : addLine(before, set.line, "table" in set ? set.table : void 0));
 }
 
 // src/github.ts
-import { existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync2, rmSync as rmSync3, statSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { constants, cpSync, existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync2, rmSync as rmSync3, statSync, writeFileSync as writeFileSync3 } from "node:fs";
 import { join as join6 } from "node:path";
 var slugOf = (url) => url?.match(/^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
 var KEEP_DAYS = 14;
@@ -1688,7 +1688,20 @@ async function alone(dir, job, busy2) {
     rmSync3(lock2, { recursive: true, force: true });
   }
 }
-async function copyOf(url, go = git, addresses = (repo) => [/^https:/.test(url) ? `https://github.com/${repo}.git` : url, `https://github.com/${repo}.git`]) {
+var addressesOf = (url) => (repo) => [/^https:/.test(url) ? `https://github.com/${repo}.git` : url, `https://github.com/${repo}.git`];
+async function newestOf(addresses, go) {
+  for (const [i, from] of addresses.entries()) {
+    const sign = i ? GH : [], r = await go([...CALM, ...sign, "ls-remote", "--symref", from, "HEAD"], home());
+    if (r.code === 0) return { from, sign, branch: r.out.match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1], commit: r.out.match(/^([0-9a-f]{40,64})\s+HEAD$/m)?.[1] };
+  }
+  return void 0;
+}
+async function headOf(url, go = git, addresses = addressesOf(url)) {
+  const repo = slugOf(url);
+  mkdirSync3(home(), { recursive: true, mode: 448 });
+  return repo ? (await newestOf(addresses(repo), go))?.commit : void 0;
+}
+async function copyOf(url, go = git, addresses = addressesOf(url)) {
   const repo = slugOf(url);
   if (!repo) return { ok: false, error: "it isn't on GitHub" };
   const dir = placeFor(repo), note2 = `${dir}.json`;
@@ -1701,18 +1714,9 @@ async function copyOf(url, go = git, addresses = (repo) => [/^https:/.test(url) 
     return isObject(had) && had.ready === true && had.repo === repo && typeof had.at === "string" && daysSince(had.at) <= KEEP_DAYS && existsSync4(join6(dir, ".git")) ? { ok: true, value: { repo, branch: String(had.branch), commit: String(had.commit), dir, at: had.at, late: why } } : { ok: false, error: why };
   };
   return alone(dir, async () => {
-    let said, from = "", sign = [];
-    for (const [i, address2] of addresses(repo).entries()) {
-      const more = i ? GH : [], r = await go([...CALM, ...more, "ls-remote", "--symref", address2, "HEAD"], home());
-      if (r.code === 0) {
-        said = r.out;
-        from = address2;
-        sign = more;
-        break;
-      }
-    }
-    if (said === void 0) return earlier("GitHub could not be reached, or gave no access");
-    const branch = said.match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1], newest2 = said.match(/^([0-9a-f]{40,64})\s+HEAD$/m)?.[1];
+    const there = await newestOf(addresses(repo), go);
+    if (!there) return earlier("GitHub could not be reached, or gave no access");
+    const { from, sign, branch, commit: newest2 } = there;
     if (!branch || !newest2) return { ok: false, error: "its main branch on GitHub is empty" };
     const now = earlier("");
     if (now.ok && now.value.commit === newest2 && now.value.branch === branch) {
@@ -1738,6 +1742,24 @@ async function copyOf(url, go = git, addresses = (repo) => [/^https:/.test(url) 
     return { ok: true, value: { repo, branch, commit, dir, at: at2 } };
   }, () => earlier("another check was reading it"));
 }
+var STATES = 5;
+async function earlierStates(repo, see, go = git) {
+  const dir = placeFor(repo), old = `${dir}.before`;
+  if (!existsSync4(join6(dir, ".git"))) return false;
+  return alone(dir, async () => {
+    try {
+      const now = (await go(["rev-parse", "HEAD"], dir)).out.trim(), past = [...new Set((await go(["reflog", "show", "--format=%H", "HEAD"], dir)).out.split("\n"))].filter((c) => /^[0-9a-f]{40,64}$/.test(c) && c !== now).slice(0, STATES);
+      if (!past.length) return true;
+      rmSync3(old, { recursive: true, force: true });
+      cpSync(dir, old, { recursive: true, mode: constants.COPYFILE_FICLONE });
+      for (const c of past) if ((await go([...CALM, "checkout", "-q", "--force", "--detach", c], old)).code === 0 && await see(old)) break;
+      return true;
+    } finally {
+      rmSync3(old, { recursive: true, force: true });
+    }
+  }, () => false);
+}
+var copyDir = placeFor;
 function dropCopies(used) {
   const keep = new Set(used.map((r) => placeFor(r)));
   let there = [];
@@ -1746,14 +1768,15 @@ function dropCopies(used) {
   } catch {
     return;
   }
-  for (const n of there) if (/^[0-9a-f]{16}(?:\.json)?$/.test(n) && !keep.has(join6(home(), n.slice(0, 16)))) rmSync3(join6(home(), n), { recursive: true, force: true });
+  for (const n of there) if (/^[0-9a-f]{16}(?:\.json|\.before)?$/.test(n) && !keep.has(join6(home(), n.slice(0, 16)))) rmSync3(join6(home(), n), { recursive: true, force: true });
 }
 
 // src/history.ts
+import { mkdirSync as mkdirSync5, rmSync as rmSync4, statSync as statSync2 } from "node:fs";
 import { basename as basename3, join as join8 } from "node:path";
 
 // src/mcp.ts
-var VERSION = "0.20.0";
+var VERSION = "0.21.0";
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
 var CLIENT = { name: "maxwatch", version: VERSION };
@@ -2123,6 +2146,30 @@ function loadHistory() {
   return isObject(h) && typeof h.since === "string" && isObject(h.problems) && Array.isArray(h.pulls) ? h : void 0;
 }
 var saveHistory = (h) => writeJson(file2(), h);
+function change(how) {
+  const lock2 = `${file2()}.lock`;
+  mkdirSync5(stateDir(), { recursive: true, mode: 448 });
+  for (let i = 0; ; i++) {
+    try {
+      mkdirSync5(lock2);
+      break;
+    } catch (e) {
+      if (e.code !== "EEXIST" || i > 300) throw new Error("another check is writing it");
+      try {
+        if (Date.now() - statSync2(lock2).mtimeMs > 1e4) rmSync4(lock2, { recursive: true, force: true });
+      } catch {
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try {
+    const h = how(loadHistory());
+    saveHistory(h);
+    return h;
+  } finally {
+    rmSync4(lock2, { recursive: true, force: true });
+  }
+}
 var SITE = /^(?:keys|keys-test|files|scripts|site):(.+)$/;
 var CODE2 = /^(?:secret|login|route|workflow|database|front|env|cross|html|record):([^:]+):/;
 function problemsOf(f) {
@@ -2186,7 +2233,9 @@ function watched(p, s) {
   if (p.id.startsWith("cloud:")) return s.cfg.clouds.some((c) => p.id.startsWith(`cloud:${c.kind}:${c.id}:`));
   return p.id.startsWith("left:") || s.cfg.repos.some((r) => basename3(r) === p.project);
 }
-var moved = (h, s, p) => SITE.test(p.id) || /^(?:cloud|left):/.test(p.id) ? [] : (s.sources ?? []).filter((x) => basename3(x.path) === p.project && x.id !== (h.sources?.[x.path] ?? "computer"));
+var inFiles = (p) => !SITE.test(p.id) && !/^(?:cloud|left):/.test(p.id);
+var withOpen = (h) => new Set(Object.values(h.problems).filter((p) => !p.gone && inFiles(p)).map((p) => p.project));
+var moved = (h, s, p) => !inFiles(p) ? [] : (s.sources ?? []).filter((x) => basename3(x.path) === p.project && x.id !== (h.sources?.[x.path] ?? "computer"));
 var blind = (h, from) => from.some((x) => x.stuck && h.sources?.[x.path]);
 function ending(key3, p, s, sameWatch, from) {
   if (p.versions) {
@@ -2211,18 +2260,40 @@ function add(h, s) {
     else if (looked(p, s)) problems[key3] = { ...p, gone: s.at, how: ending(key3, p, s, h.watch === VERSION, from) };
   }
   const sources = s.sources && Object.fromEntries(s.sources.map((x) => [x.path, x.stuck && h.sources?.[x.path] || x.id]));
-  return { ...h, watch: VERSION, problems, ...sources ? { sources } : {} };
+  const commits = {};
+  for (const x of s.sources ?? []) {
+    const open3 = Object.entries(problems).some(([key3, p]) => !p.gone && !now.has(key3) && inFiles(p) && p.project === basename3(x.path));
+    for (const [repo, commit] of Object.entries(x.commits ?? {})) commits[repo] = open3 || commits[repo] === "" ? "" : commit;
+  }
+  return { ...h, watch: VERSION, problems, checked: { began: s.began ?? s.at, at: s.at }, ...sources ? { sources, commits } : {} };
 }
 function begin(at2) {
   const last = [loadScan(), loadDaily()].filter((x) => x !== void 0).sort((a, b) => b.at.localeCompare(a.at))[0], since = last?.at ?? at2;
   const problems = Object.fromEntries([...collect(last?.findings ?? [], /* @__PURE__ */ new Set())].map(([k, p]) => [k, { ...p, first: since }]));
   return { since, watch: "", problems, pulls: load().filter((x) => x.pr).map((x) => pullOf(x.pr, x.project, [x.finding, ...x.also ?? []], x.alone)) };
 }
-var record = (s) => saveHistory(add(loadHistory() ?? begin(s.at), s));
+var record = (s) => change((had) => {
+  const h = had ?? begin(s.at);
+  return h.checked && s.began && s.began < h.checked.began ? h : add(h, s);
+});
+async function settleUnclear(paths, look) {
+  const unclear = (p) => p?.how === "unclear" && !p.asked && !p.versions && (CODE2.test(p.id) || p.id.startsWith("model:")), all2 = Object.entries(loadHistory()?.problems ?? {});
+  for (const path of paths) {
+    const keys = all2.filter(([, p]) => unclear(p) && p.project === basename3(path)).map(([k]) => k), there = /* @__PURE__ */ new Set();
+    if (!keys.length || !await look(path, (found) => {
+      for (const [k] of found.flatMap(problemsOf)) if (keys.includes(k)) there.add(k);
+      return there.size === keys.length;
+    })) continue;
+    change((h) => ({ ...h, problems: { ...h.problems, ...Object.fromEntries(keys.filter((k) => unclear(h.problems[k])).map((k) => [k, { ...h.problems[k], ...there.has(k) ? { how: "fixed" } : { asked: true } }])) } }));
+  }
+}
 var pullOf = (url, project, fs, alone2) => ({ url, project: basename3(project), keys: [...new Set(fs.flatMap(problemsOf).filter(([, p]) => p.project === basename3(project)).map(([k]) => k))], ...alone2 ? { alone: alone2 } : {} });
 function notePull(url, project, fs, alone2, by, head2) {
-  const now = (/* @__PURE__ */ new Date()).toISOString(), h = loadHistory() ?? begin(now);
-  saveHistory({ ...h, pulls: [...h.pulls.filter((x) => x.url !== url), { ...pullOf(url, project, fs, alone2), opened: now, ...by ? { by } : {}, ...head2 ? { head: head2 } : {} }] });
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  change((had) => {
+    const h = had ?? begin(now);
+    return { ...h, pulls: [...h.pulls.filter((x) => x.url !== url), { ...pullOf(url, project, fs, alone2), opened: now, ...by ? { by } : {}, ...head2 ? { head: head2 } : {} }] };
+  });
 }
 function settle(h, go) {
   return { ...h, pulls: h.pulls.map((p) => {
@@ -2232,6 +2303,10 @@ function settle(h, go) {
     const last = state === "MERGED" && p.head ? go("gh", ["pr", "view", p.url, "--json", "headRefOid", "--jq", ".headRefOid"], stateDir()).out.match(/\b[a-f\d]{40}\b/)?.[0] : void 0;
     return { ...p, state, ended: (/* @__PURE__ */ new Date()).toISOString(), ...last ? { edited: last !== p.head } : {} };
   }) };
+}
+function saveSettled(h, go) {
+  const { pulls } = settle(h, go);
+  return (more = {}) => change((now) => ({ ...now ?? h, pulls: (now ?? h).pulls.map((p) => p.state ? p : pulls.find((x) => x.url === p.url) ?? p), ...more }));
 }
 var fixedBy = (h, key3) => h.problems[key3]?.how === "fixed" ? h.pulls.find((p) => p.state === "MERGED" && p.keys.includes(key3)) : void 0;
 var GOAL = { ended: 10, merged: 0.8 };
@@ -2434,11 +2509,11 @@ function tally(all2) {
   for (const d of all2) out[keyOf(d)] = (out[keyOf(d)] ?? 0) + (d.times ?? 1);
   return out;
 }
-function gained(before, after, changed) {
+function gained(before, after, changed2) {
   const now = tally(after), seen = /* @__PURE__ */ new Set(), out = [];
   for (const d of after) {
     const k = keyOf(d);
-    if (seen.has(k) || !(!(k in before) || d.strong && now[k] > before[k]) || !(d.file === "node_modules" || changed(d.file))) continue;
+    if (seen.has(k) || !(!(k in before) || d.strong && now[k] > before[k]) || !(d.file === "node_modules" || changed2(d.file))) continue;
     seen.add(k);
     out.push(d);
   }
@@ -2446,12 +2521,12 @@ function gained(before, after, changed) {
 }
 
 // src/startup.ts
-import { existsSync as existsSync6, lstatSync as lstatSync4, readdirSync as readdirSync4, readFileSync as readFileSync7, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync6, lstatSync as lstatSync4, readdirSync as readdirSync4, readFileSync as readFileSync7, statSync as statSync4 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
 import { join as join10 } from "node:path";
 
 // src/tree.ts
-import { lstatSync as lstatSync3, readdirSync as readdirSync3, readFileSync as readFileSync6, realpathSync, statSync as statSync2 } from "node:fs";
+import { lstatSync as lstatSync3, readdirSync as readdirSync3, readFileSync as readFileSync6, realpathSync, statSync as statSync3 } from "node:fs";
 import { basename as basename4, extname as extname4, join as join9, sep as sep3 } from "node:path";
 var SKIP2 = /* @__PURE__ */ new Set([".git", "node_modules", ".in_use", ".orphaned_at", ".DS_Store", "__pycache__"]);
 var SCRIPT = /* @__PURE__ */ new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".py", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".rb", ".pl", ".php", ".lua", ".exe", ".dll", ".so", ".dylib", ".jar", ".wasm"]);
@@ -2473,7 +2548,7 @@ function readTree(root) {
             unread2.push(rel);
             continue;
           }
-          st = statSync2(full);
+          st = statSync3(full);
         } catch {
           unread2.push(rel);
           continue;
@@ -2583,7 +2658,7 @@ function changedFiles(before, after) {
 var LIMIT2 = 1 << 20;
 function text3(file3) {
   if (!existsSync6(file3)) return void 0;
-  if (!statSync3(file3).isFile() || statSync3(file3).size > LIMIT2) throw new Error("too large, or not a file");
+  if (!statSync4(file3).isFile() || statSync4(file3).size > LIMIT2) throw new Error("too large, or not a file");
   return readFileSync7(file3, "utf8");
 }
 function parseLoose(body) {
@@ -3411,7 +3486,7 @@ ${lastLines(r)}`);
 }
 function runChecks(fix2, when, go, say2) {
   const out = {}, logs = join13(stateDir(), "fixes", `${fix2.name}-logs`);
-  mkdirSync5(logs, { recursive: true, mode: 448 });
+  mkdirSync6(logs, { recursive: true, mode: 448 });
   let ready = true;
   for (const c of [...fix2.installs, ...fix2.checks]) {
     const setup = fix2.installs.includes(c), at2 = join13(fix2.dir, fix2.prefix, c.dir);
@@ -3439,7 +3514,7 @@ function discard(fix2, go) {
   if (existsSync8(fix2.dir)) g.maybe("worktree", "remove", "--force", fix2.dir);
   g.maybe("worktree", "prune");
   if (g.maybe("rev-parse", "--verify", "-q", `refs/remotes/origin/${fix2.branch}`) === null) g.maybe("branch", "-D", fix2.branch);
-  rmSync4(`${fix2.dir}-logs`, { recursive: true, force: true });
+  rmSync5(`${fix2.dir}-logs`, { recursive: true, force: true });
   writeJson(store(), load().filter((x) => x.name !== fix2.name));
 }
 function tidy(fix2, go) {
@@ -3523,7 +3598,7 @@ function origin(project, id, go, say2) {
   }
   const github = url?.match(/^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
   const make = () => {
-    mkdirSync5(dirname4(dir), { recursive: true, mode: 448 });
+    mkdirSync6(dirname4(dir), { recursive: true, mode: 448 });
     here.must("worktree", "add", "-q", "-b", branch, dir, base);
   }, undo = () => {
     here.maybe("worktree", "remove", "--force", dir);
@@ -3733,7 +3808,7 @@ function drop(fix2, go, say2) {
   } else g.maybe("worktree", "prune");
   const empty = g.maybe("rev-parse", `refs/heads/${fix2.branch}`) === fix2.base;
   if (empty) g.maybe("branch", "-D", fix2.branch);
-  rmSync4(`${fix2.dir}-logs`, { recursive: true, force: true });
+  rmSync5(`${fix2.dir}-logs`, { recursive: true, force: true });
   writeJson(store(), load().filter((x) => x.name !== fix2.name));
   say2(`Removed Watch's copy.${empty ? "" : ` The branch ${fix2.branch} is still in the project.`}`);
 }
@@ -3908,15 +3983,15 @@ ${left.slice(0, 20).map((l) => `- ${quote(l, 240)}`).join("\n")}` : void 0, go, 
   }
 }
 function lock(now) {
-  const at2 = join14(stateDir(), "auto.lock"), free = () => rmSync5(at2, { force: true });
+  const at2 = join14(stateDir(), "auto.lock"), free = () => rmSync6(at2, { force: true });
   try {
-    if (now - statSync4(at2).mtimeMs < 3 * HOURS && alive(readJson(at2))) return null;
+    if (now - statSync5(at2).mtimeMs < 3 * HOURS && alive(readJson(at2))) return null;
     free();
   } catch {
     free();
   }
   try {
-    mkdirSync6(stateDir(), { recursive: true, mode: 448 });
+    mkdirSync7(stateDir(), { recursive: true, mode: 448 });
     writeFileSync6(at2, JSON.stringify({ pid: process.pid }), { flag: "wx", mode: 384 });
     return free;
   } catch {
@@ -3983,7 +4058,7 @@ async function autoFix(tools = {}) {
   }
   return opened;
 }
-async function auto(args, folder, change, tools = {}) {
+async function auto(args, folder, change2, tools = {}) {
   const [what, at2] = args, cfg = loadConfig(), list5 = cfg.auto ?? [], say2 = tools.say ?? ((x) => console.log(x));
   if (what === "run") {
     await autoFix({ ...tools, say: say2 });
@@ -3996,7 +4071,7 @@ async function auto(args, folder, change, tools = {}) {
     }
     const p = folder(at2);
     if (what === "off") {
-      change(list5.filter((x) => x !== p));
+      change2(list5.filter((x) => x !== p));
       say2(`Automatic pull requests are off for ${tilde(p)}. One that is open stays open.`);
       return 0;
     }
@@ -4009,7 +4084,7 @@ async function auto(args, folder, change, tools = {}) {
       console.error(`Not turned on for ${tilde(p)}: ${why}.`);
       return 2;
     }
-    change([.../* @__PURE__ */ new Set([...list5, p])]);
+    change2([.../* @__PURE__ */ new Set([...list5, p])]);
     say2(`Automatic pull requests are on for ${tilde(p)}. After a check, Watch may install and test small package updates on this computer, and open a pull request. You merge.`);
     return 0;
   }
@@ -4389,7 +4464,7 @@ async function toolSnapshots(inv, only, list5 = listTools) {
 import { existsSync as existsSync11 } from "node:fs";
 
 // src/first.ts
-import { existsSync as existsSync10, readdirSync as readdirSync6, realpathSync as realpathSync4, statSync as statSync5 } from "node:fs";
+import { existsSync as existsSync10, readdirSync as readdirSync6, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
 import { homedir as homedir6, tmpdir } from "node:os";
 import { dirname as dirname5, isAbsolute as isAbsolute2, join as join16, sep as sep4 } from "node:path";
 var real2 = (p) => {
@@ -4405,7 +4480,7 @@ function projectOf(folder) {
   const home2 = real2(homedir6()) ?? homedir6();
   for (let d = folder; !under(home2, d) && dirname5(d) !== d; d = dirname5(d)) if (existsSync10(join16(d, ".git"))) {
     try {
-      return statSync5(join16(d, ".git")).isDirectory() ? d : void 0;
+      return statSync6(join16(d, ".git")).isDirectory() ? d : void 0;
     } catch {
       return void 0;
     }
@@ -4414,15 +4489,15 @@ function projectOf(folder) {
 }
 function inside2(folder) {
   if (projectOf(folder) || under(real2(homedir6()) ?? homedir6(), folder)) return [];
-  const changed = (p) => Math.max(...["index", "HEAD"].map((n) => {
+  const changed2 = (p) => Math.max(...["index", "HEAD"].map((n) => {
     try {
-      return statSync5(join16(p, ".git", n)).mtimeMs;
+      return statSync6(join16(p, ".git", n)).mtimeMs;
     } catch {
       return 0;
     }
   }));
   try {
-    return readdirSync6(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => join16(folder, e.name)).filter((p) => existsSync10(join16(p, ".git")) && projectOf(p) === p).map((p) => [p, changed(p)]).sort((a, b) => b[1] - a[1]).map(([p]) => p);
+    return readdirSync6(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => join16(folder, e.name)).filter((p) => existsSync10(join16(p, ".git")) && projectOf(p) === p).map((p) => [p, changed2(p)]).sort((a, b) => b[1] - a[1]).map(([p]) => p);
   } catch {
     return [];
   }
@@ -4431,7 +4506,7 @@ var FEW = 3;
 function lastChat(folder) {
   const dir = join16(claudeDir(), "projects", folder.replace(/[^A-Za-z0-9]/g, "-"));
   try {
-    return Math.max(0, ...readdirSync6(dir).filter((n) => n.endsWith(".jsonl")).map((n) => statSync5(join16(dir, n)).mtimeMs));
+    return Math.max(0, ...readdirSync6(dir).filter((n) => n.endsWith(".jsonl")).map((n) => statSync6(join16(dir, n)).mtimeMs));
   } catch {
     return 0;
   }
@@ -4981,10 +5056,10 @@ function loadRead() {
   }
 }
 var many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
-var unread = (id, item2, change) => ({ id: `unknown:left:${id}`, check: "computer", item: item2, change: `Not checked for keys: ${change}`, outcome: "unknown", action: "review", checked_at: today() });
+var unread = (id, item2, change2) => ({ id: `unknown:left:${id}`, check: "computer", item: item2, change: `Not checked for keys: ${change2}`, outcome: "unknown", action: "review", checked_at: today() });
 async function checkComputer(home2 = homedir9(), limit = LIMIT4) {
   const out = [], mark2 = marker(), stop2 = Date.now() + limit, before = loadRead(), now = {};
-  const look = async (id, item2, list5, change, next) => {
+  const look = async (id, item2, list5, change2, next) => {
     const kinds = /* @__PURE__ */ new Map();
     let failed = 0, late = 0;
     for (const p of [...list5].sort((a, b) => b.time - a.time)) {
@@ -5015,7 +5090,7 @@ async function checkComputer(home2 = homedir9(), limit = LIMIT4) {
       checked_at: today(),
       confidence: "high",
       marks: marks2,
-      change: change(marks2.length),
+      change: change2(marks2.length),
       next,
       entries: [...kinds].sort(([a], [b]) => a.localeCompare(b)).map(([name, keys]) => {
         const [first] = keys.values();
@@ -5309,7 +5384,7 @@ function checkDatabases(repos) {
     })));
     const missed2 = (file3) => out.push({ id: `unknown:database:${repo.path}:${file3}`, check: "code", item: `${repo.name}/${file3}`, change: "Not checked: it could not be read, so what it opens is not known", outcome: "unknown", action: "review", checked_at: today() });
     unread2.forEach(missed2);
-    const fresh = holes.filter((h) => h.what === "new"), add2 = (what, change, next, at2, entries) => out.push({ id: `database:${repo.path}:${what}`, check: "code", item: `database rules in ${repo.name}`, outcome: what === "new" ? "notice" : "security", action: "review", checked_at: today(), confidence: "low", change, next: `${next} ${LIVE}`, entries, matches: at2.map((x) => ({ repo: repo.name, file: x.file, line: x.line, kind: "live" })) });
+    const fresh = holes.filter((h) => h.what === "new"), add2 = (what, change2, next, at2, entries) => out.push({ id: `database:${repo.path}:${what}`, check: "code", item: `database rules in ${repo.name}`, outcome: what === "new" ? "notice" : "security", action: "review", checked_at: today(), confidence: "low", change: change2, next: `${next} ${LIVE}`, entries, matches: at2.map((x) => ({ repo: repo.name, file: x.file, line: x.line, kind: "live" })) });
     const off = holes.filter((h) => h.what === "off"), write = holes.filter((h) => h.what === "write"), read4 = holes.filter((h) => h.what === "read");
     const say2 = (h) => `${h.table}: ${h.who}${h.detail ? ` can read ${h.detail}` : ""}`;
     if (off.length) add2("off", `Row level security is not switched on for ${off.length} Supabase table${off.length > 1 ? "s" : ""}: ${list4(off.map((h) => h.table))}. ${off.some((h) => h.who === "anyone") ? "Anyone with the app's public key" : "Anyone who signs up"} could read and change what is in ${off.length > 1 ? "them" : "it"}`, "Switch it on for each table in a new migration, and add a policy that says who may do what. Without a policy, the app itself can't read the table with the public key either.", off, off.map((h) => h.table));
@@ -5562,8 +5637,8 @@ function checkRisky(repos) {
       if (/cors|Access-Control-Allow/i.test(body)) for (const x of crossSite(body)) (x.sure ? cross : refused).push(at2(x.line));
       if (/dangerouslySetInnerHTML|v-html|\{@html/.test(body)) html.push(...rawHtml(body, ext).map(at2));
     }
-    const make = (kind2, item2, sure, matches, change, next, entries) => {
-      if (matches.length) out.push({ id: `${kind2}:${repo.path}:${sure ? "open" : "note"}`, check: "code", item: `${item2} in ${repo.name}`, outcome: sure ? "security" : "notice", action: "review", checked_at: today(), confidence: "low", matches, change, next, ...entries ? { entries } : {} });
+    const make = (kind2, item2, sure, matches, change2, next, entries) => {
+      if (matches.length) out.push({ id: `${kind2}:${repo.path}:${sure ? "open" : "note"}`, check: "code", item: `${item2} in ${repo.name}`, outcome: sure ? "security" : "notice", action: "review", checked_at: today(), confidence: "low", matches, change: change2, next, ...entries ? { entries } : {} });
     };
     make("cross", "access from other websites", true, cross, "Any website can read answers from this app with the sign-in of a visitor who is also signed in here", "List the addresses that may ask, compare the caller's address with that list, and send back only one from it.");
     make("cross", "access from other websites", false, refused, "Every website is allowed, together with sign-in cookies. Browsers refuse that combination, so nobody gets in, but calls that need it fail", "If other websites need it, list their addresses. Don't send back whatever address asked: that would let every website in.");
@@ -5698,7 +5773,7 @@ async function findSources(paths, get3 = copyOf) {
     return asked.get(k);
   };
   return mapLimit(paths, 6, async (path) => {
-    const found = places2(path), parts3 = [], says2 = [], ids = [], first = /* @__PURE__ */ new Map(), uses = [];
+    const found = places2(path), parts3 = [], says2 = [], ids = [], first = /* @__PURE__ */ new Map(), uses = [], commits = {};
     let stuck = false;
     for (const p of found) {
       if (p.inner) {
@@ -5714,6 +5789,7 @@ async function findSources(paths, get3 = copyOf) {
       const same = first.get(slug2.toLowerCase());
       uses.push(slug2);
       const got = await once(p.url);
+      commits[slug2.toLowerCase()] = got.ok && !got.value.late ? got.value.commit : "";
       if (!got.ok) {
         stuck = true;
         says2.push(`${name}this computer, because ${got.error}`);
@@ -5736,8 +5812,19 @@ async function findSources(paths, get3 = copyOf) {
     }
     if (!found.length) says2.push("this computer, because it isn't in git");
     else if (found.some((p) => p.at) && uses.length) says2.push("everything else: this computer");
-    return { path, parts: parts3, id: ids.length ? `github:${ids.sort().join(",")}` : "computer", ...stuck ? { stuck } : {}, say: says2.join("; "), uses };
+    return { path, parts: parts3, id: ids.length ? `github:${ids.sort().join(",")}` : "computer", ...stuck ? { stuck } : {}, say: says2.join("; "), uses, commits };
   });
+}
+async function movedOn(paths, known2, head2 = headOf) {
+  const urls = new Map(paths.flatMap(places2).flatMap((p) => {
+    const slug2 = p.inner ? void 0 : slugOf(p.url);
+    return slug2 ? [[slug2.toLowerCase(), p.url]] : [];
+  }));
+  const said = await mapLimit([...urls], 6, async ([slug2, url]) => {
+    const now = await head2(url);
+    return !now || known2[slug2] === now ? void 0 : known2[slug2] === "" ? "again" : "new";
+  });
+  return said.includes("new") ? "new" : said.includes("again") ? "again" : void 0;
 }
 function onlyHere(source) {
   const files = source.parts.filter((p) => !p.here).flatMap(({ at: at2 }) => {
@@ -5789,8 +5876,19 @@ async function guarded(name, check2, job) {
     return [{ id: `unknown:check:${name}`, check: check2, item: name, change: `Not checked: this check stopped with an error (${e.message.slice(0, 120)})`, outcome: "unknown", action: "review", checked_at: today() }];
   }
 }
+async function lookBack(from, models, see) {
+  for (const repo of from.uses) {
+    const now = copyDir(repo), ok = await earlierStates(repo, (dir) => {
+      const was = [readRepo(from.path, from.parts.map((p) => p.dir === now || p.dir?.startsWith(`${now}/`) ? { ...p, dir: `${dir}${p.dir.slice(now.length)}` } : p))];
+      return see([...checkModels(was, models), ...checkSecrets(was), ...checkLogins(was), ...checkRoutes(was), ...checkDatabases(was), ...checkRisky(was), ...checkWorkflows(was)].map((f) => ({ ...f, rating: rate(f, { sites: [], open: /* @__PURE__ */ new Map() }) })));
+    });
+    if (!ok) return false;
+  }
+  return true;
+}
 async function scan(cfg = loadConfig(), save2 = true, find = findSources) {
-  const notes = [], findings = [];
+  const began = (/* @__PURE__ */ new Date()).toISOString(), notes = [], findings = [];
+  let models;
   const present = cfg.repos.filter((r) => existsSync13(r));
   for (const r of cfg.repos.filter((x) => !present.includes(x))) findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder is missing", outcome: "unknown", action: "review", checked_at: today(), next: `Stop watching it with: watch remove ${tilde(r)}` });
   const inv = inventory(present), now = snapshot(inv), was = loadBaseline(), firstRun = !was;
@@ -5823,6 +5921,7 @@ async function scan(cfg = loadConfig(), save2 = true, find = findSources) {
     guarded("AI models", "api", async () => {
       if (!repos.length) return [];
       const list5 = await retirements();
+      if (list5.ok) models = list5.value;
       return list5.ok ? checkModels(repos, list5.value) : [{ id: "unknown:models", check: "api", item: "retired AI models", change: `Not checked: ${list5.error}`, outcome: "unknown", action: "review", checked_at: today() }];
     }),
     guarded("vendor changelogs", "api", async () => {
@@ -5884,15 +5983,17 @@ async function scan(cfg = loadConfig(), save2 = true, find = findSources) {
   for (const f of shown2) f.rating = rate(f, { sites: cfg.sites.map(hostOf), open: open3 });
   if (cfg.log && loadHistory()?.sent?.ok === false) notes.push(`${quote(loadHistory().sent.say, 300)} (${loadHistory().sent.at.slice(0, 10)})`);
   const hidden2 = unique.filter((f) => f.outcome !== "ignore" && !shown2.includes(f));
+  const at2 = (/* @__PURE__ */ new Date()).toISOString();
   try {
-    record({ at: (/* @__PURE__ */ new Date()).toISOString(), findings: [...shown2, ...hidden2.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open: open3 }) }))], hidden: new Set(hidden2.map((f) => f.id)), cfg, repos, sources: sources.map((x) => {
+    record({ at: at2, began, findings: [...shown2, ...hidden2.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open: open3 }) }))], hidden: new Set(hidden2.map((f) => f.id)), cfg, repos, sources: sources.map((x) => {
       let had;
-      return { path: x.path, id: x.id, ...x.stuck ? { stuck: true } : {}, shared: () => had ??= onceShared(x) };
+      return { path: x.path, id: x.id, commits: x.commits, ...x.stuck ? { stuck: true } : {}, shared: () => had ??= onceShared(x) };
     }) });
+    if (models) await settleUnclear(sources.filter((x) => x.uses.length && !x.stuck).map((x) => x.path), (path, see) => lookBack(sources.find((x) => x.path === path), models, see));
   } catch (e) {
     notes.push(`The history of findings could not be saved: ${quote(e.message, 120)}.`);
   }
-  const result = { at: (/* @__PURE__ */ new Date()).toISOString(), findings: sortFindings(shown2), notes, sources: sources.map((x) => ({ project: basename10(x.path), say: x.say })), firstRun, ignored: unique.length - shown2.length };
+  const result = { at: at2, findings: sortFindings(shown2), notes, sources: sources.map((x) => ({ project: basename10(x.path), say: x.say })), firstRun, ignored: unique.length - shown2.length };
   dropCopies(sources.flatMap((x) => x.uses));
   if (save2) {
     saveScan(result);
@@ -6062,7 +6163,7 @@ var count = (of) => Object.fromEntries(KINDS2.flatMap(([k]) => {
 function partOf2(h) {
   const s = sorted(h), later = s.all.filter(([, p]) => p.first !== h.since), at2 = (of, m) => of.filter((x) => x.startsWith(m)).length, found = s.all.map(([, p]) => p.first), fixed = s.fixed.map(([, p]) => p.gone);
   const months = [...new Set([...found, ...fixed].map((x) => x.slice(0, 7)))].sort();
-  return { format: 2, since: day(h.since), open: count(s.open), fixed: count(s.fixed), hidden: count(s.hidden), unclear: count(s.unclear), pulls: s.fixed.filter(([k]) => fixedBy(h, k)).length, start: s.all.length - later.length, months: Object.fromEntries(months.map((m) => [m, { found: at2(found, m), fixed: at2(fixed, m) }])) };
+  return { format: 2, since: day(h.since), ...h.checked ? { checked: h.checked.at.slice(0, 16) } : {}, open: count(s.open), fixed: count(s.fixed), hidden: count(s.hidden), unclear: count(s.unclear), pulls: s.fixed.filter(([k]) => fixedBy(h, k)).length, start: s.all.length - later.length, months: Object.fromEntries(months.map((m) => [m, { found: at2(found, m), fixed: at2(fixed, m) }])) };
 }
 function readPart(text5) {
   let j;
@@ -6074,7 +6175,7 @@ function readPart(text5) {
   if (!isObject(j) || j.format !== 2 || typeof j.since !== "string" || !/^\d{4}-\d\d-\d\d$/.test(j.since)) return void 0;
   const n = (x) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0, o = (x) => isObject(x) ? x : {};
   const counts = (x) => Object.fromEntries(KINDS2.map(([k]) => [k, Object.fromEntries(BANDS.map((b) => [b.band, n(o(o(x)[k])[b.band])]))]));
-  return { format: 2, since: j.since, open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
+  return { format: 2, since: j.since, ...typeof j.checked === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(j.checked) ? { checked: j.checked } : {}, open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
 }
 var share = (fixed, found) => !found ? 0 : fixed === found ? 100 : Math.min(99, Math.max(fixed ? 1 : 0, Math.round(100 * fixed / found)));
 var bar = (percent) => {
@@ -6091,9 +6192,9 @@ var MEANS = {
   setup: "Plugins, skills and tools that Claude uses"
 };
 function logPage(parts3) {
-  const STATES = ["open", "fixed", "hidden", "unclear"], sum = (of) => parts3.reduce((n, p) => n + (of(p) ?? 0), 0);
+  const STATES2 = ["open", "fixed", "hidden", "unclear"], sum = (of) => parts3.reduce((n, p) => n + (of(p) ?? 0), 0);
   const tally2 = (kinds, bands) => {
-    const [open3, fixed, hidden2, unclear] = STATES.map((s) => sum((p) => kinds.reduce((n, k) => n + bands.reduce((m, b) => m + (p[s][k]?.[b] ?? 0), 0), 0)));
+    const [open3, fixed, hidden2, unclear] = STATES2.map((s) => sum((p) => kinds.reduce((n, k) => n + bands.reduce((m, b) => m + (p[s][k]?.[b] ?? 0), 0), 0)));
     return { open: open3, fixed, hidden: hidden2, unclear, found: open3 + fixed + hidden2 + unclear };
   };
   const every = KINDS2.map(([k]) => k), levels = BANDS.map((b) => b.band), all2 = tally2(every, levels), pulls = sum((p) => p.pulls), first = sum((p) => p.start), other = all2.hidden + all2.unclear > 0;
@@ -6102,6 +6203,8 @@ function logPage(parts3) {
     return [`| ${head2.join(" | ")} |`, `| --- | ${head2.slice(1, -1).map(() => "---:").join(" | ")} | :--- |`, ...[...some.map((r) => line2(r.name, r.t)), ...some.length > 1 ? [line2("**All**", all2)] : []].map((r) => `| ${r.join(" | ")} |`)];
   };
   const out = [MARK2, "# MaxWatch log", "", `**${headline(all2.found, all2.fixed, all2.open, all2.hidden, all2.unclear)}** since ${parts3.map((p) => p.since).sort()[0] ?? ""}.`];
+  const last = parts3.flatMap((p) => p.checked ? [`${p.checked.replace("T", " ")} UTC`] : []).sort().reverse();
+  if (last.length) out.push("", `Last check${last.length > 1 ? "s" : ""}: ${last.join(", ")}.`);
   if (pulls) out.push("", `${pulls} of ${all2.fixed} fixes came from pull requests that Watch prepared.`);
   if (parts3.length > 1) out.push("", `The numbers of ${parts3.length} computers together. A project that is on more than one of them counts each time.`);
   if (!all2.found) return [...out, "", "Nothing was found yet."].join("\n") + "\n";
@@ -6171,11 +6274,16 @@ function unsafe(go, repo) {
   const front = get2(go, repo, "README.md");
   return front && ![MARK2, OLD_MARK].some((m) => front.text.startsWith(m)) ? `${repo} already has a README that isn't Watch's. Use an empty repository, so that nothing of yours is replaced.` : null;
 }
+function logWaits(now = Date.now()) {
+  const h = loadHistory(), old = (at2) => now - Date.parse(at2) > 6e5;
+  if (!loadConfig().log || !h?.checked) return false;
+  return h.sent?.ok ? h.sent.at < h.checked.at && old(h.checked.at) : old(h.sent?.at ?? h.checked.at);
+}
 function sendLog(go) {
   const cfg = loadConfig(), had = loadHistory();
   if (!cfg.log || !had) return void 0;
-  const { repo, name } = cfg.log, h = { ...settle(had, go), code: had.code ?? randomBytes2(4).toString("hex") }, done = (ok, say2) => {
-    saveHistory({ ...h, sent: { at: (/* @__PURE__ */ new Date()).toISOString(), ok, say: say2 } });
+  const { repo, name } = cfg.log, save2 = saveSettled(had, go), h = save2({ code: had.code ?? randomBytes2(4).toString("hex") }), done = (ok, say2) => {
+    save2({ sent: { at: (/* @__PURE__ */ new Date()).toISOString(), ok, say: say2 } });
     return say2;
   };
   try {
@@ -6518,8 +6626,8 @@ import { readFileSync as readFileSync11 } from "node:fs";
 import { resolve as resolve4 } from "node:path";
 
 // src/daily.ts
-import { mkdirSync as mkdirSync7, rmSync as rmSync6, statSync as statSync6, writeFileSync as writeFileSync8 } from "node:fs";
-import { join as join19 } from "node:path";
+import { mkdirSync as mkdirSync8, rmSync as rmSync7, statSync as statSync7, writeFileSync as writeFileSync8 } from "node:fs";
+import { basename as basename11, join as join19 } from "node:path";
 var key2 = (f) => f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}${f.new_behaviour?.some((d) => d.strong) ? "\0serious" : ""}` : `${f.id}\0${fingerprint(f)}`;
 var keysOf = (f) => f.marks?.map((m) => `${f.id}\0${m}`) ?? [key2(f)];
 var isNews = (f) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:") || f.id.startsWith("scripts-start:");
@@ -6536,17 +6644,26 @@ function markTold(fs) {
 var sameDay = (a, b) => new Date(a).toDateString() === b.toDateString();
 function isDue(now = /* @__PURE__ */ new Date()) {
   if (!loadConfig().daily || !loadBaseline()) return false;
-  return ![loadDaily()?.at, loadScan()?.at].some((at2) => at2 && sameDay(at2, now));
+  const at2 = loadHistory()?.checked?.at;
+  return !at2 || !sameDay(at2, now);
 }
-function claim(now = Date.now()) {
+var HOUR2 = 36e5;
+var SOON = 5 * 6e4;
+async function changed() {
+  const cfg = loadConfig(), h = loadHistory();
+  if (!cfg.daily || !h) return void 0;
+  const open3 = withOpen(h);
+  return movedOn(cfg.repos.filter((r) => open3.has(basename11(r))), h.commits ?? {});
+}
+function claim(now = Date.now(), every = HOUR2) {
   const lock2 = join19(stateDir(), "daily.lock");
   try {
-    if (now - statSync6(lock2).mtimeMs < 36e5) return false;
-    rmSync6(lock2, { force: true });
+    if (now - statSync7(lock2).mtimeMs < every) return false;
+    rmSync7(lock2, { force: true });
   } catch {
   }
   try {
-    mkdirSync7(stateDir(), { recursive: true, mode: 448 });
+    mkdirSync8(stateDir(), { recursive: true, mode: 448 });
     writeFileSync8(lock2, "", { flag: "wx", mode: 384 });
     return true;
   } catch {
@@ -6561,8 +6678,10 @@ var online = async () => {
     return false;
   }
 };
-async function daily(cwd, look = { online, scan: () => scan(loadConfig(), false) }) {
-  if (!isDue() || !claim() || !await look.online()) return null;
+async function daily(cwd, look = { online, changed, scan: () => scan(loadConfig(), false) }) {
+  const due = isDue(), why = due ? void 0 : await look.changed();
+  if (!due && !why) return null;
+  if (!claim(Date.now(), why === "new" ? SOON : HOUR2) || !await look.online()) return null;
   const s = await look.scan(), before = loadDaily(), last = loadScan();
   if (s.findings.some((f) => f.id.startsWith("unknown:osv"))) {
     const old = (before && (!last || before.at > last.at) ? before : last)?.findings.filter((f) => f.outcome === "security" && f.check === "package") ?? [];
@@ -6601,11 +6720,11 @@ function sessionMessage(cwd) {
     saveBaseline(more);
     base = more;
   }
-  const changed = changedSince(base, now), risky = changed.filter((f) => f.new_powers?.length || f.new_behaviour?.some((d) => d.strong));
+  const changed2 = changedSince(base, now), risky = changed2.filter((f) => f.new_powers?.length || f.new_behaviour?.some((d) => d.strong));
   const fresh = news(), urgentNew = fresh.filter((f) => f.outcome === "security").length;
   const found = fresh.length ? `the daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgentNew ? `, ${urgentNew} about security` : ""}: ${fresh.slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}` : "";
   markTold(fresh);
-  if (changed.length) return `MaxWatch: ${changed.length} thing${changed.length > 1 ? "s" : ""} changed since you last accepted your setup${risky.length ? `, ${risky.length} with new powers` : ""}: ${(risky.length ? risky : changed).slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}.${found ? ` Also, ${found}.` : ""} Run /maxwatch:check.`;
+  if (changed2.length) return `MaxWatch: ${changed2.length} thing${changed2.length > 1 ? "s" : ""} changed since you last accepted your setup${risky.length ? `, ${risky.length} with new powers` : ""}: ${(risky.length ? risky : changed2).slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}.${found ? ` Also, ${found}.` : ""} Run /maxwatch:check.`;
   if (found) return `MaxWatch: ${found}. Run /maxwatch:check.`;
   const report = loadScan(), later = loadDaily(), scan2 = later && (!report || later.at > report.at) ? later : report, last = scan2?.at, urgent = scan2?.findings.filter((f) => f.outcome === "security").length ?? 0;
   const remote = scan2?.findings.filter((f) => f.id.startsWith("changed:tools:")).length ?? 0;
@@ -6656,7 +6775,7 @@ async function sessionDaily() {
     made = await autoFix();
   } catch {
   }
-  if (made || loadDaily()?.at !== before) try {
+  if (made || loadDaily()?.at !== before || logWaits()) try {
     sendLog(run);
   } catch {
   }
@@ -6769,7 +6888,7 @@ ${sent}
       }
       for (const a of args) {
         const f = folder(a);
-        if (!existsSync16(f) || !statSync7(f).isDirectory()) {
+        if (!existsSync16(f) || !statSync8(f).isDirectory()) {
           console.error(`Not a folder: ${a}`);
           return 2;
         }
@@ -7019,9 +7138,7 @@ ${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn 
         console.error("Nothing has been checked yet. Run a check first.");
         return 1;
       }
-      const now = settle(h, run);
-      saveHistory(now);
-      process.stdout.write(results(now));
+      process.stdout.write(results(saveSettled(h, run)()));
       return 0;
     }
     case "totals": {
@@ -7030,8 +7147,7 @@ ${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn 
         console.error("Nothing has been checked yet. Run a check first.");
         return 1;
       }
-      h = settle(h, run);
-      saveHistory(h);
+      h = saveSettled(h, run)();
       const at2 = args.indexOf("--into");
       if (at2 < 0) {
         process.stdout.write(totals(h));

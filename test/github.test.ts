@@ -1,12 +1,14 @@
+import "./home.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { checkModels, type Retirement } from "../src/api.js";
 import { checkSecrets } from "../src/code.js";
-import { copyOf, dropCopies, slugOf } from "../src/github.js";
-import { add, type History, type Seen } from "../src/history.js";
+import { copyDir, copyOf, dropCopies, headOf, slugOf } from "../src/github.js";
+import { add, loadHistory, record, saveHistory, settleUnclear, withOpen, type History, type Seen } from "../src/history.js";
 import { logPage, partOf } from "../src/log.js";
 import { VERSION } from "../src/mcp.js";
 import { git } from "../src/net.js";
@@ -14,7 +16,8 @@ import { page } from "../src/page.js";
 import { digest } from "../src/report.js";
 import { checkEnv } from "../src/risky.js";
 import { placeOf, readRepo } from "../src/repos.js";
-import { findSources, onceShared, onlyHere } from "../src/sources.js";
+import { lookBack } from "../src/scan.js";
+import { findSources, movedOn, onceShared, onlyHere } from "../src/sources.js";
 import type { Finding } from "../src/types.js";
 import { readJson, writeJson } from "../src/util.js";
 import { MADE } from "./made-keys.js";
@@ -173,4 +176,60 @@ test("where a project was read is in the report on this computer, never in the l
   const s = { at: day(1), findings: [], notes: [], firstRun: false, ignored: 0, sources: [{ project: "app", say: "GitHub main at abc1234" }] };
   assert.match(digest(s), /## Where your projects were read\n\n- app: GitHub main at abc1234/); assert.match(page(s, []), /<b>app<\/b>: GitHub main at abc1234/);
   const log = partOf(add(none(), seen(1, HUB, [next("15.0.0")], ["15.0.0"]))); assert.doesNotMatch(JSON.stringify(log) + logPage([log]), /acme|github:|abc1234/);
+});
+
+// ---- Fixes reach the history by themselves
+
+const head = (url: string) => headOf(url, local, (repo) => [`file://${join(TOP, "hub", `${repo}.git`)}`]);
+const MODELS: Retirement[] = [{ provider: "openai", model_id: "gpt-3.5-turbo-0301", shutdown_date: "2024-06-13", replacement_models: [], url: "https://x.test" }];
+const rated = (fs: Finding[]) => fs.map((f) => ({ ...f, rating: { score: 60, why: ["old"] } }));
+/** One check of the projects, as scan() does it: only the AI models and what is given. */
+async function check(paths: string[], n: number, more: Finding[] = [], list = MODELS, got: Parameters<typeof findSources>[1] = get) {
+  const sources = await findSources(paths, got), repos = sources.map((s) => readRepo(s.path, s.parts)), at = `2027-01-0${n}T10:00:00.000Z`;
+  record({ at, began: at, findings: [...rated(checkModels(repos, list)), ...more], hidden: new Set(), cfg: { repos: paths, sites: [], clouds: [] }, repos, sources: sources.map((s) => ({ path: s.path, id: s.id, stuck: s.stuck, commits: s.commits, shared: () => onceShared(s) })) });
+  await settleUnclear(sources.filter((s) => s.uses.length && !s.stuck).map((s) => s.path), (path, see) => lookBack(sources.find((s) => s.path === path)!, list, see));
+  return loadHistory()!;
+}
+const call = (model: string) => ({ "a.ts": `ask({ model: "${model}" });\n` }), MODEL = "model:gpt-3.5-turbo-0301\0app", state = (h: History, k = MODEL) => (h.problems[k]?.gone ? h.problems[k].how : "open");
+
+test("a merge on GitHub is noticed with one question, and only until it was checked", async () => {
+  const h = hub("acme/app", call("gpt-3.5-turbo-0301")), other = hub("acme/other", { "a.ts": "1" });
+  let now = await check([h.clone, other.clone], 1); assert.equal(state(now), "open"); assert.deepEqual([...withOpen(now)], ["app"], "nothing to fix in the other");
+  calls.length = 0; assert.equal(await movedOn([h.clone], now.commits!, head), undefined); assert.equal(calls.length, 1); assert.match(calls[0], /ls-remote/);
+  h.merge(call("gpt-9")); assert.equal(await movedOn([h.clone], now.commits!, head), "new");
+  now = await check([h.clone, other.clone], 2); assert.equal(state(now), "fixed"); assert.equal(await movedOn([h.clone], now.commits!, head), undefined);
+  assert.equal(await movedOn([h.clone], {}, async () => undefined), undefined, "GitHub doesn't answer");
+  assert.equal(await movedOn([h.clone], {}, head), "new", "a history from before 0.21.0 has no commits");
+});
+
+test("what could not be looked for is looked for again", async () => {
+  const h = hub("acme/app", call("gpt-3.5-turbo-0301")); await check([h.clone], 1); h.merge(call("gpt-9"));
+  const failed: Finding = { id: "unknown:models", check: "api", item: "x", change: "x", outcome: "unknown", action: "review", checked_at: "2027-01-02" };
+  let now = await check([h.clone], 2, [failed]); assert.equal(state(now), "open"); assert.equal(await movedOn([h.clone], now.commits!, head), "again");
+  now = await check([h.clone], 3); assert.equal(state(now), "fixed"); assert.equal(await movedOn([h.clone], now.commits!, head), undefined);
+});
+
+test("a check without GitHub is made up for as soon as it answers", async () => {
+  const h = hub("acme/app", call("gpt-3.5-turbo-0301")); await check([h.clone], 1); h.merge(call("gpt-9"));
+  let now = await check([h.clone], 2, [], MODELS, down); assert.equal(state(now), "open"); assert.equal(await movedOn([h.clone], now.commits!, head), "again");
+  now = await check([h.clone], 3); assert.equal(state(now), "fixed"); assert.equal(await movedOn([h.clone], now.commits!, head), undefined);
+});
+
+test("a fix in the same check as a new version of Watch counts, and a changed rule doesn't", async () => {
+  const older = () => saveHistory({ ...loadHistory()!, watch: "0.1.0" }), h = hub("acme/app", { ...call("gpt-3.5-turbo-0301"), "b.ts": "1" });
+  await check([h.clone], 1); older(); h.merge(call("gpt-9"));
+  assert.equal(state(await check([h.clone], 2)), "fixed"); assert.ok(!existsSync(`${copyDir("acme/app")}.before`));
+  h.merge(call("gpt-3.5-turbo-0301")); assert.equal(state(await check([h.clone], 3)), "open");
+  // The list doesn't have the model any more. The project changed too, but not there.
+  older(); h.merge({ "b.ts": "2" });
+  const now = await check([h.clone], 4, [], []); assert.equal(state(now), "unclear"); assert.equal(now.problems[MODEL].asked, true, "asked once");
+});
+
+test("an entry that an earlier version left unclear is settled too, but not on a guess", async () => {
+  const h = hub("acme/app", call("gpt-3.5-turbo-0301")); await check([h.clone], 1); h.merge(call("gpt-9")); await check([h.clone], 2);
+  const old = loadHistory()!, unclear = { ...old.problems[MODEL], how: "unclear" as const }, never = { ...unclear, id: "model:gpt-4-0314" };
+  saveHistory({ ...old, problems: { [MODEL]: unclear, "model:gpt-4-0314\0app": never } });
+  const now = await check([h.clone], 3, [], [...MODELS, { ...MODELS[0], model_id: "gpt-4-0314" }]);
+  assert.equal(state(now), "fixed"); assert.equal(now.problems[MODEL].gone, unclear.gone, "the day it went away stays");
+  assert.equal(state(now, "model:gpt-4-0314\0app"), "unclear", "it was never on GitHub");
 });

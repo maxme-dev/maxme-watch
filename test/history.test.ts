@@ -1,13 +1,14 @@
+import "./home.js";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import type { Ran, Run } from "../src/fix.js";
 import { logInForm, stopInForm, type Choice } from "../src/forms.js";
 import { add, loadHistory, notePull, problemsOf, record, saveHistory, settle, type History, type Seen } from "../src/history.js";
-import { details, logPage, partOf, putTotals, readPart, sendLog, totals, unsafe, type Part } from "../src/log.js";
+import { details, logPage, logWaits, partOf, putTotals, readPart, sendLog, totals, unsafe, type Part } from "../src/log.js";
 import { VERSION } from "../src/mcp.js";
 import { loadConfig, saveConfig, saveScan } from "../src/state.js";
 import type { Finding } from "../src/types.js";
@@ -198,4 +199,57 @@ test("the totals go between their two marks only", () => {
   const f = join(DIR, "R.md"); writeFileSync(f, "a\n<!-- watch totals start -->\nold\n<!-- watch totals end -->\nz\n");
   putTotals(f, "new\n"); assert.equal(readFileSync(f, "utf8"), "a\n<!-- watch totals start -->\n\nnew\n\n<!-- watch totals end -->\nz\n"); assert.equal(putTotals(f, "new\n"), "Nothing changed.");
   writeFileSync(f, "a"); assert.throws(() => putTotals(f, "new"), /Put these two lines/);
+});
+
+// ---- Nothing gets lost on the way
+
+test("two checks at once: neither overwrites the other, and the older one doesn't bring a fixed problem back", () => {
+  record(seen(1, [pack("next", "15.0.0")], ["next@15.0.0"], { began: day(1) }));
+  record(seen(3, [], ["next@15.5.0"], { began: "2027-01-03T09:59:00.000Z" }));
+  record(seen(4, [pack("next", "15.0.0")], ["next@15.0.0"], { began: "2027-01-03T09:58:00.000Z" }));
+  const h = loadHistory()!; assert.equal(how(h), "fixed"); assert.equal(h.problems[KEY].back, undefined); assert.equal(h.checked!.at, day(3));
+  assert.ok(!existsSync(join(DIR, "history.json.lock")));
+});
+
+test("many processes writing at the same time keep every change", async () => {
+  record(seen(1, []));
+  const root = join(import.meta.dirname, ".."), code = `import { notePull } from ${JSON.stringify(join(root, "src/history.ts"))}; for (let i = 0; i < 5; i++) notePull(\`https://github.com/acme/app/pull/\${process.argv[1]}\${i}\`, "/w/app", []);`;
+  await Promise.all([1, 2, 3, 4].map((n) => new Promise<void>((ok, no) => execFile(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code, String(n)], { cwd: root, env: { ...process.env, MAXME_WATCH_DIR: DIR } }, (e) => (e ? no(e) : ok())))));
+  assert.equal(loadHistory()!.pulls.length, 20);
+});
+
+test("a check that ends while the log is being written stays", () => {
+  saveConfig({ ...loadConfig(), log: { repo: "acme/log", name: "mac" } });
+  record(seen(1, [pack("next", "15.0.0")], ["next@15.0.0"])); notePull("https://github.com/acme/app/pull/7", "/w/app", [pack("next", "15.0.0")]);
+  let once = false;
+  const go: Run = (_c, args) => { if (!once) { once = true; record(seen(2, [], ["next@15.5.0"])); } return { code: 1, out: "", err: "HTTP 500", missing: false, timedOut: false, ...(args[0] === "pr" ? { code: 0, out: "MERGED" } : {}) }; };
+  assert.match(sendLog(go)!, /was not updated/);
+  const h = loadHistory()!; assert.equal(how(h), "fixed"); assert.equal(h.pulls[0].state, "MERGED"); assert.equal(h.sent!.ok, false);
+});
+
+test("a log that wasn't written is tried again in a later session", () => {
+  const min = (n: number) => Date.parse(day(2)) + n * 6e4, put = (more: Partial<History>) => saveHistory({ ...none(), checked: { began: day(2), at: day(2) }, ...more }), sent = (at: string, ok: boolean) => ({ sent: { at, ok, say: "" } });
+  put({}); assert.equal(logWaits(min(60)), false, "it is off");
+  saveConfig({ ...loadConfig(), log: { repo: "acme/log", name: "mac" } });
+  assert.equal(logWaits(min(5)), false, "the check may still be at it"); assert.equal(logWaits(min(11)), true, "cut off before writing");
+  put(sent(day(1), true)); assert.equal(logWaits(min(11)), true, "the last check isn't in it"); put(sent(day(3), true)); assert.equal(logWaits(min(9999)), false);
+  put(sent(day(2), false)); assert.equal(logWaits(min(5)), false); assert.equal(logWaits(min(11)), true);
+});
+
+test("the page says when the last check was", () => {
+  const h = { ...add(none(), seen(1, [pack("next", "15.0.0")])), code: "abc" }, p = partOf(h);
+  assert.match(logPage([p]), /\n\nLast check: 2027-01-01 10:00 UTC\.\n/); assert.deepEqual(readPart(JSON.stringify(p))!.checked, "2027-01-01T10:00");
+  assert.equal(readPart(JSON.stringify({ ...p, checked: "zebra-shop" }))!.checked, undefined, "no other words get through");
+  const { checked: _c, ...old } = p; assert.doesNotMatch(logPage([old]), /Last check/);
+});
+
+test("after the move from the old plugin name, the same history and log go on", () => {
+  const { MAXME_WATCH_DIR: _d, ...env } = process.env, where = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", 'import { stateDir } from "./src/state.ts"; console.log(stateDir())'], { cwd: join(import.meta.dirname, ".."), env, encoding: "utf8" }).stdout.trim();
+  assert.match(where, /[\\/]\.maxme-watch$/, "the folder keeps its name");
+  // As 0.18.0 wrote them, as the plugin maxme-watch.
+  const log = { repo: "acme/log", name: "mac" }, problem = { ...add(none(), seen(1, [pack("next", "15.0.0")])).problems[KEY] };
+  writeFileSync(join(DIR, "config.json"), JSON.stringify({ repos: ["/w/app"], daily: true, log }));
+  writeFileSync(join(DIR, "history.json"), JSON.stringify({ since: day(1), watch: "0.18.0", problems: { [KEY]: problem }, pulls: [], code: "a1b2c3d4", sent: { at: day(1), ok: true, say: "" } }));
+  record(seen(2, [], ["next@15.5.0"]));
+  const h = loadHistory()!; assert.equal(how(h), "fixed"); assert.equal(h.since, day(1)); assert.equal(h.code, "a1b2c3d4"); assert.deepEqual(loadConfig().log, log); assert.equal(logWaits(Date.parse(day(3))), true);
 });

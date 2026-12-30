@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
-import { copyOf, slugOf, type Copy } from "./github.js";
+import { copyOf, headOf, slugOf, type Copy } from "./github.js";
 import type { Result } from "./net.js";
 import { LOCKS, parseLock, shareable, SKIP, type Part, type Repo } from "./repos.js";
 import { mapLimit, quote } from "./util.js";
@@ -42,6 +42,8 @@ export interface Source {
   say: string;
   /** The GitHub projects it uses. */
   uses: string[];
+  /** The commit that was read of each of them. Empty when GitHub could not be read now. */
+  commits: Record<string, string>;
 }
 
 type Get = (url: string) => Promise<Result<Copy>>;
@@ -49,7 +51,7 @@ export async function findSources(paths: string[], get: Get = copyOf): Promise<S
   const asked = new Map<string, Promise<Result<Copy>>>();
   const once = (url: string) => { const k = slugOf(url)!.toLowerCase(); if (!asked.has(k)) asked.set(k, get(url)); return asked.get(k)!; };
   return mapLimit(paths, 6, async (path): Promise<Source> => {
-    const found = places(path), parts: Part[] = [], says: string[] = [], ids: string[] = [], first = new Map<string, string>(), uses: string[] = [];
+    const found = places(path), parts: Part[] = [], says: string[] = [], ids: string[] = [], first = new Map<string, string>(), uses: string[] = [], commits: Record<string, string> = {};
     let stuck = false;
     for (const p of found) {
       if (p.inner) { parts.push({ at: p.at, here: true, branch: "" }); says.push(`${quote(p.at, 60)}: this computer, because it is a separate project inside another one`); continue; }
@@ -58,6 +60,7 @@ export async function findSources(paths: string[], get: Get = copyOf): Promise<S
       const same = first.get(slug.toLowerCase());
       uses.push(slug);
       const got = await once(p.url!);
+      commits[slug.toLowerCase()] = got.ok && !got.value.late ? got.value.commit : "";
       if (!got.ok) { stuck = true; says.push(`${name}this computer, because ${got.error}`); continue; }
       const c = got.value, dir = p.prefix ? join(c.dir, p.prefix) : c.dir;
       if (same !== undefined) { parts.push({ at: p.at, branch: c.branch }); says.push(`${name}the same project as ${quote(same, 60)}, so it is read once`); continue; }
@@ -69,8 +72,15 @@ export async function findSources(paths: string[], get: Get = copyOf): Promise<S
     }
     if (!found.length) says.push("this computer, because it isn't in git");
     else if (found.some((p) => p.at) && uses.length) says.push("everything else: this computer");
-    return { path, parts, id: ids.length ? `github:${ids.sort().join(",")}` : "computer", ...(stuck ? { stuck } : {}), say: says.join("; "), uses };
+    return { path, parts, id: ids.length ? `github:${ids.sort().join(",")}` : "computer", ...(stuck ? { stuck } : {}), say: says.join("; "), uses, commits };
   });
+}
+
+/** Whether a project changed on GitHub since the last check: "new" when it did, "again" when the last check could not see all of it. */
+export async function movedOn(paths: string[], known: Record<string, string>, head: (url: string) => Promise<string | undefined> = headOf): Promise<"new" | "again" | undefined> {
+  const urls = new Map(paths.flatMap(places).flatMap((p) => { const slug = p.inner ? undefined : slugOf(p.url); return slug ? [[slug.toLowerCase(), p.url!] as const] : []; }));
+  const said = await mapLimit([...urls], 6, async ([slug, url]) => { const now = await head(url); return !now || known[slug] === now ? undefined : known[slug] === "" ? "again" as const : "new" as const; });
+  return said.includes("new") ? "new" : said.includes("again") ? "again" : undefined;
 }
 
 /** The files that only this computer has: not committed, or in commits that aren't on GitHub. Keys are looked for in these too, before they are shared. */

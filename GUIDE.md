@@ -239,7 +239,7 @@ Watch remembers what each check found, and what is gone since. This stays on you
 1. Create an empty private repository on GitHub, without a README.
 2. Type `/maxwatch:approve log <owner/name>`. A form asks you to confirm. Claude can't turn it on for you.
 
-After each check, also the daily one, Watch brings the page up to date if something changed. It uses GitHub's `gh` tool with your sign-in. `/maxwatch:stop` turns it off, and what is on GitHub stays there.
+After each check, also the daily one, Watch brings the page up to date. The page says when the last check was. If writing it fails, the next report says so, and a later session tries again. It uses GitHub's `gh` tool with your sign-in. `/maxwatch:stop` turns it off, and what is on GitHub stays there.
 
 - It asks GitHub before every update whether the repository is private, and writes nothing if it isn't. The numbers include problems that aren't fixed yet
 - It holds numbers, months and the day the history started. No names of projects, packages, files, websites, accounts or computers, no versions, no links, and no words from a finding. The page and the file behind it are the same in this
@@ -251,6 +251,7 @@ After each check, also the daily one, Watch brings the page up to date if someth
 - "Fixed" means that the vulnerable version is gone from the project, or that the same check found nothing this time. A check that failed doesn't count, and neither does a warning that was taken back. What came back is open again
 - A fix counts once it is on the project's main branch on GitHub. You don't have to pull it. For a project that isn't on GitHub, it counts once it is in the folder on your computer
 - When Watch starts to read a project from another place, a vulnerable package counts as fixed only if the old version was on the main branch before. Other problems that are gone then count as unclear, not as fixed
+- A new version of Watch can look for other things. So when a problem in your code is gone after an update, Watch looks at what the project was on GitHub at up to five earlier checks. If today's rules find the problem there, it was fixed. If not, it is unclear. For websites, cloud accounts and projects that aren't on GitHub it can't look back, so there it stays unclear
 - It starts with the last report from before the update to 0.14.0. Watch has no record of anything older
 - Updates, changes to your Claude setup and findings only worth knowing are left out
 
@@ -281,6 +282,8 @@ node <path>/watch.mjs daily on
 ```
 
 The first Claude Code session you open each day then runs the check in the background. If it finds something new, Claude hears how many things with your next message, and the next session you start shows a line naming them. Each is mentioned once. Run `/maxwatch:check` for the full report and explanations.
+
+With the daily check on, Watch also notices fixes. At the start of a session it asks GitHub, in the background, whether a project with open problems changed since the last check. If one did, it runs a full check and updates the history, and the private log if you use it. Between two such checks are at least five minutes. What this can't see until the next daily check: changes in folders that aren't on GitHub, on websites and in cloud accounts. While no session starts, nothing is checked.
 
 - A day without a Claude Code session has no check. If the session closes or you're offline, a later session tries again, at most once an hour
 - It only looks, except in projects where you turned on [automatic pull requests](#automatic-pull-requests). It uses no AI, and it leaves your last report alone, so the numbers you approve by don't move
