@@ -6,6 +6,7 @@ import { inventory } from "./inventory.js";
 import { allow } from "./pages.js";
 import { toolSnapshots } from "./remote.js";
 import { describe } from "./report.js";
+import { needsPlaces } from "./leftout.js";
 import { toBaseline } from "./scan.js";
 import { fingerprint, loadBaseline, loadConfig, loadDecisions, loadScan, saveBaseline, saveDecisions, saveScan, type Scan } from "./state.js";
 import { checkPlugins, snapshot } from "./tooling.js";
@@ -88,12 +89,13 @@ export async function approve(args: string[]): Promise<number> {
   return failed ? 1 : 0;
 }
 
-/** Hides a finding until something about it changes, or for a number of days. */
+/** Leaves a finding out as no problem until something about it changes, or hides it for a number of days. */
 export function hideFinding(f: Finding, days: number): string {
+  if (needsPlaces(f)) return `Not hidden: ${f.item}. The last report is from an older version, which didn't note the exact places. Run a check first, then use the new number.`;
   const d = loadDecisions();
-  d[f.id] = { action: days ? "snooze" : "ignore", fingerprint: fingerprint(f), at: new Date().toISOString(), until: days ? new Date(Date.now() + days * 864e5).toISOString() : undefined };
+  d[f.id] = { action: days ? "snooze" : "ignore", fingerprint: fingerprint(f), at: new Date().toISOString(), until: days ? new Date(Date.now() + days * 864e5).toISOString() : undefined, ...(f.places ? { places: f.places } : {}) };
   saveDecisions(d);
-  return `${days ? `Snoozed for ${days} days` : "Ignored"}: ${f.item}. It comes back if something about it changes.`;
+  return days ? `Hidden for ${days} days: ${f.item}. It still counts as open, and comes back earlier if something about it changes.` : `Not a problem: ${f.item}. It no longer counts, and comes back if something about it changes.`;
 }
 
 export function hide(action: "ignore" | "snooze", args: string[]): number {

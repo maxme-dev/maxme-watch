@@ -57,7 +57,13 @@ test("what is no problem is left out, and hiding is not fixing", () => {
   for (const f of [find("major:app", { check: "package", outcome: "update" }), find("changed:x", { check: "tooling", outcome: "changed" }), find("vendor:X:1", { check: "api", outcome: "affects" }), find("samples:app", { check: "package", outcome: "notice" }), gap("unknown:osv")]) assert.deepEqual(problemsOf(f), [], f.id);
   const f = pack("next", "15.0.0"), h = add(none(), seen(1, [f], [], { hidden: new Set([f.id]) }));
   assert.equal(how(h), "open"); assert.equal(h.problems[KEY].hidden, true);
-  assert.match(logPage([partOf(h)]), /\| 1 \| 0 \(0%\) \| 0 \|\n\n1 more is hidden and not counted as fixed or open\. Counted since 1 January 2027\.\n[^]*Other: hidden, or gone/); assert.match(details(h), /1 more problem you hid/);
+  assert.match(logPage([partOf(h)]), /\| 0 \| 0 \| 0 \|\n\nCounted since 1 January 2027\.\n\nLeft out of all numbers: 1 that a person looked at and said is no problem\./); assert.match(details(h), /No problem, as a person said, so in none of these numbers\n[^\n]*next/);
+  // It went away later. That is no fix, and it still isn't counted.
+  const gone = add(h, seen(2, [])); assert.match(logPage([partOf(gone)]), /\| 0 \| 0 \| 0 \|/); assert.doesNotMatch(totals(gone), /\| 1 \|/);
+  // It changed, so it is shown again and counts, from its first day.
+  const back = add(h, seen(2, [f])); assert.equal(back.problems[KEY].hidden, undefined); assert.equal(back.problems[KEY].first, day(1)); assert.match(logPage([partOf(back)]), /\| 1 \| 0 \(0%\) \| 1 \|/); assert.doesNotMatch(logPage([partOf(back)]), /Left out/);
+  // The project's own list does the same as you. One of two findings of a package left out leaves the package open.
+  assert.equal(add(none(), seen(1, [{ ...f, left: "Our own example" }])).problems[KEY].hidden, true); assert.ok(!add(none(), seen(1, [{ ...f, left: "Our own example" }, pack("next", "15.1.0")])).problems[KEY].hidden);
 });
 
 test("the history starts from the last report, and knows Watch's pull requests", () => {
@@ -112,22 +118,22 @@ function adds(page: string, found: number, fixed: number) {
 }
 
 test("the share is only 100% when nothing is left, and only 0% when nothing is fixed", () => {
-  const part = (fixed: number, open: number): Part => ({ format: 2, since: "2027-01-01", open: { key: { low: open } }, fixed: { key: { low: fixed } }, hidden: {}, unclear: {}, pulls: 0, start: 0, months: {} });
+  const part = (fixed: number, open: number): Part => ({ format: 2, since: "2027-01-01", open: { key: { low: open } }, fixed: { key: { low: fixed } }, unclear: {}, pulls: 0, start: 0, months: {} });
   for (const [fixed, open, want] of [[999, 1, "`█████████░`&nbsp;99%"], [1, 999, "`█░░░░░░░░░`&nbsp;1%"], [3, 0, "`██████████`&nbsp;100%"], [0, 3, "`░░░░░░░░░░`&nbsp;0%"], [1, 1, "`█████░░░░░`&nbsp;50%"]] as const) assert.ok(logPage([part(fixed, open)]).includes(`| ${want} |`), want);
   assert.match(logPage([part(0, 0)]), /\| 0 \| 0 \| 0 \|\n[^]*Nothing was found yet\./);
 });
 
-test("found is always what is open, fixed, hidden or unclear, and never less than fixed", () => {
+test("found is always what is open, fixed or unclear, and never less than fixed", () => {
   const at = (n: number, month: number) => `2027-0${month}-0${n}T10:00:00.000Z`, a = pack("a", "1.0.0"), b = pack("b", "1.0.0"), c = pack("c", "1.0.0"), hide = { hidden: new Set([c.id]) };
   // Found and fixed, back again, fixed again, one hidden, one whose warning was taken back, and one that isn't watched any more.
   const steps: Seen[] = [seen(1, [a, b, c, pack("d", "1.0.0", ["gone"])], [], { ...hide, cfg: { repos: ["/w/app", "/w/gone"], sites: [], clouds: [] }, repos: [{ name: "app", path: "/w/app", locked: [] }, { name: "gone", path: "/w/gone", locked: [] }] }), seen(2, [b, c], [], hide), { ...seen(3, [a, c], ["b@1.0.0"], hide), at: at(1, 2) }, { ...seen(4, [c, pack("e", "1.0.0")], [], hide), at: at(1, 3) }, { ...seen(5, [c], [], hide), at: at(2, 4) }];
   let h = none();
   for (const x of steps) {
-    h = add(h, x); const p = partOf(h), n = (y: Part["open"]) => Object.values(y).flatMap((k) => Object.values(k!)).reduce((q, r) => q + r, 0), found = n(p.open) + n(p.fixed) + n(p.hidden) + n(p.unclear);
+    h = add(h, x); const p = partOf(h), n = (y: Part["open"]) => Object.values(y).flatMap((k) => Object.values(k!)).reduce((q, r) => q + r, 0), found = n(p.open) + n(p.fixed) + n(p.unclear); assert.equal(p.out, 1);
     let f = 0, g = 0; for (const m of Object.keys(p.months).sort()) { f += p.months[m].found; g += p.months[m].fixed; assert.ok(g <= f, `${m}: ${g} fixed of ${f} found`); }
     assert.equal(f, found, "the months add up to what was found"); assert.equal(g, n(p.fixed)); assert.match(logPage([p]), new RegExp(`\\| Found \\| Fixed \\| Open \\|\\n.*\\n\\| ${found} \\| ${g} \\(\\d+%\\) \\| ${n(p.open)} \\|`)); adds(logPage([p]), found, g);
   }
-  const page = logPage([partOf(h)]); assert.match(page, /\| 4 \| 2 \(50%\) \| 0 \|\n\n1 more is hidden and not counted as fixed or open\. 1 more went away without a clear fix and isn't counted as fixed\. Counted since/); assert.match(page, /\| 2027-04 \| 0 \| 1 \|\n\| 2027-03 \| 1 \| 1 \|\n\| 2027-01 \| 3 \| 0 \|\n\nThe first check found 3 of them\. A month can have more fixed/);
+  const page = logPage([partOf(h)]); assert.match(page, /\| 3 \| 2 \(67%\) \| 0 \|\n\n1 of them went away without a clear fix and isn't counted as fixed\. Counted since[^\n]*\n\nLeft out of all numbers: 1 that/); assert.match(page, /\| 2027-04 \| 0 \| 1 \|\n\| 2027-03 \| 1 \| 1 \|\n\| 2027-01 \| 2 \| 0 \|\n\nThe first check found 2 of them\. A month can have more fixed/);
   assert.doesNotMatch(page + totals(h), /\| {2}\|/, "no empty cells");
 });
 
@@ -137,6 +143,8 @@ test("two computers are added up, and only numbers are taken from the other's fi
   assert.deepEqual(readPart(JSON.stringify(a))!.open.package, { now: 1, week: 0, later: 0, low: 0 }); assert.equal(logPage([readPart(JSON.stringify(a))!]), logPage([a]));
   const evil = readPart(JSON.stringify({ ...a, name: "zebra", hidden: { package: { now: "zebra" } }, unclear: { key: { week: -1 }, code: -1 }, open: { package: { now: 1.5, zebra: 3 }, zebra: { now: 1 } }, fixed: { package: { low: 1 } }, months: { "<img>": { found: 1 }, "2027-02": { found: "zebra", fixed: 2 } } }))!;
   assert.doesNotMatch(JSON.stringify(evil) + logPage([evil]), /zebra|<img|-1|1\.5/); assert.match(logPage([evil]), /\| 1 \| 1 \(100%\) \| 0 \|\n[^]*\| 2027-02 \| 0 \| 2 \|/);
+  // A file from before 0.22.0 had a table for what was hidden.
+  const old = readPart(JSON.stringify({ ...a, hidden: { key: { low: 2 }, code: { now: 1 } } }))!; assert.equal(old.out, 3); assert.match(logPage([old, b]), /\| 3 \| 1 \(33%\) \| 2 \|\n[^]*Left out of all numbers: 3 that a person looked at and said are no problem/);
   for (const x of ["{}", "no", JSON.stringify({ ...a, since: "zebra" }), JSON.stringify({ computer: "mac", since: day(1), problems: [] })]) assert.equal(readPart(x), undefined);
 });
 

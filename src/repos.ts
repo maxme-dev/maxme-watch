@@ -156,6 +156,8 @@ export const sourceText = (repo: Repo, file: string) => text(repo, file, 1 << 20
 /** Every line of code and config worth reading. Lock files are left out, and so are whole-line comments and documents unless asked for. */
 export function scanLines(repo: Repo, want: { comments?: boolean; extra?: Set<string> }, see: (line: string, where: Line) => void): void {
   for (const f of repo.files) {
+    // The list of what is no problem names what it leaves out. Only keys are looked for in it.
+    if (basename(f) === ".maxwatch.json" && !want.extra) continue;
     const base = basename(f), ext = base.startsWith(".env") ? ".env" : extname(base).toLowerCase();
     const doc = want.extra?.has(ext) ?? false;
     if ((!CODE.has(ext) && !CONFIG.has(ext) && !doc) || LOCKS.has(base) || /\.min\.\w+$|\.map$/.test(base)) continue;

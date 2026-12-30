@@ -17,7 +17,7 @@ export interface Choice { type: "string"; title: string; enum: string[]; default
 export type Ask = (message: string, fields: Record<string, Choice>) => Promise<Record<string, string> | null>;
 
 const LIMIT = 3500, PER_FORM = 10;
-export const LATER = "Decide later", INSTALL = "Install this update", ACCEPT = "Accept what is there now", HIDE = "Hide until it changes", SNOOZE = "Hide for 14 days";
+export const LATER = "Decide later", INSTALL = "Install this update", ACCEPT = "Accept what is there now", HIDE = "Not a problem: hide until it changes", SNOOZE = "Hide for 14 days, still open";
 export const ONE_BY_ONE = "Choose one by one";
 const NOTHING = "Nothing", READ_ON = "Read on", STOP = "Stop here";
 const choice = (title: string, options: string[]): Choice => ({ type: "string", title, enum: options, default: options[0] });

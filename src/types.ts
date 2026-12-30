@@ -47,6 +47,10 @@ export interface Finding {
   scripts?: string[];
   /** For keys left on the computer: one meaningless code per key, to tell a new one from one you have seen. */
   marks?: string[];
+  /** Where it is: a meaningless code for each place, made from the file and its text, or for a package from the project. */
+  places?: string[];
+  /** Why the project's own list says that this is no problem. */
+  left?: string;
   /** What each of those items looked like when it was reviewed. */
   seen?: Record<string, string>;
 }

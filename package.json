@@ -1,6 +1,6 @@
 {
   "name": "maxwatch",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "private": true,
   "description": "Tells you what changed under your Claude setup and projects, and holds plugin updates until you approve them",
   "type": "module",
@@ -8,7 +8,7 @@
     "build": "node build.mjs",
     "lint": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
-    "evals": "tsx evals/checks.mts",
+    "evals": "tsx evals/checks.mts && tsx evals/leftout.mts",
     "evals:fixes": "tsx evals/fixes.mts"
   },
   "engines": {

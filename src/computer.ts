@@ -118,7 +118,7 @@ export function keysInSettings(json: unknown): { kind: string; as: string; value
 const settingsFiles = (home: string) => [...[claudeDir(), join(home, ".claude")].flatMap((d) => [join(d, "settings.json"), join(d, "settings.local.json")]), claudeJson(), join(home, ".claude.json"), join(home, ".cursor/mcp.json"), join(home, ".gemini/settings.json"), join(home, ".codex/config.toml")];
 
 /** Turns a key into a code that says nothing about it. The secret half stays in Watch's own folder. */
-function marker(): (value: string) => string {
+export function marker(): (value: string) => string {
   const file = join(stateDir(), "marks.json"), had = readJson(file)?.salt, salt = typeof had === "string" && had.length >= 32 ? had : randomBytes(32).toString("hex");
   if (salt !== had) writeJson(file, { salt });
   return (v) => createHmac("sha256", salt).update(v).digest("hex").slice(0, 12);

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.0
+
+- What a person said is no problem is no longer in the numbers: not in found, fixed, open or the share, in any table. One line on the log page says how many are left out. If one changes later, it counts again. MaxWatch never decides this by itself
+- Hiding a finding now remembers each place in your files, and what the code there says. A new place, or a change at an old one, shows it again. Until now, hiding one could also hide a new one of the same kind in the same project. A vulnerable package comes back when another project uses it too
+- What you hid in files or packages with an older version is shown once more, because the exact places weren't noted then. Run a check before you hide something, so that the report has them
+- The form now says "Not a problem: hide until it changes" and "Hide for 14 days, still open". The second one stays in the numbers as open
+- A project can keep its own list of what is there on purpose, such as test cases, in `.maxwatch.json`. Each entry names one kind of finding in one file, with a reason
+- The report lists everything that is left out, with who said so and why
+
 ## 0.21.0
 
 - A fix now reaches the history and the private log at the next session start after it is merged, not only the next day. With the daily check on, MaxWatch asks GitHub in the background whether a project with open problems changed, and checks again if it did, at most every five minutes. If nothing changed, it downloads nothing

@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Left } from "./leftout.js";
 import type { BaselineEntry, Finding } from "./types.js";
 import { isObject, readJson, writeJson } from "./util.js";
 
@@ -13,8 +14,8 @@ export interface Cloud { kind: "supabase" | "vercel"; id: string; name: string }
 export interface Config { repos: string[]; private: string[]; exclude: string[]; daily: boolean; waitDays: number; tools: Record<string, string>; vendors: CustomVendor[]; sites: string[]; clouds: Cloud[]; /** Projects where small package fixes may become a pull request by themselves. */ auto?: string[]; /** The private GitHub repository that gets the history, and what this computer is called there. */ log?: { repo: string; name: string } }
 /** The last automatic fix in a project. `tried` holds the findings that are not tried again. */
 export interface Auto { at: string; state: "running" | "opened" | "failed" | "later"; say: string; tried: string[]; pr?: string; name?: string; branch?: string }
-export interface Decision { action: "ignore" | "snooze"; until?: string; fingerprint: string; at: string }
-export interface Scan { at: string; findings: Finding[]; notes: string[]; /** Where each project was read from. Only for the report on this computer. */ sources?: { project: string; say: string }[]; firstRun: boolean; ignored: number }
+export interface Decision { action: "ignore" | "snooze"; until?: string; fingerprint: string; at: string; /** Each place it was at, in files or projects. */ places?: string[] }
+export interface Scan { at: string; findings: Finding[]; notes: string[]; /** Where each project was read from. Only for the report on this computer. */ sources?: { project: string; say: string }[]; firstRun: boolean; ignored: number; /** What a person said is no problem. */ left?: Left[] }
 
 const file = (name: string) => join(stateDir(), name);
 const strings = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
@@ -51,6 +52,8 @@ export function isHidden(f: Finding, d: Record<string, Decision>, now = Date.now
   // Old chats are deleted by themselves. A key that is gone doesn't bring the others back, but a new one does.
   if (f.marks) { const seen = new Set(marksOf(x.fingerprint)); if (f.marks.some((m) => !seen.has(m))) return false; }
   else if (x.fingerprint !== fingerprint(f)) return false;
+  // Every place has to be one you saw. Fewer is fine. A decision from before 0.22.0 doesn't know its places, so it is asked again.
+  if (f.places) { const known = [...(x.places ?? [])]; for (const p of f.places) { const i = known.indexOf(p); if (i < 0) return false; known.splice(i, 1); } }
   return x.action === "ignore" || Boolean(x.until && Date.parse(x.until) > now);
 }
 
