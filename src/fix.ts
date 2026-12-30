@@ -91,6 +91,13 @@ export function projects(f: Finding, repos: string[], only?: string): string[] {
   return repos.filter((r) => names.has(basename(r)));
 }
 
+const inGit = (folder: string) => { for (let d = folder; ; d = dirname(d)) { if (existsSync(join(d, ".git"))) return true; if (dirname(d) === d) return false; } };
+/** Why a fix can't start in any project of a finding, or undefined. The same rule as origin() below, without running git: a report asks it for every finding. */
+export function noStart(f: Finding, repos = loadConfig().repos): string | undefined {
+  const mine = projects(f, repos);
+  return mine.length && !mine.some(inGit) ? "the project's folder isn't in git, so there is no branch to put a fix on. If the repository is a folder inside it, watch that folder too" : undefined;
+}
+
 // ---- The project's own checks
 
 export interface Check { dir: string; label: string; cmd: string[]; shell?: boolean }
@@ -351,6 +358,7 @@ async function plan(n: string, only: string | undefined, go: Run, get: typeof fe
   if (r.kind === "no") { say(r.why); return; }
   const project = target(f, only);
   say(`Project: ${tilde(project)}`);
+  if (!inGit(project)) { say(`Watch can't prepare this: ${noStart(f, [project])}.`); return; }
   if (r.kind === "package") say(`Change: ${r.name} ${r.from} to ${r.to}`);
   if (r.kind === "change") for (const e of f.entries ?? []) say(`  ${quote(e, 200)}`);
   if (why) say(why);

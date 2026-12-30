@@ -1,7 +1,7 @@
 // The report as a page on this computer. It loads nothing and runs nothing. Names in it come from other people's packages, so every one is escaped.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { route } from "./fix.js";
+import { noStart, route } from "./fix.js";
 import { bandOf, BANDS } from "./score.js";
 import { loadAutos, loadConfig, stateDir, type Auto, type Scan } from "./state.js";
 import type { Finding } from "./types.js";
@@ -18,7 +18,8 @@ export function who(f: Finding): Who {
   // For these the first step is always yours, whatever Watch can do in the code afterwards.
   if (/^(?:secret|front|env|keys|keys-test|files|scripts|left):/.test(f.id)) return "you";
   const r = route(f);
-  return r.kind === "package" || r.kind === "change" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
+  const whose = r.kind === "package" || r.kind === "change" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
+  return whose !== "you" && noStart(f) ? "you" : whose;
 }
 const WHO: Record<Who, (n: number) => string> = {
   watch: (n) => `Watch can prepare it: /maxwatch:fix ${n}`,
@@ -44,7 +45,7 @@ export function kindOf(f: Finding): Kind | undefined {
 /** The fix in a few words, for a list. */
 export function short(f: Finding): string {
   const w = who(f);
-  if (f.advisory && f.action !== "remove") return !f.available ? "No single version fixes everything reported" : w === "watch" ? `Update to ${f.available}. Watch can prepare it` : `Update to ${f.available}, a major update to plan first`;
+  if (f.advisory && f.action !== "remove") return !f.available ? "No single version fixes everything reported" : w === "watch" ? `Update to ${f.available}. Watch can prepare it` : route(f).kind === "package" ? `Update to ${f.available}` : `Update to ${f.available}, a major update to plan first`;
   if (f.action === "remove" && f.advisory) return "Remove it now";
   return { watch: "Watch can prepare the fix", agree: "Watch can prepare a draft, after you agree the plan", you: "Needs you", approve: "Waits for your approval", none: f.outcome === "unknown" ? "Not checked" : "Nothing to do now" }[w];
 }
@@ -121,7 +122,7 @@ function item(f: Finding, n: number): string {
   const more = [...(f.packages ?? []), ...(f.entries ?? [])];
   if (more.length) rows.push(["Details", `${more.slice(0, 40).map((x) => esc(x, 200)).join("<br>")}${more.length > 40 ? `<br>and ${more.length - 40} more` : ""}`]);
   if (f.next) rows.push([f.outcome === "unknown" ? "Next" : "Fix", esc(f.next, 600)]);
-  if (f.outcome !== "unknown") rows.push(["Who", esc(WHO[who(f)](n))]);
+  if (f.outcome !== "unknown") { const w = who(f), why = w === "you" && ["package", "change", "hand"].includes(route(f).kind) ? noStart(f) : undefined; rows.push(["Who", esc(`${WHO[w](n)}${why ? `. Watch can't prepare it: ${why}` : ""}`, 400)]); }
   if (f.confidence) rows.push(["How sure", f.confidence === "low" ? "Less certain. Check it before acting" : f.advisory ? "The version matches. Whether your project uses the affected part isn't checked" : "The pattern matches"]);
   const link = safeLink(f.source_url);
   if (link) rows.push(["Source", `<a href="${link.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(link, 200)}</a>`]);

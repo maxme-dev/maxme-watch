@@ -1986,7 +1986,8 @@ function who(f) {
   if (["wait", "ignore", "unknown"].includes(f.outcome) || /^(?:samples|scripts-start|keys-open|modellist):|^waiting:exceptions$|^vendor:.*:rest:/.test(f.id)) return "none";
   if (/^(?:secret|front|env|keys|keys-test|files|scripts|left):/.test(f.id)) return "you";
   const r = route(f);
-  return r.kind === "package" || r.kind === "change" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
+  const whose = r.kind === "package" || r.kind === "change" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
+  return whose !== "you" && noStart(f) ? "you" : whose;
 }
 var WHO = {
   watch: (n) => `Watch can prepare it: /maxwatch:fix ${n}`,
@@ -2006,7 +2007,7 @@ function kindOf(f) {
 }
 function short(f) {
   const w = who(f);
-  if (f.advisory && f.action !== "remove") return !f.available ? "No single version fixes everything reported" : w === "watch" ? `Update to ${f.available}. Watch can prepare it` : `Update to ${f.available}, a major update to plan first`;
+  if (f.advisory && f.action !== "remove") return !f.available ? "No single version fixes everything reported" : w === "watch" ? `Update to ${f.available}. Watch can prepare it` : route(f).kind === "package" ? `Update to ${f.available}` : `Update to ${f.available}, a major update to plan first`;
   if (f.action === "remove" && f.advisory) return "Remove it now";
   return { watch: "Watch can prepare the fix", agree: "Watch can prepare a draft, after you agree the plan", you: "Needs you", approve: "Waits for your approval", none: f.outcome === "unknown" ? "Not checked" : "Nothing to do now" }[w];
 }
@@ -2077,7 +2078,10 @@ function item(f, n) {
   const more = [...f.packages ?? [], ...f.entries ?? []];
   if (more.length) rows.push(["Details", `${more.slice(0, 40).map((x) => esc(x, 200)).join("<br>")}${more.length > 40 ? `<br>and ${more.length - 40} more` : ""}`]);
   if (f.next) rows.push([f.outcome === "unknown" ? "Next" : "Fix", esc(f.next, 600)]);
-  if (f.outcome !== "unknown") rows.push(["Who", esc(WHO[who(f)](n))]);
+  if (f.outcome !== "unknown") {
+    const w = who(f), why = w === "you" && ["package", "change", "hand"].includes(route(f).kind) ? noStart(f) : void 0;
+    rows.push(["Who", esc(`${WHO[w](n)}${why ? `. Watch can't prepare it: ${why}` : ""}`, 400)]);
+  }
   if (f.confidence) rows.push(["How sure", f.confidence === "low" ? "Less certain. Check it before acting" : f.advisory ? "The version matches. Whether your project uses the affected part isn't checked" : "The pattern matches"]);
   const link = safeLink(f.source_url);
   if (link) rows.push(["Source", `<a href="${link.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(link, 200)}</a>`]);
@@ -3295,6 +3299,16 @@ function projects(f, repos, only) {
   const names = /* @__PURE__ */ new Set([...f.scopes ?? [], ...(f.matches ?? []).map((m) => m.repo), ...f.id.startsWith("major:") ? [f.item] : []]);
   return repos.filter((r) => names.has(basename6(r)));
 }
+var inGit = (folder) => {
+  for (let d = folder; ; d = dirname4(d)) {
+    if (existsSync8(join13(d, ".git"))) return true;
+    if (dirname4(d) === d) return false;
+  }
+};
+function noStart(f, repos = loadConfig().repos) {
+  const mine = projects(f, repos);
+  return mine.length && !mine.some(inGit) ? "the project's folder isn't in git, so there is no branch to put a fix on. If the repository is a folder inside it, watch that folder too" : void 0;
+}
 var WANTED = ["test", "lint", "typecheck", "type-check", "check-types", "build"];
 var RISKY = /migrat|deploy|publish|\brelease\b|db[: ]push|db[: ]seed|db[: ]reset|--prod\b/i;
 function scriptText(scripts, name, seen = /* @__PURE__ */ new Set()) {
@@ -3565,6 +3579,10 @@ async function plan(n, only, go, get3, say2) {
   }
   const project = target(f, only);
   say2(`Project: ${tilde(project)}`);
+  if (!inGit(project)) {
+    say2(`Watch can't prepare this: ${noStart(f, [project])}.`);
+    return;
+  }
   if (r.kind === "package") say2(`Change: ${r.name} ${r.from} to ${r.to}`);
   if (r.kind === "change") for (const e of f.entries ?? []) say2(`  ${quote(e, 200)}`);
   if (why) say2(why);
@@ -4581,8 +4599,9 @@ function firstResult(s, watched2 = loadConfig().repos.length) {
   if (!watched2) out.push("No project is watched yet, so this covers only the Claude setup and command-line tools.", "");
   if (few.length) for (const [i, x] of few.entries()) out.push(`${i + 1}. Finding ${x.n}, ${bandOf(x.f.rating.score).title}: ${quote(x.f.item, 140)}: ${quote(x.f.change, 300)}${x.more.length ? ` (same kind here: finding${x.more.length > 1 ? "s" : ""} ${x.more.join(", ")})` : ""}`);
   else out.push(open3.length ? "Nothing urgent in what could be checked. Some things could not be checked, so this doesn't mean all is well." : `Nothing urgent found${watched2 ? "" : " there"}.`);
-  const fix2 = s.findings.map((f, i) => ({ f, n: i + 1 })).filter(({ f }) => f.rating && bandOf(f.rating.score).band !== "low" && who(f) === "watch" && ["package", "change"].includes(route(f).kind)).sort((a, b) => b.f.rating.score - a.f.rating.score || a.n - b.n)[0];
+  const small = s.findings.map((f, i) => ({ f, n: i + 1 })).filter(({ f }) => f.rating && bandOf(f.rating.score).band !== "low" && ["package", "change"].includes(route(f).kind)).sort((a, b) => b.f.rating.score - a.f.rating.score || a.n - b.n), fix2 = small.find(({ f }) => who(f) === "watch"), stuck = fix2 ? void 0 : small.find(({ f }) => noStart(f));
   if (fix2) out.push("", `First fix to offer: finding ${fix2.n}, ${quote(fix2.f.item, 140)}. The user types: /maxwatch:fix ${fix2.n}`);
+  if (stuck) out.push("", `No fix to offer for finding ${stuck.n}: ${noStart(stuck.f)}.`);
   const updates = s.findings.filter((f) => f.outcome === "update").length, shown2 = new Set(few.flatMap((x) => [x.n, ...x.more])), rest = s.findings.filter((f, i) => !["update", "unknown", "ignore"].includes(f.outcome) && !shown2.has(i + 1)).length;
   if (updates || rest) out.push("", [updates ? `Ordinary updates: ${updates}.` : "", rest ? `Other findings: ${rest}.` : ""].filter(Boolean).join(" "));
   if (open3.length) out.push("", `Could not be checked: ${open3.length}. ${gapLines(open3)}`);

@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, sep } from "node:path";
-import { route } from "./fix.js";
+import { noStart, route } from "./fix.js";
 import { pagePath, who } from "./page.js";
 import { bandOf } from "./score.js";
 import { claudeDir, claudeJson, loadConfig, stateDir, type Scan } from "./state.js";
@@ -110,8 +110,9 @@ export function firstResult(s: Scan, watched = loadConfig().repos.length): strin
   if (few.length) for (const [i, x] of few.entries()) out.push(`${i + 1}. Finding ${x.n}, ${bandOf(x.f.rating!.score).title}: ${quote(x.f.item, 140)}: ${quote(x.f.change, 300)}${x.more.length ? ` (same kind here: finding${x.more.length > 1 ? "s" : ""} ${x.more.join(", ")})` : ""}`);
   else out.push(open.length ? "Nothing urgent in what could be checked. Some things could not be checked, so this doesn't mean all is well." : `Nothing urgent found${watched ? "" : " there"}.`);
   // A fix is offered only for a problem that matters, and only when Watch can make the whole change itself.
-  const fix = s.findings.map((f, i) => ({ f, n: i + 1 })).filter(({ f }) => f.rating && bandOf(f.rating.score).band !== "low" && who(f) === "watch" && ["package", "change"].includes(route(f).kind)).sort((a, b) => b.f.rating!.score - a.f.rating!.score || a.n - b.n)[0];
+  const small = s.findings.map((f, i) => ({ f, n: i + 1 })).filter(({ f }) => f.rating && bandOf(f.rating.score).band !== "low" && ["package", "change"].includes(route(f).kind)).sort((a, b) => b.f.rating!.score - a.f.rating!.score || a.n - b.n), fix = small.find(({ f }) => who(f) === "watch"), stuck = fix ? undefined : small.find(({ f }) => noStart(f));
   if (fix) out.push("", `First fix to offer: finding ${fix.n}, ${quote(fix.f.item, 140)}. The user types: /maxwatch:fix ${fix.n}`);
+  if (stuck) out.push("", `No fix to offer for finding ${stuck.n}: ${noStart(stuck.f)}.`);
   const updates = s.findings.filter((f) => f.outcome === "update").length, shown = new Set(few.flatMap((x) => [x.n, ...x.more])), rest = s.findings.filter((f, i) => !["update", "unknown", "ignore"].includes(f.outcome) && !shown.has(i + 1)).length;
   if (updates || rest) out.push("", [updates ? `Ordinary updates: ${updates}.` : "", rest ? `Other findings: ${rest}.` : ""].filter(Boolean).join(" "));
   if (open.length) out.push("", `Could not be checked: ${open.length}. ${gapLines(open)}`);

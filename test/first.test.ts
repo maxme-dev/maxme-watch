@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { firstResult, offer, suggest, suggestText } from "../src/first.js";
-import { canOpen, type Ran, type Run } from "../src/fix.js";
+import { canOpen, fix, type Ran, type Run } from "../src/fix.js";
+import { page } from "../src/page.js";
 import { digest } from "../src/report.js";
-import { claudeDir, claudeJson, saveConfig, stateDir, type Scan } from "../src/state.js";
+import { claudeDir, claudeJson, saveConfig, saveScan, stateDir, type Scan } from "../src/state.js";
 import type { Finding } from "../src/types.js";
 
 // The test files run side by side, so this one keeps its own home.
@@ -158,4 +159,29 @@ test("a possible key in a test never leads, and one reason is said once", () => 
   const text = firstResult(scan(maybe, pack("lodash", 60), ...["a", "b", "c", "d"].map(gap)), 1).join("\n");
   assert.match(text, /1\. Finding 2, /); assert.doesNotMatch(text, /a\.test\.ts/); assert.match(text, /Other findings: 1\./);
   assert.match(text, /Could not be checked: 4\. a, b and 2 more: Not checked: it has no address$/m);
+});
+
+test("no fix is offered where the project's folder isn't in git, because it would stop there", async () => {
+  const git = (d: string) => { mkdirSync(d, { recursive: true }); assert.equal(spawnSync("git", ["-C", d, "init", "-q"]).status, 0); return d; };
+  const plain = join(home, "code", "plain"), whole = git(join(home, "code", "whole")), sub = join(git(join(home, "code", "mono")), "apps", "sub"), outer = join(home, "code", "outer"), inner = git(join(outer, "inner"));
+  for (const d of [plain, sub]) mkdirSync(d, { recursive: true });
+  // With an address on GitHub, so that a check reads them from there.
+  for (const d of [whole, inner]) spawnSync("git", ["-C", d, "remote", "add", "origin", "https://github.com/acme/app.git"]);
+  saveConfig({ ...cfg, repos: [plain, whole, sub, outer] });
+  const at = (scope: string, score = 80) => pack("lodash", score, { scopes: [scope], advisory: { severity: "HIGH", listed: true } }), first = (...fs: Finding[]) => firstResult(scan(...fs), 1).join("\n"), html = (...fs: Finding[]) => page(scan(...fs));
+  const go: Run = (cmd, args, cwd) => { const r = spawnSync(cmd, args, { cwd, encoding: "utf8" }); return { code: r.status, out: r.stdout, missing: false, timedOut: false }; };
+  const get = (async (u: string) => new Response(JSON.stringify(String(u).includes("osv") ? { results: [{}] } : { "dist-tags": { latest: "1.0.1" }, versions: { "1.0.1": {} }, time: { "1.0.1": "2026-01-01T00:00:00Z" } }))) as unknown as typeof fetch;
+  for (const p of [plain, outer]) {
+    const name = p.split("/").pop()!, said: string[] = [], tools = { run: go, fetch: get, say: (s: string) => { said.push(s); } };
+    saveScan(scan(at(name)));
+    assert.equal(await fix(["start", "1"], tools), 1, "what the fix command itself does");
+    assert.doesNotMatch(first(at(name)), /First fix to offer|maxwatch:fix/, name); assert.match(first(at(name)), /No fix to offer for finding 1: [^\n]*isn't in git/);
+    assert.doesNotMatch(html(at(name)), /can prepare it|maxwatch:fix/, name); assert.match(html(at(name)), /Update to 1\.0\.1/); assert.match(html(at(name)), /You\. Watch can&#39;t prepare it: the project&#39;s folder isn&#39;t in git/);
+    assert.doesNotMatch(html(finding(`route:${p}:open`, 70)), /maxwatch:fix/, "nor a draft");
+    said.length = 0; assert.equal(await fix(["plan", "1"], tools), 0); assert.match(said.join("\n"), /isn't in git/); assert.doesNotMatch(said.join("\n"), /Go ahead/);
+  }
+  for (const p of ["whole", "sub"]) { assert.match(first(at(p)), /maxwatch:fix 1$/m, p); assert.match(html(at(p)), /Watch can prepare it: \/maxwatch:fix 1/, p); }
+  assert.match(first(at("plain", 90), at("whole")), /maxwatch:fix 2$/m, "the next one that works");
+  assert.match(html(pack("lodash", 80, { scopes: ["plain", "whole"] })), /maxwatch:fix 1/, "one of its projects is enough");
+  saveConfig({ ...cfg, repos: [outer, inner] }); assert.match(first(at("inner")), /maxwatch:fix 1$/m, "the repository inside is watched itself");
 });

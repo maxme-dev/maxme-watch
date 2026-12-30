@@ -7,6 +7,7 @@
 - If a lookup failed, or GitHub didn't answer, MaxWatch checks the project again in a later session, after an hour at the earliest
 - A private log that could not be written is tried again in a later session, not only after the next check
 - The log page says when the last check was. So its repository gets a commit after every check, also when no number changed
+- The report no longer offers to prepare a fix in a project whose folder isn't in git, where the fix would stop. It says why instead
 - Two checks that end at the same time no longer overwrite each other's entries, and an older one can't open a fixed problem again
 - A check by an older MaxWatch, still loaded in an open session, no longer stands in for the day's check of the new one
 
