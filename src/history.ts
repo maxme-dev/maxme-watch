@@ -38,7 +38,7 @@ export function problemsOf(f: Finding): [string, Omit<Problem, "first">][] {
   // The file is left out, because a key that moved to another file isn't gone.
   if (code) { const name = f.id.startsWith("secret:") ? `secret:${f.id.slice(f.id.lastIndexOf(":") + 1)}` : f.id.replace(`${code}:`, ""); return [one(basename(code), name, words)]; }
   if (site) return [one(site, f.id.slice(0, f.id.indexOf(":")), words)];
-  if (f.check === "cloud") return [one(quote(f.item, 80), f.id, words)];
+  if (f.check === "cloud") return [one(quote(f.item, 80), f.id, quote(f.change.replace(/\. Supabase calls this .*$/, ""), 140))];
   if (f.check === "computer") return [one("This computer", f.id, words)];
   if (f.check === "api") return [...new Set((f.matches ?? []).map((m) => m.repo))].map((p) => one(p, f.id, quote(f.item, 80)));
   return [];

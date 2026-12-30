@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- The private log counted problems with the same description in one project as one. It now counts each of them
+- For a cloud account, the log now says which setting it is
+
 ## 0.14.0
 
 - Watch now remembers what it found and when it was fixed, on your computer. Before, each check replaced the last one
