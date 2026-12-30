@@ -30,7 +30,7 @@ const RANK = ["MALICIOUS", "CRITICAL", "HIGH", "MODERATE", "MEDIUM", "UNRATED", 
 
 export async function checkPackages(repos: Repo[], cfg: Config, f: Fetch = fetch): Promise<{ findings: Finding[]; notes: string[] }> {
   const out: Finding[] = [], notes: string[] = [];
-  const own = privateScopes(repos.map((r) => r.path)), patterns = [...cfg.private, ...own.patterns];
+  const own = privateScopes(repos.flatMap((r) => [r.path, ...(r.parts ?? []).flatMap((p) => [join(r.path, p.at), ...(p.dir ? [p.dir] : [])])])), patterns = [...cfg.private, ...own.patterns];
   const open = (p: Locked) => !isPrivate(p.name, patterns) && !(p.ecosystem === "npm" && own.everything);
   const users = new Map<string, { p: Locked; repos: Set<string>; direct?: Dep; samples: Set<string>; needed?: boolean }>();
   let hidden = 0;

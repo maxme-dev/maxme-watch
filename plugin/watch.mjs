@@ -1,6 +1,6 @@
 // src/cli.ts
 import { spawnSync as spawnSync4 } from "node:child_process";
-import { existsSync as existsSync13, realpathSync as realpathSync4, statSync as statSync5 } from "node:fs";
+import { existsSync as existsSync15, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
 import { homedir as homedir9 } from "node:os";
 import { resolve as resolve5 } from "node:path";
 
@@ -146,11 +146,12 @@ async function get(url, read4, init, f) {
 var getJson = (url, init = {}, f = fetch) => get(url, (r) => r.json(), init, f);
 var getText = (url, f = fetch) => get(url, (r) => r.text(), {}, f);
 function git(args, cwd) {
-  const safe = ["-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always", "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.required=false"];
+  const safe = ["-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always", "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false"];
+  const { GIT_DIR: _d, GIT_WORK_TREE: _w, GIT_INDEX_FILE: _i, ...env } = process.env;
   return new Promise((done) => execFile(
     "git",
     [...safe, ...args],
-    { cwd, timeout: 18e4, maxBuffer: 32 << 20, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: "ssh -oBatchMode=yes", GIT_LFS_SKIP_SMUDGE: "1" } },
+    { cwd, timeout: 18e4, maxBuffer: 32 << 20, encoding: "utf8", env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", GCM_INTERACTIVE: "never", GIT_SSH_COMMAND: "ssh -oBatchMode=yes", GIT_LFS_SKIP_SMUDGE: "1" } },
     (e, out) => done({ code: e ? typeof e.code === "number" ? e.code : 1 : 0, out: out ?? "" })
   ));
 }
@@ -245,6 +246,7 @@ var SKIP = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "ou
 var LOCKS = /* @__PURE__ */ new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "uv.lock", "poetry.lock"]);
 var AGENT_SKILLS = /(^|\/)\.(?:claude|cursor|codex|agents|gemini|windsurf)\/(?:skills|plugins)\//;
 var isSample = (file3) => /(^|\/)(?:__fixtures__|fixtures?|testdata)\//i.test(file3) || AGENT_SKILLS.test(file3) && /(?:^|[/_.-])(?:samples?|examples?|fixtures?|demo|mocks?|tests?|test-project|templates?)(?=[/_.-]|$)/i.test(file3.replace(AGENT_SKILLS, "/"));
+var shareable = (f) => /^\.github\//.test(f) || !f.split("/").slice(0, -1).some((d) => SKIP.has(d));
 function projectFiles(root) {
   let files;
   try {
@@ -263,12 +265,26 @@ function projectFiles(root) {
     };
     walk(root);
   }
-  return { git: git2, files: files.filter((f) => /^\.github\//.test(f) || !f.split("/").slice(0, -1).some((d) => SKIP.has(d))) };
+  return { git: git2, files: files.filter(shareable) };
 }
-function text(root, file3, max) {
+var partOf = (parts3, file3) => parts3.filter((p) => !p.at || file3.startsWith(`${p.at}/`)).sort((a, b) => b.at.length - a.at.length)[0];
+function placeOf(repo, file3) {
+  const p = partOf(repo.parts ?? [], file3);
+  return p?.dir ? join3(p.dir, p.at ? file3.slice(p.at.length + 1) : file3) : join3(repo.path, file3);
+}
+function filesOf(path, parts3) {
+  const whole = parts3.find((p) => !p.at && p.dir);
+  if (whole) return projectFiles(whole.dir);
+  const here = projectFiles(path);
+  return { git: here.git, files: [...here.files.filter((f) => {
+    const p = partOf(parts3, f);
+    return !p || p.here;
+  }), ...parts3.flatMap((p) => p.dir ? projectFiles(p.dir).files.map((f) => `${p.at}/${f}`).filter((f) => partOf(parts3, f) === p) : [])] };
+}
+function text(repo, file3, max) {
   try {
-    const st = lstatSync(join3(root, file3));
-    return st.isFile() && st.size <= max ? readFileSync2(join3(root, file3), "utf8") : void 0;
+    const at2 = placeOf(repo, file3), st = lstatSync(at2);
+    return st.isFile() && st.size <= max ? readFileSync2(at2, "utf8") : void 0;
   } catch {
     return void 0;
   }
@@ -351,12 +367,12 @@ function parseLock(file3, body) {
   }
   return { all: [...seen.values()], direct };
 }
-function readRepo(path) {
-  const { files, git: git2 } = projectFiles(path), repo = { path, name: basename(path), git: git2, files, direct: [], locked: [], names: /* @__PURE__ */ new Set(), problems: [] };
+function readRepo(path, parts3 = []) {
+  const { files, git: git2 } = filesOf(path, parts3), repo = { path, name: basename(path), ...parts3.length ? { parts: parts3 } : {}, git: git2, files, direct: [], locked: [], names: /* @__PURE__ */ new Set(), problems: [] };
   const locks = /* @__PURE__ */ new Map();
   const mark2 = (p, file3) => isSample(file3) ? { ...p, sample: true } : p;
   for (const f of files.filter((x) => LOCKS.has(basename(x)))) {
-    const body = text(path, f, 40 << 20);
+    const body = text(repo, f, 40 << 20);
     try {
       if (body === void 0) throw new Error();
       const l = parseLock(f, body);
@@ -380,7 +396,7 @@ function readRepo(path) {
   for (const f of files.filter((x) => basename(x) === "package.json")) {
     let j;
     try {
-      j = JSON.parse(text(path, f, 2 << 20) ?? "");
+      j = JSON.parse(text(repo, f, 2 << 20) ?? "");
     } catch {
       repo.problems.push(`${f} could not be read`);
       continue;
@@ -394,7 +410,7 @@ function readRepo(path) {
       if (!v && min) repo.locked.push(mark2({ ecosystem: "npm", name: real2?.[1] ?? name, version: min }, f));
     }
   }
-  for (const f of files.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) for (const line2 of (text(path, f, 2 << 20) ?? "").split(/\r?\n/)) {
+  for (const f of files.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) for (const line2 of (text(repo, f, 2 << 20) ?? "").split(/\r?\n/)) {
     const m = line2.match(/^\s*([\w.-]+)(?:\[[^\]]*\])?\s*==\s*([\w.+!-]+)/), any = line2.match(/^\s*([A-Za-z][\w.-]*)/);
     if (any && !isSample(f)) repo.names.add(any[1]);
     if (m) {
@@ -404,7 +420,7 @@ function readRepo(path) {
     }
   }
   for (const f of files.filter((x) => basename(x) === "pyproject.toml")) {
-    const body = text(path, f, 2 << 20) ?? "", names = /* @__PURE__ */ new Set();
+    const body = text(repo, f, 2 << 20) ?? "", names = /* @__PURE__ */ new Set();
     for (const block of body.matchAll(/^(?:dependencies|[\w-]+)\s*=\s*\[([\s\S]*?)^\s*\]|^dependencies\s*=\s*\[(.*)\]/gm)) for (const m of (block[1] ?? block[2] ?? "").matchAll(/["']([A-Za-z][\w.-]*)\s*(?:\[[^\]]*\])?\s*(?:[<>=~!;@ ][^"']*)?["']/g)) names.add(m[1]);
     for (const s of body.matchAll(/^\[tool\.poetry\.(?:group\.\w+\.)?(?:dev-)?dependencies\]\n([\s\S]*?)(?=^\[|(?![\s\S]))/gm)) for (const m of s[1].matchAll(/^([A-Za-z][\w.-]*)\s*=/gm)) if (m[1] !== "python") names.add(m[1]);
     for (const name of names) {
@@ -430,13 +446,13 @@ function readRepo(path) {
 }
 var CODE = /* @__PURE__ */ new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".py", ".go", ".rb", ".rs", ".java", ".kt", ".swift", ".php", ".cs", ".vue", ".svelte", ".astro", ".sh", ".sql"]);
 var CONFIG = /* @__PURE__ */ new Set([".json", ".jsonc", ".yaml", ".yml", ".toml", ".env", ".ini", ".properties"]);
-var sourceText = (repo, file3) => text(repo.path, file3, 1 << 20);
+var sourceText = (repo, file3) => text(repo, file3, 1 << 20);
 function scanLines(repo, want, see) {
   for (const f of repo.files) {
     const base = basename(f), ext = base.startsWith(".env") ? ".env" : extname(base).toLowerCase();
     const doc = want.extra?.has(ext) ?? false;
     if (!CODE.has(ext) && !CONFIG.has(ext) && !doc || LOCKS.has(base) || /\.min\.\w+$|\.map$/.test(base)) continue;
-    const body = text(repo.path, f, 1 << 20);
+    const body = text(repo, f, 1 << 20);
     if (!body) continue;
     const test = /(^|\/)(tests?|specs?|__tests__|__mocks__|fixtures?|mocks?|examples?|testdata)\/|[._-](test|spec|fixture|mock)s?\.|(^|\/)test_[^/]*$/i.test(f);
     const kind = test || isSample(f) ? "test" : doc ? "doc" : CONFIG.has(ext) ? "config" : "live";
@@ -1366,7 +1382,7 @@ function uv(texts) {
   return main2 === void 0 ? { gap: off } : both(judge(length(main2, DAY), off), exempt("uv", [...new Set(away)]));
 }
 async function waiting(tool, dir, version) {
-  const home = homedir3(), conf = process.env.XDG_CONFIG_HOME || join4(home, ".config"), support = join4(home, "Library/Application Support"), here = (f) => text2(join4(dir, f)), none = "no waiting time is set", off = "waiting is switched off";
+  const home2 = homedir3(), conf = process.env.XDG_CONFIG_HOME || join4(home2, ".config"), support = join4(home2, "Library/Application Support"), here = (f) => text2(join4(dir, f)), none = "no waiting time is set", off = "waiting is switched off";
   let named;
   try {
     const p = readJson(join4(dir, "package.json"))?.packageManager;
@@ -1382,7 +1398,7 @@ async function waiting(tool, dir, version) {
   };
   switch (tool) {
     case "npm": {
-      const files = [here(".npmrc"), text2(join4(home, ".npmrc"))], get3 = (t, k) => {
+      const files = [here(".npmrc"), text2(join4(home2, ".npmrc"))], get3 = (t, k) => {
         const v2 = rows([t], k)[0];
         return v2 === "null" ? void 0 : v2;
       };
@@ -1398,8 +1414,8 @@ async function waiting(tool, dir, version) {
     }
     case "pnpm": {
       const v = named ?? await version("pnpm"), eleven = atLeast(v, "11.0.0"), space = here("pnpm-workspace.yaml");
-      const yaml = [space, ...eleven || !v ? [text2(join4(conf, "pnpm/config.yaml")), text2(join4(home, "Library/Preferences/pnpm/config.yaml"))] : []];
-      const rc = eleven ? [] : [here(".npmrc"), text2(join4(home, ".npmrc")), text2(join4(conf, "pnpm/rc")), text2(join4(home, "Library/Preferences/pnpm/rc"))];
+      const yaml = [space, ...eleven || !v ? [text2(join4(conf, "pnpm/config.yaml")), text2(join4(home2, "Library/Preferences/pnpm/config.yaml"))] : []];
+      const rc = eleven ? [] : [here(".npmrc"), text2(join4(home2, ".npmrc")), text2(join4(conf, "pnpm/rc")), text2(join4(home2, "Library/Preferences/pnpm/rc"))];
       const set = setting(yaml, /^minimumReleaseAge[ \t]*:[ \t]*([^#\n]*)/m) ?? rows(rc, "minimum-release-age")[0], strict = setting(yaml, /^minimumReleaseAgeStrict[ \t]*:[ \t]*([^#\n]*)/m);
       const away = () => {
         const y = list(yaml, "minimumReleaseAgeExclude");
@@ -1411,7 +1427,7 @@ async function waiting(tool, dir, version) {
     }
     case "yarn": {
       if (!/^__metadata:/m.test(here("yarn.lock"))) return { gap: "Yarn 1 can't wait" };
-      const files = [here(".yarnrc.yml"), text2(join4(home, ".yarnrc.yml"))], set = setting(files, /^npmMinimalAgeGate[ \t]*:[ \t]*([^#\n]*)/m), v = named ?? files[0].match(/^yarnPath:.*yarn-(\d+\.\d+\.\d+)/m)?.[1];
+      const files = [here(".yarnrc.yml"), text2(join4(home2, ".yarnrc.yml"))], set = setting(files, /^npmMinimalAgeGate[ \t]*:[ \t]*([^#\n]*)/m), v = named ?? files[0].match(/^yarnPath:.*yarn-(\d+\.\d+\.\d+)/m)?.[1];
       const state = set === void 0 ? atLeast(v, "4.15.0") ? {} : { gap: none } : judge(length(set, MINUTE), off);
       if (state.gap === off || state.gap === none) return state;
       if (v && !atLeast(v, "4.10.0")) return { gap: `a waiting time is set, but Yarn ${v} is too old to know it (4.10 or later does)` };
@@ -1431,7 +1447,7 @@ async function waiting(tool, dir, version) {
       return both(state, exempt(tool, [...list(files, "npmPreapprovedPackages"), ...scopes]));
     }
     case "bun": {
-      const files = [here("bunfig.toml"), text2(join4(process.env.XDG_CONFIG_HOME || home, ".bunfig.toml"))].map(flat);
+      const files = [here("bunfig.toml"), text2(join4(process.env.XDG_CONFIG_HOME || home2, ".bunfig.toml"))].map(flat);
       return both(judge(length(setting(files, /^install\.minimumReleaseAge[ \t]*=[ \t]*([^#\n]*)/m) ?? "", SECOND), none), exempt(tool, list(files, "install\\.minimumReleaseAgeExcludes")));
     }
     // A uv.toml, even an empty one, makes uv ignore the settings in pyproject.toml next to it.
@@ -1456,15 +1472,15 @@ var HOW = {
   poetry: "Poetry: poetry config solver.min-release-age 7"
 };
 var projectLocks = (r) => r.files.filter((x) => LOCKS.has(basename2(x)) && !isSample(x)).map((lock2) => ({ lock: lock2, tool: LOCK[basename2(lock2)] }));
-async function checkCooldown(repos, ask2 = installed) {
+async function checkCooldown(repos, ask3 = installed) {
   const known2 = /* @__PURE__ */ new Map(), version = (t) => {
-    if (!known2.has(t)) known2.set(t, ask2(t));
+    if (!known2.has(t)) known2.set(t, ask3(t));
     return known2.get(t);
   };
   const entries = [], notes = [], tools = /* @__PURE__ */ new Set();
   let theirs = false, loose2 = false, away = false;
   for (const r of repos) for (const { tool, lock: f } of projectLocks(r)) {
-    const at2 = dirname2(f), state = await waiting(tool, join4(r.path, at2), version), where = `${r.name}${at2 === "." ? "" : `/${at2}`} (${tool})`;
+    const at2 = dirname2(f), state = await waiting(tool, dirname2(placeOf(r, f)), version), where = `${r.name}${at2 === "." ? "" : `/${at2}`} (${tool})`;
     if (state.gap) {
       entries.push(`${where}: ${state.gap}`);
       tools.add(tool);
@@ -1642,7 +1658,7 @@ ${before}` : addLine(before, set.line, "table" in set ? set.table : void 0));
 import { basename as basename3, join as join7 } from "node:path";
 
 // src/mcp.ts
-var VERSION = "0.16.0";
+var VERSION = "0.17.0";
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
 var CLIENT = { name: "maxme-watch", version: VERSION };
@@ -1935,8 +1951,8 @@ function item(f, n) {
   if (f.rating) rows.push(["Score", `${f.rating.score} of 100, ${bandOf(f.rating.score).title.toLowerCase()}: ${f.rating.why.map((w) => esc(w)).join("; ")}`]);
   rows.push(["Found", esc(f.change, 600)]);
   if (f.installed && f.available) rows.push(["Version", `${esc(f.installed, 60)} \u2192 ${esc(f.available, 60)}`]);
-  const places2 = projectsOf(f);
-  if (places2.length) rows.push([places2.length > 1 ? "Projects" : "Project", places2.map((p) => esc(p, 80)).join(", ")]);
+  const places3 = projectsOf(f);
+  if (places3.length) rows.push([places3.length > 1 ? "Projects" : "Project", places3.map((p) => esc(p, 80)).join(", ")]);
   if (f.matches?.length) rows.push(["Where", `${f.matches.slice(0, 10).map((m) => `<code>${esc(`${m.repo}/${m.file}:${m.line}`, 220)}</code>`).join("<br>")}${f.matches.length > 10 ? `<br>and ${f.matches.length - 10} more` : ""}`]);
   if (f.new_powers?.length) rows.push([f.check === "site" ? "Loads from" : "New powers", f.new_powers.slice(0, 20).map((p) => esc(`${f.check === "site" ? "" : `${p.type}: `}${p.detail}`, 160)).join("<br>")]);
   if (f.new_behaviour?.length) rows.push(["Scripts", f.new_behaviour.slice(0, 20).map((d) => esc(`${d.strong ? "look first: " : ""}${d.kind}: ${d.detail} (${d.file}${d.line ? `:${d.line}` : ""})`, 220)).join("<br>")]);
@@ -1991,7 +2007,8 @@ ${section("This computer, websites and accounts", own2)}
 ${section("Waiting for your approval", approve2, "New or changed parts of your Claude setup get no score. Watch can't tell whether they are harmful.")}
 ${section("Other", rest)}
 ${section("Could not check", unknown3, "None of these counts as fine.")}
-<h2>Notes</h2><ul>${s.notes.map((n) => `<li>${esc(n, 600)}</li>`).join("")}${s.ignored ? `<li>${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.</li>` : ""}</ul>
+${s.sources?.length ? `<h2>Where your projects were read</h2><ul>${s.sources.map((x) => `<li><b>${esc(x.project, 80)}</b>: ${esc(x.say, 600)}</li>`).join("")}</ul>
+` : ""}<h2>Notes</h2><ul>${s.notes.map((n) => `<li>${esc(n, 600)}</li>`).join("")}${s.ignored ? `<li>${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.</li>` : ""}</ul>
 </main></body></html>
 `;
 }
@@ -2074,26 +2091,32 @@ function watched(p, s) {
   if (p.id.startsWith("cloud:")) return s.cfg.clouds.some((c) => p.id.startsWith(`cloud:${c.kind}:${c.id}:`));
   return p.id.startsWith("left:") || s.cfg.repos.some((r) => basename3(r) === p.project);
 }
-function ending(key3, p, s, sameWatch) {
+var moved = (h, s, p) => SITE.test(p.id) || /^(?:cloud|left):/.test(p.id) ? [] : (s.sources ?? []).filter((x) => basename3(x.path) === p.project && x.id !== (h.sources?.[x.path] ?? "computer"));
+var blind = (h, from) => from.some((x) => x.stuck && h.sources?.[x.path]);
+function ending(key3, p, s, sameWatch, from) {
   if (p.versions) {
     const name = key3.slice(key3.indexOf(":") + 1, key3.indexOf("\0")), still = s.repos.filter((r) => r.name === p.project).flatMap((r) => real(r.locked));
-    return p.versions.some((v) => still.includes(`${name}@${v}`)) ? "unclear" : "fixed";
+    return p.versions.some((v) => still.includes(`${name}@${v}`) || from.length && !from.some((x) => x.shared().has(`${name}@${v}`))) ? "unclear" : "fixed";
   }
+  if (from.length) return "unclear";
   return sameWatch && !p.id.startsWith("left:") ? "fixed" : "unclear";
 }
 function add(h, s) {
   const now = collect(s.findings, s.hidden), problems = { ...h.problems };
   for (const [key3, p] of now) {
-    const had = problems[key3];
-    const back = (had?.back ?? 0) + (had?.gone && had.how === "fixed" ? 1 : 0);
+    const had = problems[key3], from = moved(h, s, p);
+    if (blind(h, from)) continue;
+    const back = (had?.back ?? 0) + (had?.gone && had.how === "fixed" && !from.length ? 1 : 0);
     problems[key3] = { ...p, first: had?.first ?? s.at, ...back ? { back } : {} };
   }
   for (const [key3, p] of Object.entries(problems)) {
-    if (now.has(key3) || p.gone) continue;
+    const from = moved(h, s, p);
+    if (now.has(key3) || p.gone || blind(h, from)) continue;
     if (!watched(p, s)) problems[key3] = { ...p, gone: s.at, how: "unwatched" };
-    else if (looked(p, s)) problems[key3] = { ...p, gone: s.at, how: ending(key3, p, s, h.watch === VERSION) };
+    else if (looked(p, s)) problems[key3] = { ...p, gone: s.at, how: ending(key3, p, s, h.watch === VERSION, from) };
   }
-  return { ...h, watch: VERSION, problems };
+  const sources = s.sources && Object.fromEntries(s.sources.map((x) => [x.path, x.stuck && h.sources?.[x.path] || x.id]));
+  return { ...h, watch: VERSION, problems, ...sources ? { sources } : {} };
 }
 function begin(at2) {
   const last = [loadScan(), loadDaily()].filter((x) => x !== void 0).sort((a, b) => b.at.localeCompare(a.at))[0], since = last?.at ?? at2;
@@ -2101,10 +2124,10 @@ function begin(at2) {
   return { since, watch: "", problems, pulls: load().filter((x) => x.pr).map((x) => pullOf(x.pr, x.project, [x.finding, ...x.also ?? []], x.alone)) };
 }
 var record = (s) => saveHistory(add(loadHistory() ?? begin(s.at), s));
-var pullOf = (url, project, fs, alone) => ({ url, project: basename3(project), keys: [...new Set(fs.flatMap(problemsOf).filter(([, p]) => p.project === basename3(project)).map(([k]) => k))], ...alone ? { alone } : {} });
-function notePull(url, project, fs, alone, by, head2) {
+var pullOf = (url, project, fs, alone2) => ({ url, project: basename3(project), keys: [...new Set(fs.flatMap(problemsOf).filter(([, p]) => p.project === basename3(project)).map(([k]) => k))], ...alone2 ? { alone: alone2 } : {} });
+function notePull(url, project, fs, alone2, by, head2) {
   const now = (/* @__PURE__ */ new Date()).toISOString(), h = loadHistory() ?? begin(now);
-  saveHistory({ ...h, pulls: [...h.pulls.filter((x) => x.url !== url), { ...pullOf(url, project, fs, alone), opened: now, ...by ? { by } : {}, ...head2 ? { head: head2 } : {} }] });
+  saveHistory({ ...h, pulls: [...h.pulls.filter((x) => x.url !== url), { ...pullOf(url, project, fs, alone2), opened: now, ...by ? { by } : {}, ...head2 ? { head: head2 } : {} }] });
 }
 function settle(h, go) {
   return { ...h, pulls: h.pulls.map((p) => {
@@ -2958,7 +2981,7 @@ var pickFix = (installed2, fixes) => fixes.filter((x) => isStable(x) && (compare
 var RANK = ["MALICIOUS", "CRITICAL", "HIGH", "MODERATE", "MEDIUM", "UNRATED", "LOW"];
 async function checkPackages(repos, cfg, f = fetch) {
   const out = [], notes = [];
-  const own2 = privateScopes(repos.map((r) => r.path)), patterns = [...cfg.private, ...own2.patterns];
+  const own2 = privateScopes(repos.flatMap((r) => [r.path, ...(r.parts ?? []).flatMap((p) => [join11(r.path, p.at), ...p.dir ? [p.dir] : []])])), patterns = [...cfg.private, ...own2.patterns];
   const open3 = (p) => !isPrivate(p.name, patterns) && !(p.ecosystem === "npm" && own2.everything);
   const users = /* @__PURE__ */ new Map();
   let hidden2 = 0;
@@ -3482,12 +3505,12 @@ ${g.must("diff", "--cached", "--stat", fix2.base)}`);
   if (repo.problems.length) stop(`Could not read: ${repo.problems.join(", ")}`);
   let clean = true;
   if (added.length) {
-    const own2 = privateScopes([fix2.project]), hidden2 = (p) => isPrivate(p.name, [...loadConfig().private, ...own2.patterns]) || p.ecosystem === "npm" && own2.everything, ask2 = added.filter((p) => !hidden2(p));
-    if (ask2.length < added.length) {
+    const own2 = privateScopes([fix2.project]), hidden2 = (p) => isPrivate(p.name, [...loadConfig().private, ...own2.patterns]) || p.ecosystem === "npm" && own2.everything, ask3 = added.filter((p) => !hidden2(p));
+    if (ask3.length < added.length) {
       clean = false;
-      notes.push(`${added.length - ask2.length} new package versions are private, so they were not looked up.`);
+      notes.push(`${added.length - ask3.length} new package versions are private, so they were not looked up.`);
     }
-    const a = ask2.length ? await advisories(ask2, pickFix, f) : null;
+    const a = ask3.length ? await advisories(ask3, pickFix, f) : null;
     if (a && !a.ok) return stop(`Nothing was installed: osv.dev could not be asked about the new versions (${a.error}). Try again later.`);
     if (a?.ok) {
       if (a.value.incomplete) stop(`Nothing was installed: ${a.value.incomplete}. Try again later.`);
@@ -3497,7 +3520,7 @@ ${g.must("diff", "--cached", "--stat", fix2.base)}`);
         notes.push(`${quote(k, 120)} has known vulnerabilities of its own: ${list5.map((x) => x.id).join(", ")}.`);
       }
     }
-    if (fix2.alone) for (const p of ask2) {
+    if (fix2.alone) for (const p of ask3) {
       const info = await (p.ecosystem === "npm" ? npmInfo(p.name, f) : pypiInfo(p.name, f)), date = info.ok ? info.value.versions.find((v) => v.version === p.version)?.date : void 0;
       if (!date) stop(`Nothing was installed: the age of ${quote(key(p), 120)} is unknown.`);
       else if (daysSince(date) < 1) stop(`Nothing was installed: ${quote(key(p), 120)} is less than a day old.`);
@@ -3896,7 +3919,7 @@ async function auto(args, folder, change, tools = {}) {
 
 // src/approve.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { existsSync as existsSync11 } from "node:fs";
+import { existsSync as existsSync13 } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
 // src/inventory.ts
@@ -4134,10 +4157,10 @@ function codeFrom(html, page2, own2) {
   return [...out].sort();
 }
 var SKIP3 = /\.(?!html?$|php$|aspx?$)[a-z0-9]{2,5}$|(?:log|sign)-?(?:out|off)|unsubscribe|delete|\/(?:api|admin|wp-admin|wp-json|cdn-cgi|cart|checkout)(?:\/|$)/i;
-function choose(home, linked, mapped, max = PAGES2 - 1) {
-  const seen = /* @__PURE__ */ new Set([new URL(home).pathname.replace(/\/$/, "")]), clean = (list5) => list5.flatMap((x) => {
-    const u = at(plain4(x), home);
-    if (!u || u.origin !== new URL(home).origin || SKIP3.test(u.pathname) || seen.has(u.pathname.replace(/\/$/, ""))) return [];
+function choose(home2, linked, mapped, max = PAGES2 - 1) {
+  const seen = /* @__PURE__ */ new Set([new URL(home2).pathname.replace(/\/$/, "")]), clean = (list5) => list5.flatMap((x) => {
+    const u = at(plain4(x), home2);
+    if (!u || u.origin !== new URL(home2).origin || SKIP3.test(u.pathname) || seen.has(u.pathname.replace(/\/$/, ""))) return [];
     seen.add(u.pathname.replace(/\/$/, ""));
     return [u.origin + u.pathname];
   });
@@ -4179,8 +4202,8 @@ async function sitemap(origin2, f) {
   return (await mapLimit(children, 2, async (x) => locs(await open(x, f)))).flat();
 }
 var scriptsKey = (host2) => `scripts:${host2}`;
-function allow(host2, places2, by) {
-  const base = loadBaseline() ?? {}, was = base[scriptsKey(host2)], files = { ...was?.files, ...Object.fromEntries(places2.map((p) => [p, "loads code"])) };
+function allow(host2, places3, by) {
+  const base = loadBaseline() ?? {}, was = base[scriptsKey(host2)], files = { ...was?.files, ...Object.fromEntries(places3.map((p) => [p, "loads code"])) };
   base[scriptsKey(host2)] = { hash: sha(Object.keys(files).sort().join("\n")), label: `website ${host2}`, powers: [], files, approved_at: (/* @__PURE__ */ new Date()).toISOString(), approved_by: by };
   saveBaseline(base);
 }
@@ -4201,8 +4224,8 @@ function ownScripts(html, page2) {
   for (const m of html.matchAll(new RegExp(`<link(?=[\\s/])${TAG}`, "gi"))) if (/modulepreload/i.test(attr(m[1], "rel") ?? "") || /^script$/i.test(attr(m[1], "as") ?? "")) add2(attr(m[1], "href"));
   return [...out];
 }
-async function checkScripts(home, f = fetch, read4) {
-  const { host: host2, url } = home, pages = read4 ?? await readPages(home, f), common = { check: "site", item: `website ${host2}`, checked_at: today(), action: "review" };
+async function checkScripts(home2, f = fetch, read4) {
+  const { host: host2, url } = home2, pages = read4 ?? await readPages(home2, f), common = { check: "site", item: `website ${host2}`, checked_at: today(), action: "review" };
   const own2 = [.../* @__PURE__ */ new Set([host2, new URL(url).hostname])].map((h) => h.replace(/^www\./, ""));
   const failed = pages.filter((p) => "failed" in p).length, done = pages.filter((p) => "html" in p).length, found = /* @__PURE__ */ new Map(), out = [];
   for (const p of pages) if ("html" in p) for (const x of codeFrom(p.html, p.url, own2)) found.set(x, [...found.get(x) ?? [], new URL(p.url).pathname]);
@@ -4326,14 +4349,16 @@ function digest(s) {
     }
     out.push(describe(f, i + 1), "");
   });
+  if (s.sources?.length) out.push("## Where your projects were read", "", ...s.sources.map((x) => `- ${quote(x.project, 80)}: ${quote(x.say, 600)}`), "");
   out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));
   if (s.ignored) out.push(`- ${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.`);
   return out.join("\n") + "\n";
 }
 
 // src/scan.ts
-import { execFileSync as execFileSync4 } from "node:child_process";
-import { existsSync as existsSync10 } from "node:fs";
+import { execFileSync as execFileSync5 } from "node:child_process";
+import { existsSync as existsSync12 } from "node:fs";
+import { basename as basename10 } from "node:path";
 
 // src/clis.ts
 import { execFile as execFile3 } from "node:child_process";
@@ -4681,12 +4706,12 @@ function one2(file3) {
     return [];
   }
 }
-function places(home = homedir8(), env = process.env) {
-  const own2 = env.HISTFILE?.startsWith("/") ? [env.HISTFILE] : [], data = env.XDG_DATA_HOME || join15(home, ".local/share");
-  const history = [.../* @__PURE__ */ new Set([...[".zsh_history", ".bash_history", ".python_history", ".node_repl_history", ".psql_history", ".mysql_history"].map((f) => join15(home, f)), join15(data, "fish/fish_history"), ...own2])].flatMap(one2);
-  const dirs = [.../* @__PURE__ */ new Set([claudeDir(), join15(home, ".claude")])];
+function places(home2 = homedir8(), env = process.env) {
+  const own2 = env.HISTFILE?.startsWith("/") ? [env.HISTFILE] : [], data = env.XDG_DATA_HOME || join15(home2, ".local/share");
+  const history = [.../* @__PURE__ */ new Set([...[".zsh_history", ".bash_history", ".python_history", ".node_repl_history", ".psql_history", ".mysql_history"].map((f) => join15(home2, f)), join15(data, "fish/fish_history"), ...own2])].flatMap(one2);
+  const dirs = [.../* @__PURE__ */ new Set([claudeDir(), join15(home2, ".claude")])];
   return {
-    history: [...history, ...[".zsh_sessions", ".bash_sessions"].flatMap((d) => filesIn(join15(home, d), (n) => /\.(?:history|historynew)$/.test(n), 0))],
+    history: [...history, ...[".zsh_sessions", ".bash_sessions"].flatMap((d) => filesIn(join15(home2, d), (n) => /\.(?:history|historynew)$/.test(n), 0))],
     chats: dirs.flatMap((dir) => [...one2(join15(dir, "history.jsonl")), ...filesIn(join15(dir, "paste-cache"), () => true, 1), ...filesIn(join15(dir, "projects"), (n) => /\.(?:jsonl|txt|json|md)$|\.jsonl\./.test(n))])
   };
 }
@@ -4705,7 +4730,7 @@ function keysInSettings(json) {
   walk(json, "", false);
   return out;
 }
-var settingsFiles = (home) => [...[claudeDir(), join15(home, ".claude")].flatMap((d) => [join15(d, "settings.json"), join15(d, "settings.local.json")]), claudeJson(), join15(home, ".claude.json"), join15(home, ".cursor/mcp.json"), join15(home, ".gemini/settings.json"), join15(home, ".codex/config.toml")];
+var settingsFiles = (home2) => [...[claudeDir(), join15(home2, ".claude")].flatMap((d) => [join15(d, "settings.json"), join15(d, "settings.local.json")]), claudeJson(), join15(home2, ".claude.json"), join15(home2, ".cursor/mcp.json"), join15(home2, ".gemini/settings.json"), join15(home2, ".codex/config.toml")];
 function marker() {
   const file3 = join15(stateDir(), "marks.json"), had = readJson(file3)?.salt, salt = typeof had === "string" && had.length >= 32 ? had : randomBytes(32).toString("hex");
   if (salt !== had) writeJson(file3, { salt });
@@ -4723,7 +4748,7 @@ function loadRead() {
 }
 var many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 var unread = (id, item2, change) => ({ id: `unknown:left:${id}`, check: "computer", item: item2, change: `Not checked for keys: ${change}`, outcome: "unknown", action: "review", checked_at: today() });
-async function checkComputer(home = homedir8(), limit = LIMIT4) {
+async function checkComputer(home2 = homedir8(), limit = LIMIT4) {
   const out = [], mark2 = marker(), stop2 = Date.now() + limit, before = loadRead(), now = {};
   const look = async (id, item2, list5, change, next) => {
     const kinds = /* @__PURE__ */ new Map();
@@ -4765,7 +4790,7 @@ async function checkComputer(home = homedir8(), limit = LIMIT4) {
     });
     if (failed || late) out.push(unread(id, item2, [failed && `${many(failed, "file")} could not be read`, late && `${late} of ${many(list5.length, "file")} left for the next check, the oldest ones, because reading took too long`].filter(Boolean).join(", and ")));
   };
-  const { history, chats } = places(home);
+  const { history, chats } = places(home2);
   await look(
     "history",
     "command history",
@@ -4782,7 +4807,7 @@ async function checkComputer(home = homedir8(), limit = LIMIT4) {
   );
   writeJson(readList(), { rules: RULES, files: now });
   const entries = [], marks = /* @__PURE__ */ new Set(), broken = [];
-  for (const file3 of new Set(settingsFiles(home))) {
+  for (const file3 of new Set(settingsFiles(home2))) {
     if (!one2(file3).length) continue;
     try {
       const body = await readFile(file3, "utf8");
@@ -5174,6 +5199,101 @@ async function checkExposed({ host: host2, url }, f = fetch) {
   return out;
 }
 
+// src/github.ts
+import { existsSync as existsSync10, mkdirSync as mkdirSync6, readdirSync as readdirSync6, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync6 } from "node:fs";
+import { join as join16 } from "node:path";
+var slugOf = (url) => url?.match(/^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
+var KEEP_DAYS = 14;
+var HEAVY = "png jpg jpeg gif webp avif heic ico bmp tif tiff psd ai mp4 mov webm avi mp3 wav m4a ogg woff woff2 ttf otf eot pdf zip gz tgz tar 7z rar dmg exe bin wasm glb gltf onnx parquet sqlite db".split(" ");
+var either = (ext) => [...ext].map((c) => /[a-z]/.test(c) ? `[${c}${c.toUpperCase()}]` : c).join("");
+var CALM = ["core.symlinks=false", "submodule.recurse=false", "fetch.recurseSubmodules=false", "gc.auto=0", "maintenance.auto=false"].flatMap((x) => ["-c", x]);
+var GH = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"];
+var home = () => join16(stateDir(), "projects");
+var placeFor = (repo) => join16(home(), sha(repo.toLowerCase()).slice(0, 16));
+var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function alone(dir, job, busy2) {
+  const lock2 = `${dir}.lock`;
+  mkdirSync6(home(), { recursive: true, mode: 448 });
+  for (let i = 0; ; i++) {
+    try {
+      mkdirSync6(lock2);
+      break;
+    } catch {
+      if (i > 240) return busy2();
+      try {
+        if (Date.now() - statSync4(lock2).mtimeMs > 10 * 6e4) rmSync5(lock2, { recursive: true, force: true });
+      } catch {
+      }
+      await sleep(250);
+    }
+  }
+  try {
+    return await job();
+  } finally {
+    rmSync5(lock2, { recursive: true, force: true });
+  }
+}
+async function copyOf(url, go = git, addresses = (repo) => [/^https:/.test(url) ? `https://github.com/${repo}.git` : url, `https://github.com/${repo}.git`]) {
+  const repo = slugOf(url);
+  if (!repo) return { ok: false, error: "it isn't on GitHub" };
+  const dir = placeFor(repo), note = `${dir}.json`;
+  const earlier = (why) => {
+    let had;
+    try {
+      had = readJson(note);
+    } catch {
+    }
+    return isObject(had) && had.ready === true && had.repo === repo && typeof had.at === "string" && daysSince(had.at) <= KEEP_DAYS && existsSync10(join16(dir, ".git")) ? { ok: true, value: { repo, branch: String(had.branch), commit: String(had.commit), dir, at: had.at, late: why } } : { ok: false, error: why };
+  };
+  return alone(dir, async () => {
+    let said, from = "", sign = [];
+    for (const [i, address2] of addresses(repo).entries()) {
+      const more = i ? GH : [], r = await go([...CALM, ...more, "ls-remote", "--symref", address2, "HEAD"], home());
+      if (r.code === 0) {
+        said = r.out;
+        from = address2;
+        sign = more;
+        break;
+      }
+    }
+    if (said === void 0) return earlier("GitHub could not be reached, or gave no access");
+    const branch = said.match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1], newest2 = said.match(/^([0-9a-f]{40,64})\s+HEAD$/m)?.[1];
+    if (!branch || !newest2) return { ok: false, error: "its main branch on GitHub is empty" };
+    const now = earlier("");
+    if (now.ok && now.value.commit === newest2 && now.value.branch === branch) {
+      const at3 = (/* @__PURE__ */ new Date()).toISOString();
+      writeJson(note, { ready: true, repo, branch, commit: newest2, at: at3 });
+      return { ok: true, value: { repo, branch, commit: newest2, dir, at: at3 } };
+    }
+    const run3 = async (...args) => (await go([...CALM, ...sign, ...args], dir)).code === 0;
+    if (!existsSync10(join16(dir, ".git"))) {
+      rmSync5(dir, { recursive: true, force: true });
+      mkdirSync6(dir, { recursive: true, mode: 448 });
+      if (!await run3("init", "-q", "--template=")) return { ok: false, error: "Watch's copy could not be made" };
+    }
+    mkdirSync6(join16(dir, ".git", "info"), { recursive: true });
+    writeFileSync6(join16(dir, ".git", "info", "attributes"), "* -filter -text -eol -ident -working-tree-encoding\n");
+    const fetched = await run3("config", "remote.origin.url", from) && await run3("config", "remote.origin.promisor", "true") && await run3("config", "remote.origin.partialclonefilter", "blob:none") && await run3("fetch", "-q", "--no-tags", "--depth=1", "--filter=blob:none", "origin", `+refs/heads/${branch}`);
+    if (!fetched) return earlier("the download from GitHub failed");
+    writeJson(note, { ready: false });
+    const commit = (await go([...CALM, "rev-parse", "FETCH_HEAD"], dir)).out.trim();
+    if (!/^[0-9a-f]{40,64}$/.test(commit) || !await run3("sparse-checkout", "set", "--no-cone", "/*", ...HEAVY.map((x) => `!*.${either(x)}`)) || !await run3("checkout", "-q", "--force", "--detach", commit)) return { ok: false, error: "the download from GitHub failed" };
+    const at2 = (/* @__PURE__ */ new Date()).toISOString();
+    writeJson(note, { ready: true, repo, branch, commit, at: at2 });
+    return { ok: true, value: { repo, branch, commit, dir, at: at2 } };
+  }, () => earlier("another check was reading it"));
+}
+function dropCopies(used) {
+  const keep = new Set(used.map((r) => placeFor(r)));
+  let there = [];
+  try {
+    there = readdirSync6(home());
+  } catch {
+    return;
+  }
+  for (const n of there) if (/^[0-9a-f]{16}(?:\.json)?$/.test(n) && !keep.has(join16(home(), n.slice(0, 16)))) rmSync5(join16(home(), n), { recursive: true, force: true });
+}
+
 // src/risky.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
@@ -5219,7 +5339,7 @@ function checkEnv(repo) {
   if (!held.length) return [];
   let shared = /* @__PURE__ */ new Set();
   try {
-    shared = new Set(execFileSync3("git", ["-c", "core.fsmonitor=false", "-C", repo.path, "ls-files", "-z", "--cached", "--", ...held], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0"));
+    shared = new Set(execFileSync3("git", ["-c", "core.fsmonitor=false", "-C", repo.parts?.find((p) => !p.at)?.dir ?? repo.path, "ls-files", "-z", "--cached", "--", ...held], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0"));
   } catch {
   }
   const already = held.some((f) => shared.has(f)), what = held.length > 3 ? `${held.length} files` : held.join(", ");
@@ -5400,6 +5520,108 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
   return out;
 }
 
+// src/sources.ts
+import { execFileSync as execFileSync4 } from "node:child_process";
+import { existsSync as existsSync11, readdirSync as readdirSync7 } from "node:fs";
+import { basename as basename9, join as join17, relative as relative2, sep as sep4 } from "node:path";
+function ask2(dir, ...args) {
+  try {
+    return execFileSync4("git", ["-c", "core.fsmonitor=false", "-C", dir, ...args], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
+  } catch {
+    return void 0;
+  }
+}
+function places2(path) {
+  const url = (dir) => ask2(dir, "remote", "get-url", "origin")?.trim(), prefix = ask2(path, "rev-parse", "--show-prefix");
+  if (prefix !== void 0) return [{ at: "", prefix: prefix.trim().replace(/\/$/, ""), url: url(path) }];
+  const out = [];
+  const walk = (dir, depth, inner) => {
+    let inside3;
+    try {
+      inside3 = readdirSync7(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const top = depth > 0 && inside3.some((e) => e.name === ".git");
+    if (top) out.push({ at: relative2(path, dir).split(sep4).join("/"), prefix: "", url: url(dir), ...inner ? { inner } : {} });
+    if (depth < 6) {
+      for (const e of inside3) if (e.isDirectory() && !SKIP.has(e.name)) walk(join17(dir, e.name), depth + 1, inner || top);
+    }
+  };
+  walk(path, 0, false);
+  return out;
+}
+async function findSources(paths, get3 = copyOf) {
+  const asked = /* @__PURE__ */ new Map();
+  const once = (url) => {
+    const k = slugOf(url).toLowerCase();
+    if (!asked.has(k)) asked.set(k, get3(url));
+    return asked.get(k);
+  };
+  return mapLimit(paths, 6, async (path) => {
+    const found = places2(path), parts3 = [], says2 = [], ids = [], first = /* @__PURE__ */ new Map(), uses = [];
+    let stuck = false;
+    for (const p of found) {
+      if (p.inner) {
+        parts3.push({ at: p.at, here: true, branch: "" });
+        says2.push(`${quote(p.at, 60)}: this computer, because it is a separate project inside another one`);
+        continue;
+      }
+      const slug2 = slugOf(p.url), name = p.at ? `${quote(p.at, 60)}: ` : "";
+      if (!slug2) {
+        says2.push(`${name}this computer, because it has no address on GitHub`);
+        continue;
+      }
+      const same = first.get(slug2.toLowerCase());
+      uses.push(slug2);
+      const got = await once(p.url);
+      if (!got.ok) {
+        stuck = true;
+        says2.push(`${name}this computer, because ${got.error}`);
+        continue;
+      }
+      const c = got.value, dir = p.prefix ? join17(c.dir, p.prefix) : c.dir;
+      if (same !== void 0) {
+        parts3.push({ at: p.at, branch: c.branch });
+        says2.push(`${name}the same project as ${quote(same, 60)}, so it is read once`);
+        continue;
+      }
+      if (!existsSync11(dir)) {
+        says2.push(`${name}this computer, because GitHub's ${quote(c.branch, 60)} doesn't have this folder`);
+        continue;
+      }
+      first.set(slug2.toLowerCase(), p.at);
+      parts3.push({ at: p.at, dir, branch: c.branch });
+      ids.push(`${p.at}=${slug2.toLowerCase()}/${p.prefix}`);
+      says2.push(`${name}GitHub ${quote(c.branch, 60)} at ${c.commit.slice(0, 7)}${c.late ? `, as read on ${c.at.slice(0, 10)}, because ${c.late}` : ""}`);
+    }
+    if (!found.length) says2.push("this computer, because it isn't in git");
+    else if (found.some((p) => p.at) && uses.length) says2.push("everything else: this computer");
+    return { path, parts: parts3, id: ids.length ? `github:${ids.sort().join(",")}` : "computer", ...stuck ? { stuck } : {}, say: says2.join("; "), uses };
+  });
+}
+function onlyHere(source) {
+  const files = source.parts.filter((p) => !p.here).flatMap(({ at: at2 }) => {
+    const dir = join17(source.path, at2), list5 = (...args) => (ask2(dir, ...args) ?? "").split("\0");
+    return [...list5("diff-index", "--relative", "--name-only", "-z", "HEAD"), ...list5("ls-files", "-z", "--others", "--exclude-standard"), ...list5("log", "--relative", "--format=", "--name-only", "-z", "HEAD", "--not", "--remotes=origin")].map((f) => f.trim()).filter((f) => f && shareable(f)).map((f) => at2 ? `${at2}/${f}` : f);
+  });
+  return files.length ? { path: source.path, name: basename9(source.path), git: !source.parts.some((p) => p.at), files: [...new Set(files)], direct: [], locked: [], names: /* @__PURE__ */ new Set(), problems: [] } : void 0;
+}
+function onceShared(source) {
+  const out = /* @__PURE__ */ new Set();
+  for (const { at: at2, branch } of source.parts.filter((p) => !p.here)) {
+    const dir = join17(source.path, at2), base = ask2(dir, "merge-base", "HEAD", `refs/remotes/origin/${branch}`)?.trim();
+    if (!base) continue;
+    for (const f of (ask2(dir, "ls-tree", "-r", "-z", "--name-only", base) ?? "").split("\0").filter((x) => LOCKS.has(basename9(x)))) {
+      try {
+        for (const p of parseLock(f, ask2(dir, "show", `${base}:./${f}`) ?? "").all) out.add(`${p.ecosystem}:${p.name}@${p.version}`);
+      } catch {
+      }
+    }
+  }
+  return out;
+}
+
 // src/scan.ts
 var ORDER = ["security", "changed", "deadline", "affects", "broken", "update", "notice", "wait", "unknown", "ignore"];
 var toBaseline = (s, by) => ({ hash: s.hash, label: s.label, version: s.version, powers: s.powers, files: s.files, ...s.does ? { does: tally(s.does()) } : {}, approved_at: (/* @__PURE__ */ new Date()).toISOString(), approved_by: by });
@@ -5416,7 +5638,7 @@ var hostOf = (site) => {
 };
 var originOf = (path) => {
   try {
-    return execFileSync4("git", ["-c", "core.fsmonitor=false", "-C", path, "remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync5("git", ["-c", "core.fsmonitor=false", "-C", path, "remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return void 0;
   }
@@ -5428,9 +5650,9 @@ async function guarded(name, check2, job) {
     return [{ id: `unknown:check:${name}`, check: check2, item: name, change: `Not checked: this check stopped with an error (${e.message.slice(0, 120)})`, outcome: "unknown", action: "review", checked_at: today() }];
   }
 }
-async function scan(cfg = loadConfig(), save2 = true) {
+async function scan(cfg = loadConfig(), save2 = true, find = findSources) {
   const notes = [], findings = [];
-  const present = cfg.repos.filter((r) => existsSync10(r));
+  const present = cfg.repos.filter((r) => existsSync12(r));
   for (const r of cfg.repos.filter((x) => !present.includes(x))) findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder is missing", outcome: "unknown", action: "review", checked_at: today(), next: `Stop watching it with: watch remove ${tilde(r)}` });
   const inv = inventory(present), now = snapshot(inv), was = loadBaseline(), firstRun = !was;
   const start2 = Object.fromEntries(now.items.map((s) => [s.key, toBaseline(s, "first run")])), more = adopt(was ?? start2, now.items), base = more ?? was;
@@ -5443,11 +5665,13 @@ async function scan(cfg = loadConfig(), save2 = true) {
   if (was) findings.push(...changedSince(base, now.items));
   findings.push(...startingPoint(present, base, now.items));
   for (const p of [...inv.problems, ...now.problems]) findings.push({ id: `unknown:read:${p}`, check: "tooling", item: "your Claude setup", change: `Not checked: ${p}`, outcome: "unknown", action: "review", checked_at: today() });
-  const repos = [];
+  const repos = [], mine = [], sources = await find(present);
   for (const r of present) {
     try {
-      const repo = readRepo(r);
+      const from = sources.find((x) => x.path === r), repo = readRepo(r, from.parts), extra = onlyHere(from);
       repos.push(repo);
+      if (extra) mine.push(extra);
+      if (from.stuck) findings.push({ id: `unknown:source:${r}`, check: "package", item: repo.name, change: `Not checked on GitHub: read from ${from.say}`, outcome: "unknown", action: "review", checked_at: today(), next: "What this computer has can be older or newer than GitHub, so nothing here counts as fixed this time." });
       for (const p of repo.problems) findings.push({ id: `unknown:${r}:${p}`, check: "package", item: repo.name, change: `Not checked: ${p}`, outcome: "unknown", action: "review", checked_at: today() });
     } catch {
       findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder could not be read", outcome: "unknown", action: "review", checked_at: today() });
@@ -5486,17 +5710,17 @@ async function scan(cfg = loadConfig(), save2 = true) {
       notes.push(...r.notes);
       return r.findings;
     }),
-    guarded("keys and passwords in code", "code", async () => checkSecrets(repos)),
+    guarded("keys and passwords in code", "code", async () => checkSecrets([...repos, ...mine])),
     guarded("keys left on this computer", "computer", () => checkComputer()),
     guarded("login cookies", "code", async () => checkLogins(repos)),
     guarded("API addresses", "code", async () => checkRoutes(repos)),
     guarded("database rules", "code", async () => checkDatabases(repos)),
-    guarded("risky settings and code", "code", async () => checkRisky(repos)),
+    guarded("risky settings and code", "code", async () => [...checkRisky(repos), ...mine.flatMap(checkEnv)]),
     guarded("GitHub Actions", "code", async () => checkWorkflows(repos)),
     guarded("waiting time for new packages", "package", () => checkCooldown(repos)),
-    guarded("websites", "site", () => checkSites(cfg.sites, fetch, async (home) => {
-      const pages = await readPages(home);
-      return [...await checkScripts(home, fetch, pages), ...await checkKeys(home, pages), ...await checkExposed(home)];
+    guarded("websites", "site", () => checkSites(cfg.sites, fetch, async (home2) => {
+      const pages = await readPages(home2);
+      return [...await checkScripts(home2, fetch, pages), ...await checkKeys(home2, pages), ...await checkExposed(home2)];
     })),
     guarded("cloud accounts", "cloud", () => checkClouds(cfg.clouds))
   ]);
@@ -5504,7 +5728,7 @@ async function scan(cfg = loadConfig(), save2 = true) {
   if (findings.some((f) => f.new_behaviour)) notes.push("What a script does was found by reading it, not by running it. A script can hide things, so an empty list doesn't mean that it is safe.");
   notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
-  if (repos.length) notes.push("The checks of your own code look for known patterns in the current files. They can miss things, and they don't read git history.");
+  if (repos.length) notes.push("The checks of your own code look for known patterns in the current files, on GitHub's main branch where a project has one. Files that only this computer has are only searched for keys. They can miss things, and they don't read git history.");
   notes.push("Keys left on this computer were looked for in command history, Claude Code's saved chats and the settings of a few AI tools, not on the whole disk.");
   if (!cfg.sites.length) notes.push("No websites are being watched. Add one of yours with: site add <address>.");
   else notes.push("On your websites, Watch reads up to 20 pages each and their own script files, and asks for a short list of file names. It misses code that other code adds later, code hidden from checks like this one, and files with other names.");
@@ -5522,11 +5746,15 @@ async function scan(cfg = loadConfig(), save2 = true) {
   if (cfg.log && loadHistory()?.sent?.ok === false) notes.push(`${quote(loadHistory().sent.say, 300)} (${loadHistory().sent.at.slice(0, 10)})`);
   const hidden2 = unique.filter((f) => f.outcome !== "ignore" && !shown2.includes(f));
   try {
-    record({ at: (/* @__PURE__ */ new Date()).toISOString(), findings: [...shown2, ...hidden2.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open: open3 }) }))], hidden: new Set(hidden2.map((f) => f.id)), cfg, repos });
+    record({ at: (/* @__PURE__ */ new Date()).toISOString(), findings: [...shown2, ...hidden2.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open: open3 }) }))], hidden: new Set(hidden2.map((f) => f.id)), cfg, repos, sources: sources.map((x) => {
+      let had;
+      return { path: x.path, id: x.id, ...x.stuck ? { stuck: true } : {}, shared: () => had ??= onceShared(x) };
+    }) });
   } catch (e) {
     notes.push(`The history of findings could not be saved: ${quote(e.message, 120)}.`);
   }
-  const result = { at: (/* @__PURE__ */ new Date()).toISOString(), findings: sortFindings(shown2), notes, firstRun, ignored: unique.length - shown2.length };
+  const result = { at: (/* @__PURE__ */ new Date()).toISOString(), findings: sortFindings(shown2), notes, sources: sources.map((x) => ({ project: basename10(x.path), say: x.say })), firstRun, ignored: unique.length - shown2.length };
+  dropCopies(sources.flatMap((x) => x.uses));
   if (save2) {
     saveScan(result);
     savePage(result);
@@ -5555,7 +5783,7 @@ var drop2 = (done) => {
 };
 async function applyPlugin(f, run3 = claude, say2 = console.log) {
   const cfg = loadConfig(), want = f.plugin, market = want.id.slice(want.id.lastIndexOf("@") + 1);
-  const repos = cfg.repos.filter((r) => existsSync11(r));
+  const repos = cfg.repos.filter((r) => existsSync13(r));
   say2("Checking that the update is still the one you reviewed\u2026");
   const before = inventory(repos), only = { ...before, plugins: before.plugins.filter((p) => p.id === want.id) };
   const again = (await checkPlugins(only, cfg)).find((x) => x.plugin?.id === want.id);
@@ -5569,7 +5797,7 @@ async function applyPlugin(f, run3 = claude, say2 = console.log) {
   }
   let ok = true;
   for (const i of want.installs) {
-    if (i.projectPath && !existsSync11(i.projectPath)) {
+    if (i.projectPath && !existsSync13(i.projectPath)) {
       say2(`Skipped ${tilde(i.projectPath)}: the folder is missing.`);
       ok = false;
       continue;
@@ -5597,7 +5825,7 @@ async function accept(f, tools = toolSnapshots) {
     allow(key3.slice("scripts:".length), f.scripts, start2 ? "you" : loadBaseline()?.[key3]?.approved_by ?? "you");
     return null;
   }
-  const inv = inventory(loadConfig().repos.filter((r) => existsSync11(r))), keys = f.baselineKeys ?? [], remote = new Set(keys.filter((k) => k.startsWith("tools:")));
+  const inv = inventory(loadConfig().repos.filter((r) => existsSync13(r))), keys = f.baselineKeys ?? [], remote = new Set(keys.filter((k) => k.startsWith("tools:")));
   const items = [...snapshot(inv).items, ...remote.size ? (await tools(inv, remote)).items : []], now = keys.map((k) => items.find((x) => x.key === k));
   if (now.some((s, i) => !s || f.seen && s.hash !== f.seen[keys[i]])) return "Stopped: it has changed again, or can't be read now. Run a check again and review the new state.";
   const base = loadBaseline() ?? {};
@@ -5671,7 +5899,7 @@ function hide(action, args) {
 }
 
 // src/log.ts
-import { existsSync as existsSync12, readFileSync as readFileSync10, writeFileSync as writeFileSync6 } from "node:fs";
+import { existsSync as existsSync14, readFileSync as readFileSync10, writeFileSync as writeFileSync7 } from "node:fs";
 import { hostname } from "node:os";
 var MARK2 = "<!-- Written by MAXME Watch. Changes made by hand are lost. -->";
 var REPO = /^[\w][\w.-]*\/[\w.-]+$/;
@@ -5679,7 +5907,7 @@ var title = (b) => BANDS.find((x) => x.band === b).title;
 var kindTitle = (k) => KINDS2.find(([x]) => x === k)[1];
 var day = (at2) => at2.slice(0, 10);
 var many2 = (n, one3) => `${n} ${one3}${n === 1 ? "" : "s"}`;
-function partOf(h, computer) {
+function partOf2(h, computer) {
   const problems = Object.entries(h.problems).filter(([, p]) => p.how !== "unwatched").map(([key3, p]) => {
     const pull = fixedBy(h, key3);
     const own2 = p.project === "This computer";
@@ -5747,7 +5975,7 @@ function totals(h) {
 var FROM3 = "<!-- watch totals start -->";
 var TO = "<!-- watch totals end -->";
 function putTotals(path, text5) {
-  if (!existsSync12(path)) return stop(`There is no ${path}.`);
+  if (!existsSync14(path)) return stop(`There is no ${path}.`);
   const s = readFileSync10(path, "utf8"), a = s.indexOf(FROM3), b = s.indexOf(TO);
   if (a < 0 || b < a) return stop(`Put these two lines where the table should go, then try again:
 ${FROM3}
@@ -5757,7 +5985,7 @@ ${TO}`);
 ${text5}
 ${s.slice(b)}`;
   if (now === s) return "Nothing changed.";
-  writeFileSync6(path, now);
+  writeFileSync7(path, now);
   return `Updated ${path}. Look at it before you share it.`;
 }
 function api(go, args, input) {
@@ -5796,7 +6024,7 @@ function sendLog(go) {
   try {
     const no = unsafe(go, repo);
     if (no) return done(false, `The private log was not updated. ${no}`);
-    const own2 = `computers/${name}.json`, mine = partOf(h, name), text5 = JSON.stringify(mine, null, 1) + "\n", list5 = api(go, [`repos/${repo}/contents/computers`, "--jq", ".[].name"]), parts3 = [mine];
+    const own2 = `computers/${name}.json`, mine = partOf2(h, name), text5 = JSON.stringify(mine, null, 1) + "\n", list5 = api(go, [`repos/${repo}/contents/computers`, "--jq", ".[].name"]), parts3 = [mine];
     for (const x of (list5 ?? "").split("\n").filter((n) => /^[\w.-]+\.json$/.test(n) && n !== `${name}.json`)) {
       const p = readPart(get2(go, repo, `computers/${x}`)?.text ?? "");
       if (!p) stop(`computers/${x} in ${repo} can't be read.`);
@@ -5885,7 +6113,7 @@ function quietly(said) {
     return r.status === 0;
   };
 }
-async function approveInForms(args, ask2, install2 = applyPlugin, take = accept) {
+async function approveInForms(args, ask3, install2 = applyPlugin, take = accept) {
   const scan2 = loadScan(), numbers = args.length ? [...new Set(args)] : (scan2?.findings ?? []).flatMap((f, i) => canApprove(f) ? [String(i + 1)] : []);
   if (!args.length && scan2 && !numbers.length) return "Nothing in the last check waits for your approval.";
   const items = (numbers.length ? pick2(scan2, numbers) : pick2(scan2, [])).map((f, i) => ({ n: Number(numbers[i]), f, text: about(f, Number(numbers[i])) }));
@@ -5930,10 +6158,10 @@ async function approveInForms(args, ask2, install2 = applyPlugin, take = accept)
   };
   const show2 = async (text5, fields) => {
     const all2 = parts2(text5);
-    for (const [p, part] of all2.slice(0, -1).entries()) if ((await ask2(`${part}
+    for (const [p, part] of all2.slice(0, -1).entries()) if ((await ask3(`${part}
 
 (Part ${p + 1} of ${all2.length})`, { go: choice("Next", [READ_ON, STOP]) }))?.go !== READ_ON) return null;
-    return ask2(all2.at(-1), fields);
+    return ask3(all2.at(-1), fields);
   };
   let single = items;
   if (items.length > 1) {
@@ -5972,7 +6200,7 @@ ${some.map((i) => i.text).join("\n\n")}`, Object.fromEntries(some.map((i) => [`f
 ${line(`approve ${numbers.join(" ")}`)}`;
   return [`${done} done, ${left} left.${left ? " To go on: /maxme-watch:approve" : ""}`, ...said].join("\n");
 }
-async function stopInForm(ask2) {
+async function stopInForm(ask3) {
   const c = loadConfig();
   const all2 = new Map([
     ...c.daily ? [["The daily check", () => {
@@ -6002,7 +6230,7 @@ async function stopInForm(ask2) {
     }])
   ]);
   if (!all2.size) return "There is nothing to stop: the daily check is off, and you added nothing.";
-  const a = await ask2("What should Watch stop checking?", { what: choice("Stop", [NOTHING, ...all2.keys()]) }), stop2 = all2.get(a?.what ?? "");
+  const a = await ask3("What should Watch stop checking?", { what: choice("Stop", [NOTHING, ...all2.keys()]) }), stop2 = all2.get(a?.what ?? "");
   if (!stop2) return a ? "Nothing was changed." : `Nothing was changed. If you didn't see a form, these do the same in a terminal:
 ${line("daily off")}
 ${line("remove <folder>")}`;
@@ -6010,7 +6238,7 @@ ${line("remove <folder>")}`;
   saveConfig(c);
   return `Stopped: ${a.what}`;
 }
-async function autoInForm(ask2, why = unfit) {
+async function autoInForm(ask3, why = unfit) {
   const c = loadConfig(), off = c.repos.filter((r) => !(c.auto ?? []).includes(r)), not = off.flatMap((r) => {
     const w = why(r);
     return w ? [[r, w]] : [];
@@ -6019,31 +6247,31 @@ async function autoInForm(ask2, why = unfit) {
 Not offered:
 ${not.map(([r, w]) => `- ${tilde(r)}: ${w}`).join("\n")}` : "";
   if (!all2.size) return not.length ? `There is no project where Watch can do this.${others}` : c.repos.length ? "Automatic pull requests are on for every project you watch. To turn them off: /maxme-watch:stop" : "No project is watched yet. Add one first: /maxme-watch:check <folder>";
-  const a = await ask2("In which project may Watch open pull requests by itself? It takes small package updates only, tests them on this computer in a copy of the project, and never merges.", { what: choice("Project", [NOTHING, ...all2.keys()]) }), p = all2.get(a?.what ?? "");
+  const a = await ask3("In which project may Watch open pull requests by itself? It takes small package updates only, tests them on this computer in a copy of the project, and never merges.", { what: choice("Project", [NOTHING, ...all2.keys()]) }), p = all2.get(a?.what ?? "");
   if (!p) return a ? `Nothing was changed.${others}` : `Nothing was changed. If you didn't see a form, this does the same in a terminal:
 ${line("fix auto on <folder>")}`;
   saveConfig({ ...c, auto: [...c.auto ?? [], p] });
   return `Automatic pull requests are on for ${tilde(p)}. ${c.daily ? "The next daily check starts with it." : "The daily check is off, so they are only made when you ask Claude to run them after a check."} To turn them off: /maxme-watch:stop${others}`;
 }
-async function logInForm(repo, ask2, tools = {}) {
+async function logInForm(repo, ask3, tools = {}) {
   if (!repo) return "Which repository? Create an empty private one on GitHub, then type: /maxme-watch:approve log <owner/name>";
   const no = (tools.check ?? ((r) => unsafe(run, r)))(repo);
   if (no) return no;
-  const yes = `Yes, to ${repo}`, a = await ask2(`May Watch write its log to ${repo} after each check? It lists open and fixed problems by project, never a key or file. Everyone with access to it can read it.`, { what: choice("Private log", [NOTHING, yes]) });
+  const yes = `Yes, to ${repo}`, a = await ask3(`May Watch write its log to ${repo} after each check? It lists open and fixed problems by project, never a key or file. Everyone with access to it can read it.`, { what: choice("Private log", [NOTHING, yes]) });
   if (a?.what !== yes) return a ? "Nothing was changed." : `Nothing was changed. If you didn't see a form, this does the same in a terminal:
 ${line(`log on ${repo}`)}`;
   const c = loadConfig();
   saveConfig({ ...c, log: { repo, name: c.log?.name ?? logName() } });
   return `The private log is on. ${loadHistory() ? (tools.send ?? (() => sendLog(run)))() : "It starts with the next check."} To turn it off: /maxme-watch:stop`;
 }
-async function runForPerson(action, args, ask2) {
+async function runForPerson(action, args, ask3) {
   return `This is Watch's answer, not an error.
-${await answerFor(action, args, ask2)}`;
+${await answerFor(action, args, ask3)}`;
 }
-async function answerFor(action, args, ask2) {
+async function answerFor(action, args, ask3) {
   const numbers = args.split(/[\s,]+/).filter(Boolean);
   try {
-    return action === "stop" ? await stopInForm(ask2) : numbers[0] === "auto" ? await autoInForm(ask2) : numbers[0] === "log" ? await logInForm(numbers[1], ask2) : await approveInForms(numbers, ask2);
+    return action === "stop" ? await stopInForm(ask3) : numbers[0] === "auto" ? await autoInForm(ask3) : numbers[0] === "log" ? await logInForm(numbers[1], ask3) : await approveInForms(numbers, ask3);
   } catch (e) {
     if (!(e instanceof CutOff)) return e.message;
     return `The terminal version of Claude Code cuts off a form this long, so you weren't asked. The Claude app shows it whole. Here, paste this line in a terminal:
@@ -6056,7 +6284,7 @@ var TOOL = { name: "user_form", description: "Opens a form for the user. Only fo
 function server(send, terminal = inTerminalVersion(), run3 = runForPerson) {
   const waiting2 = /* @__PURE__ */ new Map();
   let forms = false, open3 = false, next = 0;
-  const ask2 = async (message, properties) => {
+  const ask3 = async (message, properties) => {
     if (!forms) return null;
     if (!showsWhole(message, terminal)) throw new CutOff();
     const id = `form-${++next}`;
@@ -6087,7 +6315,7 @@ function server(send, terminal = inTerminalVersion(), run3 = runForPerson) {
       if (!open3) {
         open3 = true;
         try {
-          reason = await run3(String(a.action), String(a.args ?? ""), ask2);
+          reason = await run3(String(a.action), String(a.args ?? ""), ask3);
         } catch (e) {
           reason = e.message;
         } finally {
@@ -6119,8 +6347,8 @@ import { readFileSync as readFileSync11 } from "node:fs";
 import { resolve as resolve4 } from "node:path";
 
 // src/daily.ts
-import { mkdirSync as mkdirSync6, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync7 } from "node:fs";
-import { join as join16 } from "node:path";
+import { mkdirSync as mkdirSync7, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join18 } from "node:path";
 var key2 = (f) => f.outcome === "update" ? `${f.id}\0${f.new_powers?.length ?? 0}${f.new_behaviour?.some((d) => d.strong) ? "\0serious" : ""}` : `${f.id}\0${fingerprint(f)}`;
 var keysOf = (f) => f.marks?.map((m) => `${f.id}\0${m}`) ?? [key2(f)];
 var isNews = (f) => ["security", "deadline", "affects", "broken", "update"].includes(f.outcome) || f.id.startsWith("changed:tools:") || f.id.startsWith("scripts-start:");
@@ -6140,15 +6368,15 @@ function isDue(now = /* @__PURE__ */ new Date()) {
   return ![loadDaily()?.at, loadScan()?.at].some((at2) => at2 && sameDay(at2, now));
 }
 function claim(now = Date.now()) {
-  const lock2 = join16(stateDir(), "daily.lock");
+  const lock2 = join18(stateDir(), "daily.lock");
   try {
-    if (now - statSync4(lock2).mtimeMs < 36e5) return false;
-    rmSync5(lock2, { force: true });
+    if (now - statSync5(lock2).mtimeMs < 36e5) return false;
+    rmSync6(lock2, { force: true });
   } catch {
   }
   try {
-    mkdirSync6(stateDir(), { recursive: true, mode: 448 });
-    writeFileSync7(lock2, "", { flag: "wx", mode: 384 });
+    mkdirSync7(stateDir(), { recursive: true, mode: 448 });
+    writeFileSync8(lock2, "", { flag: "wx", mode: 384 });
     return true;
   } catch {
     return false;
@@ -6311,7 +6539,7 @@ Its own files are in ${tilde(stateDir())}.
 async function main([cmd, ...args]) {
   const cfg = loadConfig(), json = args.includes("--json"), folder = (p) => {
     const full = resolve5(p.replace(/^~(?=\/|$)/, homedir9()));
-    return existsSync13(full) ? realpathSync4(full) : full;
+    return existsSync15(full) ? realpathSync4(full) : full;
   };
   switch (cmd) {
     case "check": {
@@ -6355,7 +6583,7 @@ ${sent}
       }
       for (const a of args) {
         const f = folder(a);
-        if (!existsSync13(f) || !statSync5(f).isDirectory()) {
+        if (!existsSync15(f) || !statSync6(f).isDirectory()) {
           console.error(`Not a folder: ${a}`);
           return 2;
         }

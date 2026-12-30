@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import { tally } from "./behaviour.js";
 import { checkModels, checkVendors, retirements } from "./api.js";
 import { checkClis } from "./clis.js";
@@ -10,17 +11,19 @@ import { checkLogins, checkSecrets } from "./code.js";
 import { checkDatabases } from "./database.js";
 import { checkExposed } from "./exposed.js";
 import { loadHistory, record } from "./history.js";
+import { dropCopies } from "./github.js";
 import { inventory } from "./inventory.js";
 import { toolSnapshots } from "./remote.js";
 import { checkPackages } from "./packages.js";
 import { checkScripts, readPages } from "./pages.js";
 import { readRepo, type Repo } from "./repos.js";
 import { savePage } from "./page.js";
-import { checkRisky } from "./risky.js";
+import { checkEnv, checkRisky } from "./risky.js";
 import { checkRoutes } from "./routes.js";
 import { checkKeys } from "./sitekeys.js";
 import { isOpen, rate } from "./score.js";
 import { checkSites } from "./sites.js";
+import { findSources, onceShared, onlyHere } from "./sources.js";
 import { adopt, startingPoint } from "./startup.js";
 import { isHidden, loadBaseline, loadConfig, loadDecisions, saveBaseline, saveScan, type Config, type Scan } from "./state.js";
 import { changedSince, checkMcp, checkPlugins, checkSkills, snapshot, type Snapshot } from "./tooling.js";
@@ -45,7 +48,7 @@ async function guarded(name: string, check: Finding["check"], job: () => Promise
   try { return await job(); } catch (e) { return [{ id: `unknown:check:${name}`, check, item: name, change: `Not checked: this check stopped with an error (${(e as Error).message.slice(0, 120)})`, outcome: "unknown", action: "review", checked_at: today() }]; }
 }
 
-export async function scan(cfg: Config = loadConfig(), save = true): Promise<Scan> {
+export async function scan(cfg: Config = loadConfig(), save = true, find = findSources): Promise<Scan> {
   const notes: string[] = [], findings: Finding[] = [];
   const present = cfg.repos.filter((r) => existsSync(r));
   for (const r of cfg.repos.filter((x) => !present.includes(x))) findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder is missing", outcome: "unknown", action: "review", checked_at: today(), next: `Stop watching it with: watch remove ${tilde(r)}` });
@@ -60,9 +63,9 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
   findings.push(...startingPoint(present, base, now.items));
   for (const p of [...inv.problems, ...now.problems]) findings.push({ id: `unknown:read:${p}`, check: "tooling", item: "your Claude setup", change: `Not checked: ${p}`, outcome: "unknown", action: "review", checked_at: today() });
 
-  const repos: Repo[] = [];
+  const repos: Repo[] = [], mine: Repo[] = [], sources = await find(present);
   for (const r of present) {
-    try { const repo = readRepo(r); repos.push(repo); for (const p of repo.problems) findings.push({ id: `unknown:${r}:${p}`, check: "package", item: repo.name, change: `Not checked: ${p}`, outcome: "unknown", action: "review", checked_at: today() }); }
+    try { const from = sources.find((x) => x.path === r)!, repo = readRepo(r, from.parts), extra = onlyHere(from); repos.push(repo); if (extra) mine.push(extra); if (from.stuck) findings.push({ id: `unknown:source:${r}`, check: "package", item: repo.name, change: `Not checked on GitHub: read from ${from.say}`, outcome: "unknown", action: "review", checked_at: today(), next: "What this computer has can be older or newer than GitHub, so nothing here counts as fixed this time." }); for (const p of repo.problems) findings.push({ id: `unknown:${r}:${p}`, check: "package", item: repo.name, change: `Not checked: ${p}`, outcome: "unknown", action: "review", checked_at: today() }); }
     catch { findings.push({ id: `unknown:repo:${r}`, check: "package", item: tilde(r), change: "Not checked: the folder could not be read", outcome: "unknown", action: "review", checked_at: today() }); }
   }
 
@@ -84,12 +87,12 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
       return [...changedSince(known, r.items.filter((s) => known[s.key])), ...r.findings];
     }),
     guarded("packages", "package", async () => { const r = await checkPackages(repos, cfg); notes.push(...r.notes); return r.findings; }),
-    guarded("keys and passwords in code", "code", async () => checkSecrets(repos)),
+    guarded("keys and passwords in code", "code", async () => checkSecrets([...repos, ...mine])),
     guarded("keys left on this computer", "computer", () => checkComputer()),
     guarded("login cookies", "code", async () => checkLogins(repos)),
     guarded("API addresses", "code", async () => checkRoutes(repos)),
     guarded("database rules", "code", async () => checkDatabases(repos)),
-    guarded("risky settings and code", "code", async () => checkRisky(repos)),
+    guarded("risky settings and code", "code", async () => [...checkRisky(repos), ...mine.flatMap(checkEnv)]),
     guarded("GitHub Actions", "code", async () => checkWorkflows(repos)),
     guarded("waiting time for new packages", "package", () => checkCooldown(repos)),
     guarded("websites", "site", () => checkSites(cfg.sites, fetch, async (home) => { const pages = await readPages(home); return [...(await checkScripts(home, fetch, pages)), ...(await checkKeys(home, pages)), ...(await checkExposed(home))]; })),
@@ -100,7 +103,7 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
   if (findings.some((f) => f.new_behaviour)) notes.push("What a script does was found by reading it, not by running it. A script can hide things, so an empty list doesn't mean that it is safe.");
   notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
-  if (repos.length) notes.push("The checks of your own code look for known patterns in the current files. They can miss things, and they don't read git history.");
+  if (repos.length) notes.push("The checks of your own code look for known patterns in the current files, on GitHub's main branch where a project has one. Files that only this computer has are only searched for keys. They can miss things, and they don't read git history.");
   notes.push("Keys left on this computer were looked for in command history, Claude Code's saved chats and the settings of a few AI tools, not on the whole disk.");
   if (!cfg.sites.length) notes.push("No websites are being watched. Add one of yours with: site add <address>.");
   else notes.push("On your websites, Watch reads up to 20 pages each and their own script files, and asks for a short list of file names. It misses code that other code adds later, code hidden from checks like this one, and files with other names.");
@@ -115,9 +118,10 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
   for (const f of shown) f.rating = rate(f, { sites: cfg.sites.map(hostOf), open });
   if (cfg.log && loadHistory()?.sent?.ok === false) notes.push(`${quote(loadHistory()!.sent!.say, 300)} (${loadHistory()!.sent!.at.slice(0, 10)})`);
   const hidden = unique.filter((f) => f.outcome !== "ignore" && !shown.includes(f));
-  try { record({ at: new Date().toISOString(), findings: [...shown, ...hidden.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open }) }))], hidden: new Set(hidden.map((f) => f.id)), cfg, repos }); }
+  try { record({ at: new Date().toISOString(), findings: [...shown, ...hidden.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open }) }))], hidden: new Set(hidden.map((f) => f.id)), cfg, repos, sources: sources.map((x) => { let had: Set<string> | undefined; return { path: x.path, id: x.id, ...(x.stuck ? { stuck: true } : {}), shared: () => (had ??= onceShared(x)) }; }) }); }
   catch (e) { notes.push(`The history of findings could not be saved: ${quote((e as Error).message, 120)}.`); }
-  const result: Scan = { at: new Date().toISOString(), findings: sortFindings(shown), notes, firstRun, ignored: unique.length - shown.length };
+  const result: Scan = { at: new Date().toISOString(), findings: sortFindings(shown), notes, sources: sources.map((x) => ({ project: basename(x.path), say: x.say })), firstRun, ignored: unique.length - shown.length };
+  dropCopies(sources.flatMap((x) => x.uses));
   if (save) { saveScan(result); savePage(result); }
   return result;
 }

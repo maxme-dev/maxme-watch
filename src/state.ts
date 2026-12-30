@@ -14,7 +14,7 @@ export interface Config { repos: string[]; private: string[]; exclude: string[];
 /** The last automatic fix in a project. `tried` holds the findings that are not tried again. */
 export interface Auto { at: string; state: "running" | "opened" | "failed" | "later"; say: string; tried: string[]; pr?: string; name?: string; branch?: string }
 export interface Decision { action: "ignore" | "snooze"; until?: string; fingerprint: string; at: string }
-export interface Scan { at: string; findings: Finding[]; notes: string[]; firstRun: boolean; ignored: number }
+export interface Scan { at: string; findings: Finding[]; notes: string[]; /** Where each project was read from. Only for the report on this computer. */ sources?: { project: string; say: string }[]; firstRun: boolean; ignored: number }
 
 const file = (name: string) => join(stateDir(), name);
 const strings = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);

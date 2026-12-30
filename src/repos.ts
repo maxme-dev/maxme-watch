@@ -6,12 +6,15 @@ import type { Locked } from "./net.js";
 import type { Match } from "./types.js";
 import { isObject } from "./util.js";
 
-const SKIP = new Set(["node_modules", ".git", "dist", "build", "out", ".next", ".vercel", ".turbo", "coverage", "vendor", ".venv", "venv", "__pycache__", "target", ".maxme", ".axme-code"]);
+export const SKIP = new Set(["node_modules", ".git", "dist", "build", "out", ".next", ".vercel", ".turbo", "coverage", "vendor", ".venv", "venv", "__pycache__", "target", ".maxme", ".axme-code"]);
 export const LOCKS = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "uv.lock", "poetry.lock"]);
 
 const AGENT_SKILLS = /(^|\/)\.(?:claude|cursor|codex|agents|gemini|windsurf)\/(?:skills|plugins)\//;
 /** Practice material: examples that come with an agent skill, and test fixtures. Your project doesn't run it. A skill's own scripts and packages do run, so those still count. */
 export const isSample = (file: string) => /(^|\/)(?:__fixtures__|fixtures?|testdata)\//i.test(file) || (AGENT_SKILLS.test(file) && /(?:^|[/_.-])(?:samples?|examples?|fixtures?|demo|mocks?|tests?|test-project|templates?)(?=[/_.-]|$)/i.test(file.replace(AGENT_SKILLS, "/")));
+
+/** Whether a file is the project's own, not something built or installed. */
+export const shareable = (f: string) => /^\.github\//.test(f) || !f.split("/").slice(0, -1).some((d) => SKIP.has(d));
 
 /** Files git knows or would add; without git, a plain walk. Relative paths. */
 export function projectFiles(root: string): { files: string[]; git: boolean } {
@@ -23,15 +26,33 @@ export function projectFiles(root: string): { files: string[]; git: boolean } {
     const walk = (dir: string) => { for (const e of readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(join(dir, e.name)); } else if (e.isFile()) files!.push(relative(root, join(dir, e.name)).split(sep).join("/")); } };
     walk(root);
   }
-  return { git, files: files.filter((f) => /^\.github\//.test(f) || !f.split("/").slice(0, -1).some((d) => SKIP.has(d))) };
+  return { git, files: files.filter(shareable) };
 }
 
-function text(root: string, file: string, max: number): string | undefined {
-  try { const st = lstatSync(join(root, file)); return st.isFile() && st.size <= max ? readFileSync(join(root, file), "utf8") : undefined; } catch { return undefined; }
+/** A folder in the project that is read from somewhere else, such as Watch's copy of GitHub's main branch. "" is the whole project. Without a `dir` it isn't read, because the same project is read already, unless `here` says to read it from this computer after all. */
+export interface Part { at: string; dir?: string; here?: true; branch: string }
+type Placed = Pick<Repo, "path" | "parts">;
+const partOf = (parts: Part[], file: string) => parts.filter((p) => !p.at || file.startsWith(`${p.at}/`)).sort((a, b) => b.at.length - a.at.length)[0];
+/** Where a file of the project is on this disk. */
+export function placeOf(repo: Placed, file: string): string {
+  const p = partOf(repo.parts ?? [], file);
+  return p?.dir ? join(p.dir, p.at ? file.slice(p.at.length + 1) : file) : join(repo.path, file);
+}
+
+/** The files of a project, from every place that it is read from. */
+function filesOf(path: string, parts: Part[]): { files: string[]; git: boolean } {
+  const whole = parts.find((p) => !p.at && p.dir);
+  if (whole) return projectFiles(whole.dir!);
+  const here = projectFiles(path);
+  return { git: here.git, files: [...here.files.filter((f) => { const p = partOf(parts, f); return !p || p.here; }), ...parts.flatMap((p) => (p.dir ? projectFiles(p.dir).files.map((f) => `${p.at}/${f}`).filter((f) => partOf(parts, f) === p) : []))] };
+}
+
+function text(repo: Placed, file: string, max: number): string | undefined {
+  try { const at = placeOf(repo, file), st = lstatSync(at); return st.isFile() && st.size <= max ? readFileSync(at, "utf8") : undefined; } catch { return undefined; }
 }
 
 export interface Dep extends Locked { file: string; dev: boolean; exact: boolean }
-export interface Repo { path: string; name: string; /** Whether git says which files are shared. */ git: boolean; files: string[]; direct: Dep[]; locked: Locked[]; names: Set<string>; problems: string[] }
+export interface Repo { path: string; name: string; /** What is read from somewhere else than `path`. */ parts?: Part[]; /** Whether git says which files are shared. */ git: boolean; files: string[]; direct: Dep[]; locked: Locked[]; names: Set<string>; problems: string[] }
 
 export function parseLock(file: string, body: string): { all: Locked[]; direct: Map<string, string> } {
   const all: Locked[] = [], direct = new Map<string, string>(), name = basename(file);
@@ -79,12 +100,12 @@ export function parseLock(file: string, body: string): { all: Locked[]; direct: 
   return { all: [...seen.values()], direct };
 }
 
-export function readRepo(path: string): Repo {
-  const { files, git } = projectFiles(path), repo: Repo = { path, name: basename(path), git, files, direct: [], locked: [], names: new Set(), problems: [] };
+export function readRepo(path: string, parts: Part[] = []): Repo {
+  const { files, git } = filesOf(path, parts), repo: Repo = { path, name: basename(path), ...(parts.length ? { parts } : {}), git, files, direct: [], locked: [], names: new Set(), problems: [] };
   const locks = new Map<string, ReturnType<typeof parseLock>>();
   const mark = <T extends Locked>(p: T, file: string): T => (isSample(file) ? { ...p, sample: true } : p);
   for (const f of files.filter((x) => LOCKS.has(basename(x)))) {
-    const body = text(path, f, 40 << 20);
+    const body = text(repo, f, 40 << 20);
     try { if (body === undefined) throw new Error(); const l = parseLock(f, body); locks.set(f, l); repo.locked.push(...l.all.map((p) => mark(p, f))); } catch { repo.problems.push(`${f} could not be read`); }
   }
   // The lock file next to the manifest, or in the nearest folder above it.
@@ -98,7 +119,7 @@ export function readRepo(path: string): Repo {
   };
   for (const f of files.filter((x) => basename(x) === "package.json")) {
     let j: unknown;
-    try { j = JSON.parse(text(path, f, 2 << 20) ?? ""); } catch { repo.problems.push(`${f} could not be read`); continue; }
+    try { j = JSON.parse(text(repo, f, 2 << 20) ?? ""); } catch { repo.problems.push(`${f} could not be read`); continue; }
     if (!isObject(j)) continue;
     for (const kind of ["dependencies", "devDependencies", "optionalDependencies"]) for (const [name, range] of Object.entries(isObject(j[kind]) ? j[kind] : {})) {
       if (!isSample(f)) repo.names.add(name);
@@ -108,13 +129,13 @@ export function readRepo(path: string): Repo {
       if (!v && min) repo.locked.push(mark({ ecosystem: "npm", name: real?.[1] ?? name, version: min }, f));
     }
   }
-  for (const f of files.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) for (const line of (text(path, f, 2 << 20) ?? "").split(/\r?\n/)) {
+  for (const f of files.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) for (const line of (text(repo, f, 2 << 20) ?? "").split(/\r?\n/)) {
     const m = line.match(/^\s*([\w.-]+)(?:\[[^\]]*\])?\s*==\s*([\w.+!-]+)/), any = line.match(/^\s*([A-Za-z][\w.-]*)/);
     if (any && !isSample(f)) repo.names.add(any[1]);
     if (m) { const d = mark({ ecosystem: "PyPI" as const, name: m[1], version: m[2] }, f); repo.direct.push({ ...d, file: f, dev: /dev|test/.test(basename(f)), exact: true }); repo.locked.push(d); }
   }
   for (const f of files.filter((x) => basename(x) === "pyproject.toml")) {
-    const body = text(path, f, 2 << 20) ?? "", names = new Set<string>();
+    const body = text(repo, f, 2 << 20) ?? "", names = new Set<string>();
     for (const block of body.matchAll(/^(?:dependencies|[\w-]+)\s*=\s*\[([\s\S]*?)^\s*\]|^dependencies\s*=\s*\[(.*)\]/gm)) for (const m of (block[1] ?? block[2] ?? "").matchAll(/["']([A-Za-z][\w.-]*)\s*(?:\[[^\]]*\])?\s*(?:[<>=~!;@ ][^"']*)?["']/g)) names.add(m[1]);
     for (const s of body.matchAll(/^\[tool\.poetry\.(?:group\.\w+\.)?(?:dev-)?dependencies\]\n([\s\S]*?)(?=^\[|(?![\s\S]))/gm)) for (const m of s[1].matchAll(/^([A-Za-z][\w.-]*)\s*=/gm)) if (m[1] !== "python") names.add(m[1]);
     for (const name of names) { const v = lockedVersion(f, name, true); if (v) { if (!isSample(f)) repo.names.add(name); repo.direct.push(mark({ ecosystem: "PyPI", name, version: v, file: f, dev: false, exact: true }, f)); } }
@@ -131,14 +152,14 @@ const CONFIG = new Set([".json", ".jsonc", ".yaml", ".yml", ".toml", ".env", ".i
 
 type Kind = Match["kind"];
 export type Line = { file: string; line: number; kind: Kind };
-export const sourceText = (repo: Repo, file: string) => text(repo.path, file, 1 << 20);
+export const sourceText = (repo: Repo, file: string) => text(repo, file, 1 << 20);
 /** Every line of code and config worth reading. Lock files are left out, and so are whole-line comments and documents unless asked for. */
 export function scanLines(repo: Repo, want: { comments?: boolean; extra?: Set<string> }, see: (line: string, where: Line) => void): void {
   for (const f of repo.files) {
     const base = basename(f), ext = base.startsWith(".env") ? ".env" : extname(base).toLowerCase();
     const doc = want.extra?.has(ext) ?? false;
     if ((!CODE.has(ext) && !CONFIG.has(ext) && !doc) || LOCKS.has(base) || /\.min\.\w+$|\.map$/.test(base)) continue;
-    const body = text(repo.path, f, 1 << 20);
+    const body = text(repo, f, 1 << 20);
     if (!body) continue;
     const test = /(^|\/)(tests?|specs?|__tests__|__mocks__|fixtures?|mocks?|examples?|testdata)\/|[._-](test|spec|fixture|mock)s?\.|(^|\/)test_[^/]*$/i.test(f);
     const kind: Kind = test || isSample(f) ? "test" : doc ? "doc" : CONFIG.has(ext) ? "config" : "live";

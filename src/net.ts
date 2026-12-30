@@ -20,10 +20,12 @@ async function get<T>(url: string, read: (r: Response) => Promise<T>, init: Requ
 export const getJson = <T>(url: string, init: RequestInit = {}, f: Fetch = fetch) => get<T>(url, (r) => r.json() as Promise<T>, init, f);
 export const getText = (url: string, f: Fetch = fetch) => get<string>(url, (r) => r.text(), {}, f);
 
-function git(args: string[], cwd?: string): Promise<{ code: number; out: string }> {
+export function git(args: string[], cwd?: string): Promise<{ code: number; out: string }> {
   // Nothing from a downloaded repo may run: no hooks, no odd transports, no prompts, no large-file filter.
-  const safe = ["-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always", "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.required=false"];
-  return new Promise((done) => execFile("git", [...safe, ...args], { cwd, timeout: 180000, maxBuffer: 32 << 20, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: "ssh -oBatchMode=yes", GIT_LFS_SKIP_SMUDGE: "1" } },
+  const safe = ["-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always", "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false"];
+  // Never the folder that a hook or another git command points to.
+  const { GIT_DIR: _d, GIT_WORK_TREE: _w, GIT_INDEX_FILE: _i, ...env } = process.env;
+  return new Promise((done) => execFile("git", [...safe, ...args], { cwd, timeout: 180000, maxBuffer: 32 << 20, encoding: "utf8", env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", GCM_INTERACTIVE: "never", GIT_SSH_COMMAND: "ssh -oBatchMode=yes", GIT_LFS_SKIP_SMUDGE: "1" } },
     (e, out) => done({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, out: out ?? "" })));
 }
 

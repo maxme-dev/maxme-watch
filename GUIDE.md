@@ -25,6 +25,23 @@ It runs in Claude Code on your computer. In claude.ai chat it can't see your set
 
 The [README](https://github.com/maxme-dev/maxme-watch#what-it-checks) has the full table.
 
+### Where it reads your projects
+
+If a project has an origin on github.com, Watch reads the main branch there, the one GitHub calls the default branch. It keeps a copy of its own and brings it up to date before each check. Your folder stays as it is: Watch doesn't fetch, pull or change branches in it. The end of the report says for each project what was read, for example "GitHub main at 1a2b3c4".
+
+| | Read from |
+| --- | --- |
+| A project on GitHub | Its main branch there. For a folder inside a repository, that folder |
+| A folder that isn't in git but holds several projects | Each project from its own GitHub, everything else from your computer. A second clone of the same project is read once |
+| A project inside another project's folder, with its own git | Your computer |
+| A project without an origin on GitHub, or not in git | Your computer |
+| Files you haven't committed or pushed | Your computer, but only to look for keys and for `.env` files that git would take along |
+| Plugins, hooks, MCP servers, tasks and settings that run on your computer, chats and command history | Your computer |
+
+If GitHub can't be reached, Watch uses its last copy for up to two weeks, and says from which day. After that, or without one, it reads the folder on your computer and lists the project under "Could not check". Then nothing in that project counts as fixed or as new in the history.
+
+Merged isn't always live. Watch doesn't know which commit your website runs. If your site is built from another branch than the default one, a fix counts before it reaches the site.
+
 ### What scripts newly do
 
 When a plugin or skill changes, Watch compares its old and new scripts and lists what is new. These come first, under "Look at this first":
@@ -218,7 +235,8 @@ After each check, also the daily one, Watch brings the page up to date if someth
 - It holds the project, the kind of problem, package names and versions, the level, the dates and the pull request. It never holds a key, or the file where one was found
 - To put more than one computer in one log, turn it on for each of them with the same repository. A project that is on both counts once
 - "Fixed" means that the vulnerable version is gone from the project, or that the same check found nothing this time. A check that failed doesn't count, and neither does a warning that was taken back. What came back is open again
-- Watch reads the project folder on your computer. After you merge a fix on GitHub, it counts once you pull it into that folder
+- A fix counts once it is on the project's main branch on GitHub. You don't have to pull it. For a project that isn't on GitHub, it counts once it is in the folder on your computer
+- When Watch starts to read a project from another place, a vulnerable package counts as fixed only if the old version was on the main branch before. Other problems that are gone then count as unclear, not as fixed
 - It starts with the last report from before the update to 0.14.0. Watch has no record of anything older
 - Updates, changes to your Claude setup and findings only worth knowing are left out
 
@@ -280,6 +298,8 @@ This stops accidents and an over-eager agent. It is not a sandbox: a program alr
 - Tell whether what you had on the first run was safe. It records that as the starting point
 - Tell whether a script is harmful. It looks for known patterns in plugins and skills, so a script that hides well gets through, and an empty list doesn't mean safe. It doesn't read `node_modules`, instructions written for Claude, or scripts that a hook of your own starts
 - Follow every file an AI tool reads. It looks in the main folder of a project, not in folders below it. It doesn't report changes to `CLAUDE.md` or `AGENTS.md`, or a reworded skill in a project, because those change all the time
+- Check your unfinished work for anything but keys. On GitHub projects, a problem in your own branch shows up after you merge it
+- Know whether a merged fix is live
 - Decide whether a fix is right. It shows what your tests say. Read the pull request before you merge
 - Prove that an API change is safe for you. It looks for the names an entry mentions, so it misses changes described only in words, and calls built from variables
 - Replace a security review. The checks of your own code look for known patterns, so they can miss a problem or report one that isn't there. A finding marked "Less certain" needs a look at the code

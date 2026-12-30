@@ -15,7 +15,7 @@ export interface Problem { /** One finding it came from. Holds paths, so it neve
 /** A pull request that Watch opened, and the problems it is about. */
 export interface Pull { url: string; project: string; keys: string[]; alone?: boolean; state?: "MERGED" | "CLOSED"; /** What made the change: a kind of fix, or "hand" when Claude wrote it. */ by?: By; opened?: string; ended?: string; /** The commit it was opened with, and whether another was merged. */ head?: string; edited?: boolean }
 export type By = "package" | "pin" | "wait" | "hand";
-export interface History { since: string; /** The version of Watch that looked last. */ watch: string; problems: Record<string, Problem>; pulls: Pull[]; /** The last try to update the private log. */ sent?: { at: string; ok: boolean; say: string } }
+export interface History { since: string; /** The version of Watch that looked last. */ watch: string; problems: Record<string, Problem>; pulls: Pull[]; /** Where each project was read from last time. */ sources?: Record<string, string>; /** The last try to update the private log. */ sent?: { at: string; ok: boolean; say: string } }
 
 const file = () => join(stateDir(), "history.json");
 export function loadHistory(): History | undefined {
@@ -58,7 +58,7 @@ function collect(findings: Finding[], hidden: Set<string>): Map<string, Omit<Pro
   return out;
 }
 
-export interface Seen { at: string; /** Everything the check found, before what you hid was taken out. */ findings: Finding[]; hidden: Set<string>; cfg: Pick<Config, "repos" | "sites" | "clouds">; repos: { name: string; path: string; locked: Locked[] }[] }
+export interface Seen { at: string; /** Everything the check found, before what you hid was taken out. */ findings: Finding[]; hidden: Set<string>; cfg: Pick<Config, "repos" | "sites" | "clouds">; repos: { name: string; path: string; locked: Locked[] }[]; /** Where each project was read from. `stuck`: it should have been GitHub. `shared`: versions that were on its main branch once. */ sources?: { path: string; id: string; stuck?: boolean; shared: () => Set<string> }[] }
 
 /** Whether this check could have seen the problem. One that failed says nothing. */
 function looked(p: Problem, s: Seen): boolean {
@@ -83,13 +83,21 @@ function watched(p: Problem, s: Seen): boolean {
   return p.id.startsWith("left:") || s.cfg.repos.some((r) => basename(r) === p.project);
 }
 
+type Places = NonNullable<Seen["sources"]>;
+/** Where the project of a problem is read from now, when that is another place than last time. Only for problems in its files. */
+const moved = (h: History, s: Seen, p: Pick<Problem, "id" | "project">): Places => (SITE.test(p.id) || /^(?:cloud|left):/.test(p.id) ? [] : (s.sources ?? []).filter((x) => basename(x.path) === p.project && x.id !== (h.sources?.[x.path] ?? "computer")));
+/** GitHub could not be read this time. What this computer has says nothing about what is on it. */
+const blind = (h: History, from: Places) => from.some((x) => x.stuck && h.sources?.[x.path]);
+
 /** How a problem that this check didn't find went away. */
-function ending(key: string, p: Problem, s: Seen, sameWatch: boolean): How {
+function ending(key: string, p: Problem, s: Seen, sameWatch: boolean, from: Places): How {
   if (p.versions) {
     const name = key.slice(key.indexOf(":") + 1, key.indexOf("\0")), still = s.repos.filter((r) => r.name === p.project).flatMap((r) => real(r.locked));
     // The version is still there, so the warning was taken back, or the package counts as private now.
-    return p.versions.some((v) => still.includes(`${name}@${v}`)) ? "unclear" : "fixed";
+    return p.versions.some((v) => still.includes(`${name}@${v}`) || (from.length && !from.some((x) => x.shared().has(`${name}@${v}`)))) ? "unclear" : "fixed";
   }
+  // Read from another place now, so what is gone may never have been there.
+  if (from.length) return "unclear";
   // Old chats are deleted by themselves, and a new version of Watch can look for other things.
   return sameWatch && !p.id.startsWith("left:") ? "fixed" : "unclear";
 }
@@ -98,17 +106,20 @@ function ending(key: string, p: Problem, s: Seen, sameWatch: boolean): How {
 export function add(h: History, s: Seen): History {
   const now = collect(s.findings, s.hidden), problems = { ...h.problems };
   for (const [key, p] of now) {
-    const had = problems[key];
-    // One that came back was never really gone.
-    const back = (had?.back ?? 0) + (had?.gone && had.how === "fixed" ? 1 : 0);
+    const had = problems[key], from = moved(h, s, p);
+    if (blind(h, from)) continue;
+    // One that came back was never really gone. Seen in another place than last time, it may never have left.
+    const back = (had?.back ?? 0) + (had?.gone && had.how === "fixed" && !from.length ? 1 : 0);
     problems[key] = { ...p, first: had?.first ?? s.at, ...(back ? { back } : {}) };
   }
   for (const [key, p] of Object.entries(problems)) {
-    if (now.has(key) || p.gone) continue;
+    const from = moved(h, s, p);
+    if (now.has(key) || p.gone || blind(h, from)) continue;
     if (!watched(p, s)) problems[key] = { ...p, gone: s.at, how: "unwatched" };
-    else if (looked(p, s)) problems[key] = { ...p, gone: s.at, how: ending(key, p, s, h.watch === VERSION) };
+    else if (looked(p, s)) problems[key] = { ...p, gone: s.at, how: ending(key, p, s, h.watch === VERSION, from) };
   }
-  return { ...h, watch: VERSION, problems };
+  const sources = s.sources && Object.fromEntries(s.sources.map((x) => [x.path, (x.stuck && h.sources?.[x.path]) || x.id]));
+  return { ...h, watch: VERSION, problems, ...(sources ? { sources } : {}) };
 }
 
 /** The first time, it starts from the last report, so that what was fixed since then counts. */
