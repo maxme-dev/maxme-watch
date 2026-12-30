@@ -136,7 +136,7 @@ var isPrivate = (name, patterns) => patterns.some((p) => p.endsWith("*") ? name.
 // src/net.ts
 async function get(url, read4, init, f) {
   try {
-    const r = await f(url, { ...init, headers: { "user-agent": "maxme-watch", ...init.headers }, signal: AbortSignal.timeout(3e4) });
+    const r = await f(url, { ...init, headers: { "user-agent": "maxwatch", ...init.headers }, signal: AbortSignal.timeout(3e4) });
     if (!r.ok) return { ok: false, error: `HTTP ${r.status}`, missing: r.status === 404 };
     return { ok: true, value: await read4(r) };
   } catch (e) {
@@ -1658,10 +1658,10 @@ ${before}` : addLine(before, set.line, "table" in set ? set.table : void 0));
 import { basename as basename3, join as join7 } from "node:path";
 
 // src/mcp.ts
-var VERSION = "0.18.0";
+var VERSION = "0.19.0";
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
-var CLIENT = { name: "maxme-watch", version: VERSION };
+var CLIENT = { name: "maxwatch", version: VERSION };
 var LIMIT = 8 * 1024 * 1024;
 var canon = (x) => Array.isArray(x) ? x.map(canon) : isObject(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x;
 async function read(r, id) {
@@ -1703,7 +1703,7 @@ async function listTools(url, f = fetch) {
   let id = 0;
   const post = async (method, params, headers, note = false) => {
     const mine = ++id;
-    const r = await f(url, { method: "POST", signal: AbortSignal.timeout(2e4), headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "maxme-watch", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", ...note ? {} : { id: mine }, method, params }) });
+    const r = await f(url, { method: "POST", signal: AbortSignal.timeout(2e4), headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "maxwatch", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", ...note ? {} : { id: mine }, method, params }) });
     if (note) {
       await r.body?.cancel();
       return { status: r.status };
@@ -1871,10 +1871,10 @@ function who(f) {
   return r.kind === "package" || r.kind === "change" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
 }
 var WHO = {
-  watch: (n) => `Watch can prepare it: /maxme-watch:fix ${n}`,
-  agree: (n) => `Watch prepares a draft after you agree the plan: /maxme-watch:fix ${n}`,
+  watch: (n) => `Watch can prepare it: /maxwatch:fix ${n}`,
+  agree: (n) => `Watch prepares a draft after you agree the plan: /maxwatch:fix ${n}`,
   you: () => "You",
-  approve: (n) => `You decide: /maxme-watch:approve ${n}`,
+  approve: (n) => `You decide: /maxwatch:approve ${n}`,
   none: () => "Nothing to do now"
 };
 var KINDS2 = [["package", "Vulnerable package"], ["key", "Exposed key or file"], ["code", "Risky code"], ["web", "Website or cloud"], ["old", "Old or changing"], ["setup", "Claude and tools"]];
@@ -1986,8 +1986,8 @@ function page(s, autos = []) {
     return `<h3>${esc(name, 100)} (${xs.length})</h3>${small > 1 ? `<p class="dim">${small} of these are small package updates that Watch can prepare.</p>` : ""}${folded(xs)}`;
   });
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MAXME Watch report, ${esc(s.at.slice(0, 10))}</title><style>${font()}${CSS}</style></head>
-<body><main>${LOGO}<h1>MAXME Watch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MaxWatch report, ${esc(s.at.slice(0, 10))}</title><style>${font()}${CSS}</style></head>
+<body><main>${LOGO}<h1>MaxWatch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
 ${s.firstRun ? "<p>This is the first check. What you have now was recorded as the starting point. Watch has not judged whether it is safe.</p>" : ""}
 ${missed(s) ? `<p class="lead"><b>${missed(s)}</b></p>` : ""}
 ${rated.length ? `<div class="bar" aria-hidden="true">${BANDS.map((b) => {
@@ -3575,7 +3575,7 @@ function prBody(fix2, note, files, added, removed) {
   const tests = files.filter((x) => /(^|\/)(tests?|specs?|__tests__|e2e)\/|[._-](test|spec)\.|(^|\/)test_[^/]*$/i.test(x));
   if (tests.length) out.push("", `This also changes tests: ${tests.slice(0, 10).map((x) => quote(x, 120)).join(", ")}`);
   for (const n of t.notes) out.push("", quote(n, 400));
-  out.push("", "---", `Prepared ${fix2.alone ? "automatically " : ""}with [MAXME Watch](https://github.com/maxme-dev/maxme-watch). Read it before you merge. Merging may put a site live.`);
+  out.push("", "---", `Prepared ${fix2.alone ? "automatically " : ""}with [MaxWatch](https://github.com/maxme-dev/maxwatch). Read it before you merge. Merging may put a site live.`);
   return out.join("\n") + "\n";
 }
 var tested = (fix2) => fix2.checks.some((c) => /(^|: )test$|^pytest$/.test(c.label) && fix2.tested?.after[c.label] === "passed");
@@ -3597,7 +3597,7 @@ function pullRequest(fix2, title2, note, go, say2) {
     as.push("-c", `user.email=${me}`);
     say2("The project is public, so the commit uses your GitHub no-reply address.");
   }
-  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) g.must(...as, "commit", "-q", "-m", head2, "-m", "Prepared with MAXME Watch.");
+  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) g.must(...as, "commit", "-q", "-m", head2, "-m", "Prepared with MaxWatch.");
   if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) stop(`A commit hook changed the files. Test again: fix test ${fix2.name}`);
   const kept = `The fix is committed on ${fix2.branch}, on this computer only.`;
   if (!fix2.github) return say2(`${kept} This project has no origin on github.com, so Watch can't open a pull request.`);
@@ -3786,7 +3786,7 @@ async function one(project, fs, byHand, go, get3, say2, now) {
     const bad = worse(full.before, full.tested.after);
     if (bad.length) {
       discard(fix2, go);
-      return { at: at2, state: "failed", say: `Worked before the updates and doesn't after: ${bad.join(", ")}. No pull request was opened. Try them one by one with /maxme-watch:fix.`, tried };
+      return { at: at2, state: "failed", say: `Worked before the updates and doesn't after: ${bad.join(", ")}. No pull request was opened. Try them one by one with /maxwatch:fix.`, tried };
     }
     pullRequest(full, void 0, left.length ? `Left out, because they need a person:
 
@@ -3913,7 +3913,7 @@ async function auto(args, folder, change, tools = {}) {
     return 2;
   }
   const known2 = loadAutos();
-  say2(list5.length ? list5.map((p) => `${tilde(p)}: ${known2[p] ? `${known2[p].say}${known2[p].pr ? ` ${known2[p].pr}` : ""}` : "on, nothing done yet"}`).join("\n") : "Automatic pull requests are off everywhere. Turn them on for one project: /maxme-watch:approve auto");
+  say2(list5.length ? list5.map((p) => `${tilde(p)}: ${known2[p] ? `${known2[p].say}${known2[p].pr ? ` ${known2[p].pr}` : ""}` : "on, nothing done yet"}`).join("\n") : "Automatic pull requests are off everywhere. Turn them on for one project: /maxwatch:approve auto");
   return 0;
 }
 
@@ -4061,7 +4061,7 @@ async function checkSites(sites, f = fetch, more = async () => []) {
     try {
       let url = `${site}/`, r;
       for (let hop = 0; hop < 6; hop++) {
-        r = await f(url, { redirect: "manual", signal: AbortSignal.timeout(2e4), headers: { "user-agent": "maxme-watch", accept: "text/html" } });
+        r = await f(url, { redirect: "manual", signal: AbortSignal.timeout(2e4), headers: { "user-agent": "maxwatch", accept: "text/html" } });
         const to = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
         if (!to) break;
         await r.body?.cancel();
@@ -4171,7 +4171,7 @@ async function open(url, f) {
   try {
     let to = url;
     for (let hop = 0; hop < 4; hop++) {
-      const r = await f(to, { redirect: "manual", signal: AbortSignal.timeout(2e4), headers: { "user-agent": "maxme-watch", accept: "text/html,application/xml" } });
+      const r = await f(to, { redirect: "manual", signal: AbortSignal.timeout(2e4), headers: { "user-agent": "maxwatch", accept: "text/html,application/xml" } });
       const next = r.status >= 300 && r.status < 400 ? at(r.headers.get("location") ?? "", to) : null;
       if (next) {
         await r.body?.cancel();
@@ -4334,7 +4334,7 @@ function describe(f, n, long = false) {
   return lines.join("\n");
 }
 function digest(s) {
-  const out = [`# MAXME Watch, ${s.at.slice(0, 10)}`, ""];
+  const out = [`# MaxWatch, ${s.at.slice(0, 10)}`, ""];
   if (s.firstRun) out.push("This is the first check. What you have installed now was recorded as the starting point. Watch has not judged whether it is safe.", "");
   const real2 = s.findings.filter((f) => f.outcome !== "unknown").length, unknown3 = s.findings.length - real2;
   out.push(real2 ? `${real2} finding${real2 > 1 ? "s" : ""}${unknown3 ? `, and ${unknown3} thing${unknown3 > 1 ? "s" : ""} that could not be checked` : ""}.` : unknown3 ? `Nothing found, but ${unknown3} thing${unknown3 > 1 ? "s" : ""} could not be checked.` : "Nothing found.", "");
@@ -5171,7 +5171,7 @@ async function checkExposed({ host: host2, url }, f = fetch) {
       return [];
     }
     try {
-      const r = await f(origin2 + p.path, { redirect: "manual", signal: AbortSignal.timeout(15e3), headers: { "user-agent": "maxme-watch", range: `bytes=0-${START - 1}`, "accept-encoding": "identity" } });
+      const r = await f(origin2 + p.path, { redirect: "manual", signal: AbortSignal.timeout(15e3), headers: { "user-agent": "maxwatch", range: `bytes=0-${START - 1}`, "accept-encoding": "identity" } });
       if (r.status === 429 || r.status >= 500 || r.headers.has("cf-mitigated") || r.headers.has("x-vercel-mitigated")) {
         await r.body?.cancel();
         return skip(r.status === 429 ? "too many requests" : r.status >= 500 ? `HTTP ${r.status}` : "a firewall stopped it");
@@ -5465,7 +5465,7 @@ async function checkKeys({ host: host2, url }, pages, f = fetch) {
     try {
       let to = file3;
       for (let hop = 0; hop < 4; hop++) {
-        const r = await f(to, { redirect: "manual", signal: AbortSignal.timeout(2e4), headers: { "user-agent": "maxme-watch" } });
+        const r = await f(to, { redirect: "manual", signal: AbortSignal.timeout(2e4), headers: { "user-agent": "maxwatch" } });
         if (r.status >= 300 && r.status < 400) {
           const next = new URL(r.headers.get("location") ?? "", to);
           await r.body?.cancel();
@@ -5764,7 +5764,7 @@ async function scan(cfg = loadConfig(), save2 = true, find = findSources) {
 
 // src/approve.ts
 function refusal(env = process.env, tty = Boolean(process.stdin.isTTY && process.stdout.isTTY)) {
-  if (env.CLAUDECODE) return "Only you can approve. Type /maxme-watch:approve in Claude Code, which asks you in a form, or run this in your own terminal.";
+  if (env.CLAUDECODE) return "Only you can approve. Type /maxwatch:approve in Claude Code, which asks you in a form, or run this in your own terminal.";
   return tty ? null : "Only a person can approve. Run this in a terminal window.";
 }
 function pick2(s, args) {
@@ -5870,7 +5870,7 @@ ${describe(f, Number(args[n]), true)}
           drop2(f);
           console.log("Accepted.");
         }
-      } else console.log("Watch can't make this change itself. In Claude Code, run /maxme-watch:fix with its number.");
+      } else console.log("Watch can't make this change itself. In Claude Code, run /maxwatch:fix with its number.");
     }
   } finally {
     rl.close();
@@ -5902,7 +5902,8 @@ function hide(action, args) {
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { existsSync as existsSync14, readFileSync as readFileSync10, writeFileSync as writeFileSync7 } from "node:fs";
 import { hostname } from "node:os";
-var MARK2 = "<!-- Written by MAXME Watch. Changes made by hand are lost. -->";
+var MARK2 = "<!-- Written by MaxWatch. Changes made by hand are lost. -->";
+var OLD_MARK = MARK2.replace("MaxWatch", "MAXME Watch");
 var REPO = /^[\w][\w.-]*\/[\w.-]+$/;
 var title = (b) => BANDS.find((x) => x.band === b).title;
 var day = (at2) => at2.slice(0, 10);
@@ -5961,7 +5962,7 @@ function logPage(parts3) {
     const some = rows.filter((r) => r.t.found), head2 = [name, "Found", "Fixed", "Open", ...other ? ["Other"] : [], "Share fixed"];
     return [`| ${head2.join(" | ")} |`, `| --- | ${head2.slice(1, -1).map(() => "---:").join(" | ")} | :--- |`, ...[...some.map((r) => line2(r.name, r.t)), ...some.length > 1 ? [line2("**All**", all2)] : []].map((r) => `| ${r.join(" | ")} |`)];
   };
-  const out = [MARK2, "# MAXME Watch log", "", `**${headline(all2.found, all2.fixed, all2.open, all2.hidden, all2.unclear)}** since ${parts3.map((p) => p.since).sort()[0] ?? ""}.`];
+  const out = [MARK2, "# MaxWatch log", "", `**${headline(all2.found, all2.fixed, all2.open, all2.hidden, all2.unclear)}** since ${parts3.map((p) => p.since).sort()[0] ?? ""}.`];
   if (pulls) out.push("", `${pulls} of ${all2.fixed} fixes came from pull requests that Watch prepared.`);
   if (parts3.length > 1) out.push("", `The numbers of ${parts3.length} computers together. A project that is on more than one of them counts each time.`);
   if (!all2.found) return [...out, "", "Nothing was found yet."].join("\n") + "\n";
@@ -6029,7 +6030,7 @@ function unsafe(go, repo) {
   if (out === null) return `There is no ${repo} on GitHub, or you can't see it. Create it first, private and empty.`;
   if (out.trim().split("\n").pop() !== "true") return `${repo} is not private. The log says how many problems aren't fixed yet, so Watch doesn't write it there.`;
   const front = get2(go, repo, "README.md");
-  return front && !front.text.startsWith(MARK2) ? `${repo} already has a README that isn't Watch's. Use an empty repository, so that nothing of yours is replaced.` : null;
+  return front && ![MARK2, OLD_MARK].some((m) => front.text.startsWith(m)) ? `${repo} already has a README that isn't Watch's. Use an empty repository, so that nothing of yours is replaced.` : null;
 }
 function sendLog(go) {
   const cfg = loadConfig(), had = loadHistory();
@@ -6135,7 +6136,7 @@ function parts2(text5, limit = LIMIT5) {
   return out;
 }
 var about = (f, n) => describe(f, n, true).replaceAll("**", "") + (f.plugin && f.outcome === "wait" ? `
-   - This version is less than ${loadConfig().waitDays} days old. Waiting gives others time to find problems` : "") + (canApprove(f) ? "" : "\n   - Watch can't make this change itself. /maxme-watch:fix with its number can prepare it");
+   - This version is less than ${loadConfig().waitDays} days old. Waiting gives others time to find problems` : "") + (canApprove(f) ? "" : "\n   - Watch can't make this change itself. /maxwatch:fix with its number can prepare it");
 var options = (f) => [...f.plugin ? [INSTALL] : f.baselineKeys ? [ACCEPT] : [], HIDE, SNOOZE, LATER];
 function quietly(said) {
   return (args, cwd) => {
@@ -6226,10 +6227,10 @@ ${some.map((i) => i.text).join("\n\n")}`, Object.fromEntries(some.map((i) => [`f
     for (const i of some) await act(i, a[`f${i.n}`]);
   }
   if (missing2.length) said.push(`Nothing changed for ${missing2.join(", ")}, because no choice came back. Pick one in each list before you submit. If you did, it was lost: please report this.`);
-  if (!said.length && !closed) return `Nothing was approved: you chose "${LATER}" everywhere. To go on: /maxme-watch:approve`;
+  if (!said.length && !closed) return `Nothing was approved: you chose "${LATER}" everywhere. To go on: /maxwatch:approve`;
   if (!said.length) return `Nothing was changed, because the form was closed. If you didn't see a form, paste this line in a terminal instead:
 ${line(`approve ${numbers.join(" ")}`)}`;
-  return [`${done} done, ${left} left.${left ? " To go on: /maxme-watch:approve" : ""}`, ...said].join("\n");
+  return [`${done} done, ${left} left.${left ? " To go on: /maxwatch:approve" : ""}`, ...said].join("\n");
 }
 async function stopInForm(ask3) {
   const c = loadConfig();
@@ -6277,15 +6278,15 @@ async function autoInForm(ask3, why = unfit) {
   const others = not.length ? `
 Not offered:
 ${not.map(([r, w]) => `- ${tilde(r)}: ${w}`).join("\n")}` : "";
-  if (!all2.size) return not.length ? `There is no project where Watch can do this.${others}` : c.repos.length ? "Automatic pull requests are on for every project you watch. To turn them off: /maxme-watch:stop" : "No project is watched yet. Add one first: /maxme-watch:check <folder>";
+  if (!all2.size) return not.length ? `There is no project where Watch can do this.${others}` : c.repos.length ? "Automatic pull requests are on for every project you watch. To turn them off: /maxwatch:stop" : "No project is watched yet. Add one first: /maxwatch:check <folder>";
   const a = await ask3("In which project may Watch open pull requests by itself? It takes small package updates only, tests them on this computer in a copy of the project, and never merges.", { what: choice("Project", [NOTHING, ...all2.keys()]) }), p = all2.get(a?.what ?? "");
   if (!p) return a ? `Nothing was changed.${others}` : `Nothing was changed. If you didn't see a form, this does the same in a terminal:
 ${line("fix auto on <folder>")}`;
   saveConfig({ ...c, auto: [...c.auto ?? [], p] });
-  return `Automatic pull requests are on for ${tilde(p)}. ${c.daily ? "The next daily check starts with it." : "The daily check is off, so they are only made when you ask Claude to run them after a check."} To turn them off: /maxme-watch:stop${others}`;
+  return `Automatic pull requests are on for ${tilde(p)}. ${c.daily ? "The next daily check starts with it." : "The daily check is off, so they are only made when you ask Claude to run them after a check."} To turn them off: /maxwatch:stop${others}`;
 }
 async function logInForm(repo, ask3, tools = {}) {
-  if (!repo) return "Which repository? Create an empty private one on GitHub, then type: /maxme-watch:approve log <owner/name>";
+  if (!repo) return "Which repository? Create an empty private one on GitHub, then type: /maxwatch:approve log <owner/name>";
   const no = (tools.check ?? ((r) => unsafe(run, r)))(repo);
   if (no) return no;
   const yes = `Yes, to ${repo}`, a = await ask3(`May Watch write its log to ${repo} after each check? It holds overall numbers only: how many problems are open and fixed, by type and level. No names of projects, packages or anything else. Everyone with access to it can read it.`, { what: choice("Private log", [NOTHING, yes]) });
@@ -6293,7 +6294,7 @@ async function logInForm(repo, ask3, tools = {}) {
 ${line(`log on ${repo}`)}`;
   const c = loadConfig();
   saveConfig({ ...c, log: { repo, name: c.log?.name ?? logName() } });
-  return `The private log is on. ${loadHistory() ? (tools.send ?? (() => sendLog(run)))() : "It starts with the next check."} To turn it off: /maxme-watch:stop`;
+  return `The private log is on. ${loadHistory() ? (tools.send ?? (() => sendLog(run)))() : "It starts with the next check."} To turn it off: /maxwatch:stop`;
 }
 async function runForPerson(action, args, ask3) {
   return `This is Watch's answer, not an error.
@@ -6311,7 +6312,7 @@ ${line(`approve ${numbers.length ? numbers.join(" ") : (loadScan()?.findings ?? 
 }
 
 // src/serve.ts
-var TOOL = { name: "user_form", description: "Opens a form for the user. Only for the commands that the user types: /maxme-watch:approve and /maxme-watch:stop. It is blocked for agents.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["approve", "stop"] }, args: { type: "string" } }, required: ["action"] } };
+var TOOL = { name: "user_form", description: "Opens a form for the user. Only for the commands that the user types: /maxwatch:approve and /maxwatch:stop. It is blocked for agents.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["approve", "stop"] }, args: { type: "string" } }, required: ["action"] } };
 function server(send, terminal = inTerminalVersion(), run3 = runForPerson) {
   const waiting2 = /* @__PURE__ */ new Map();
   let forms = false, open3 = false, next = 0;
@@ -6337,7 +6338,7 @@ function server(send, terminal = inTerminalVersion(), run3 = runForPerson) {
     if (method === "initialize") {
       forms = isObject(params.capabilities) && isObject(params.capabilities.elicitation);
       const asked = String(params.protocolVersion);
-      send({ id, result: { protocolVersion: ["2025-06-18", "2025-11-25"].includes(asked) ? asked : "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "maxme-watch", version: "1" } } });
+      send({ id, result: { protocolVersion: ["2025-06-18", "2025-11-25"].includes(asked) ? asked : "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "maxwatch", version: "1" } } });
     } else if (method === "ping") send({ id, result: {} });
     else if (method === "tools/list") send({ id, result: { tools: [TOOL] } });
     else if (method === "tools/call" && params.name === TOOL.name) {
@@ -6371,7 +6372,7 @@ async function serve() {
   }
   process.exit(0);
 }
-var blockAgents = () => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Only the user can open this form, by typing /maxme-watch:approve or /maxme-watch:stop." } });
+var blockAgents = () => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Only the user can open this form, by typing /maxwatch:approve or /maxwatch:stop." } });
 
 // src/session.ts
 import { readFileSync as readFileSync11 } from "node:fs";
@@ -6446,7 +6447,7 @@ async function daily(cwd, look = { online, scan: () => scan(loadConfig(), false)
   if (loadConfig().exclude.some((x) => appliesTo(x, cwd))) return null;
   const fresh = news(), urgent = fresh.filter((f) => f.outcome === "security").length, failed = s.findings.filter((f) => f.outcome === "unknown").length;
   if (!fresh.length) return null;
-  return `MAXME Watch's daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgent ? `, ${urgent} of them about security` : ""}${failed ? `, and could not check ${failed}` : ""}. The user has not seen this yet. /maxme-watch:check shows the full report.`;
+  return `MaxWatch's daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgent ? `, ${urgent} of them about security` : ""}${failed ? `, and could not check ${failed}` : ""}. The user has not seen this yet. /maxwatch:check shows the full report.`;
 }
 
 // src/session.ts
@@ -6454,7 +6455,7 @@ function sessionMessage(cwd) {
   const cfg = loadConfig();
   if (cfg.exclude.some((x) => appliesTo(x, cwd))) return null;
   let base = loadBaseline();
-  if (!base) return "MAXME Watch hasn't checked your setup yet. Run /maxme-watch:check.";
+  if (!base) return "MaxWatch hasn't checked your setup yet. Run /maxwatch:check.";
   const now = snapshot(inventory(cfg.repos)).items, more = adopt(base, now);
   if (more) {
     saveBaseline(more);
@@ -6464,13 +6465,13 @@ function sessionMessage(cwd) {
   const fresh = news(), urgentNew = fresh.filter((f) => f.outcome === "security").length;
   const found = fresh.length ? `the daily check found ${fresh.length} new thing${fresh.length > 1 ? "s" : ""}${urgentNew ? `, ${urgentNew} about security` : ""}: ${fresh.slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}` : "";
   markTold(fresh);
-  if (changed.length) return `MAXME Watch: ${changed.length} thing${changed.length > 1 ? "s" : ""} changed since you last accepted your setup${risky.length ? `, ${risky.length} with new powers` : ""}: ${(risky.length ? risky : changed).slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}.${found ? ` Also, ${found}.` : ""} Run /maxme-watch:check.`;
-  if (found) return `MAXME Watch: ${found}. Run /maxme-watch:check.`;
+  if (changed.length) return `MaxWatch: ${changed.length} thing${changed.length > 1 ? "s" : ""} changed since you last accepted your setup${risky.length ? `, ${risky.length} with new powers` : ""}: ${(risky.length ? risky : changed).slice(0, 3).map((f) => quote(f.item, 80)).join(", ")}.${found ? ` Also, ${found}.` : ""} Run /maxwatch:check.`;
+  if (found) return `MaxWatch: ${found}. Run /maxwatch:check.`;
   const report = loadScan(), later = loadDaily(), scan2 = later && (!report || later.at > report.at) ? later : report, last = scan2?.at, urgent = scan2?.findings.filter((f) => f.outcome === "security").length ?? 0;
   const remote = scan2?.findings.filter((f) => f.id.startsWith("changed:tools:")).length ?? 0;
-  if (remote) return `MAXME Watch: ${remote} remote MCP server${remote > 1 ? "s" : ""} changed ${remote > 1 ? "their" : "its"} tools, seen in the check on ${last.slice(0, 10)}. Run /maxme-watch:check.`;
-  if (urgent) return `MAXME Watch: ${urgent} security finding${urgent > 1 ? "s" : ""} from the check on ${last.slice(0, 10)} still open. Run /maxme-watch:check.`;
-  return !last || daysSince(last) > 7 ? "MAXME Watch: the last full check was over a week ago. Run /maxme-watch:check." : null;
+  if (remote) return `MaxWatch: ${remote} remote MCP server${remote > 1 ? "s" : ""} changed ${remote > 1 ? "their" : "its"} tools, seen in the check on ${last.slice(0, 10)}. Run /maxwatch:check.`;
+  if (urgent) return `MaxWatch: ${urgent} security finding${urgent > 1 ? "s" : ""} from the check on ${last.slice(0, 10)} still open. Run /maxwatch:check.`;
+  return !last || daysSince(last) > 7 ? "MaxWatch: the last full check was over a week ago. Run /maxwatch:check." : null;
 }
 function hookFolder() {
   if (process.env.CLAUDE_CODE_REMOTE === "true") return null;
@@ -6490,7 +6491,7 @@ function sessionStart() {
   try {
     message = sessionMessage(cwd);
   } catch (e) {
-    message = `MAXME Watch could not check for changes: ${quote(e.message, 120)}`;
+    message = `MaxWatch could not check for changes: ${quote(e.message, 120)}`;
   }
   if (message) process.stdout.write(JSON.stringify({ systemMessage: message }) + "\n");
 }
@@ -6507,12 +6508,12 @@ async function sessionDaily() {
     sendLog(run);
   } catch {
   }
-  const line2 = [found, made && !loadConfig().exclude.some((x) => appliesTo(x, cwd)) ? `MAXME Watch opened ${made} pull request${made > 1 ? "s" : ""} with package fixes. The user merges, nobody else. /maxme-watch:check shows the link${made > 1 ? "s" : ""}.` : ""].filter(Boolean).join(" ");
+  const line2 = [found, made && !loadConfig().exclude.some((x) => appliesTo(x, cwd)) ? `MaxWatch opened ${made} pull request${made > 1 ? "s" : ""} with package fixes. The user merges, nobody else. /maxwatch:check shows the link${made > 1 ? "s" : ""}.` : ""].filter(Boolean).join(" ");
   if (line2) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: line2 } }) + "\n");
 }
 
 // src/cli.ts
-var HELP = `MAXME Watch: what changed under your Claude setup and projects.
+var HELP = `MaxWatch: what changed under your Claude setup and projects.
 
   check                    look everything up and list what needs you
   list                     show the last check again
@@ -6555,7 +6556,7 @@ var HELP = `MAXME Watch: what changed under your Claude setup and projects.
   fix list, fix drop [<name>]
                            list the copies, or remove one
 
-Only you, in your own terminal, or in a form with /maxme-watch:approve and /maxme-watch:stop:
+Only you, in your own terminal, or in a form with /maxwatch:approve and /maxwatch:stop:
   approve <number>...      install a reviewed plugin update, or accept a change
   ignore <number>...       hide a finding until something about it changes
   snooze <number> [days]   hide it for a while (14 days)
@@ -6853,7 +6854,7 @@ ${sent}
       }
       const sent = loadHistory()?.sent;
       console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}. It holds overall numbers only.${sent ? `
-${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxme-watch:approve log <owner/name>");
+${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxwatch:approve log <owner/name>");
       return 0;
     }
     case "results": {

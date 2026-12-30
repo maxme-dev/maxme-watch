@@ -80,7 +80,7 @@ async function open(url: string, f: Fetch): Promise<Page> {
   try {
     let to = url;
     for (let hop = 0; hop < 4; hop++) {
-      const r = await f(to, { redirect: "manual", signal: AbortSignal.timeout(20000), headers: { "user-agent": "maxme-watch", accept: "text/html,application/xml" } });
+      const r = await f(to, { redirect: "manual", signal: AbortSignal.timeout(20000), headers: { "user-agent": "maxwatch", accept: "text/html,application/xml" } });
       const next = r.status >= 300 && r.status < 400 ? at(r.headers.get("location") ?? "", to) : null;
       if (next) { await r.body?.cancel(); if (next.origin !== new URL(url).origin) return { url, gone: true }; to = next.href; continue; }
       if (r.status === 404 || r.status === 410) { await r.body?.cancel(); return { url, gone: true }; }

@@ -3,8 +3,8 @@ import { sha, isObject } from "./util.js";
 import type { Fetch } from "./net.js";
 
 /** The version of Watch. */
-export const VERSION = "0.18.0";
-const MODERN = "2026-07-28", LEGACY = "2025-06-18", CLIENT = { name: "maxme-watch", version: VERSION }, LIMIT = 8 * 1024 * 1024;
+export const VERSION = "0.19.0";
+const MODERN = "2026-07-28", LEGACY = "2025-06-18", CLIENT = { name: "maxwatch", version: VERSION }, LIMIT = 8 * 1024 * 1024;
 export type ToolList = { ok: true; tools: Record<string, string>; hash: string } | { ok: false; why: "signin" | "failed"; error: string };
 type Reply = { status: number; body?: Record<string, unknown>; session?: string };
 
@@ -34,7 +34,7 @@ export async function listTools(url: string, f: Fetch = fetch): Promise<ToolList
   let id = 0;
   const post = async (method: string, params: Record<string, unknown>, headers: Record<string, string>, note = false): Promise<Reply> => {
     const mine = ++id;
-    const r = await f(url, { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "maxme-watch", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", ...(note ? {} : { id: mine }), method, params }) });
+    const r = await f(url, { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "maxwatch", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", ...(note ? {} : { id: mine }), method, params }) });
     if (note) { await r.body?.cancel(); return { status: r.status }; }
     return { status: r.status, body: await read(r, mine).catch(() => undefined), session: r.headers.get("mcp-session-id") ?? undefined };
   };

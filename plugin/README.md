@@ -1,15 +1,15 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/maxme-dev/maxme-watch/main/images/logo-dark.svg">
-    <img src="https://raw.githubusercontent.com/maxme-dev/maxme-watch/main/images/logo-light.svg" width="280" alt="MAXME">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/maxme-dev/maxwatch/main/images/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/maxme-dev/maxwatch/main/images/logo-light.svg" width="280" alt="MAXME">
   </picture>
 </h1>
 
-# MAXME Watch
+# MaxWatch
 
 **Tells you what changed under your Claude setup and your projects. Plugin updates wait until you approve them.**
 
-Your setup changes without you. A plugin update can add a hook that runs by itself. A remote MCP server can reword a tool that Claude reads. An AI model named in your code gets a shutdown date. MAXME Watch is a Claude Code plugin that puts those changes in one report, scored and most urgent first, and lets you decide.
+Your setup changes without you. A plugin update can add a hook that runs by itself. A remote MCP server can reword a tool that Claude reads. An AI model named in your code gets a shutdown date. MaxWatch is a Claude Code plugin that puts those changes in one report, scored and most urgent first, and lets you decide.
 
 ## What a report looks like
 
@@ -36,16 +36,16 @@ Part of a real one, shortened:
 4. tools of MCP server vercel: Not checked: could not connect
 ```
 
-Each finding about your projects also gets a score from 0 to 100 and a level, Critical, High, Medium or Low, with the reasons. The same report is saved as a page on your computer, grouped by project, with the recommended fix and who does it. The guide explains [how the score works](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#the-score).
+Each finding about your projects also gets a score from 0 to 100 and a level, Critical, High, Medium or Low, with the reasons. The same report is saved as a page on your computer, grouped by project, with the recommended fix and who does it. The guide explains [how the score works](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#the-score).
 
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/maxme-dev/maxme-watch/main/images/how-watch-works-dark.svg">
-  <img src="https://raw.githubusercontent.com/maxme-dev/maxme-watch/main/images/how-watch-works-light.svg" width="440" alt="How MAXME Watch works. 1. It records what you have now. 2. It checks for changes. 3. It reports them, most urgent first. 4. You decide: install an update you reviewed, get a fix as a pull request that you merge, or hide the finding until it changes. The next check starts again.">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/maxme-dev/maxwatch/main/images/how-watch-works-dark.svg">
+  <img src="https://raw.githubusercontent.com/maxme-dev/maxwatch/main/images/how-watch-works-light.svg" width="440" alt="How MaxWatch works. 1. It records what you have now. 2. It checks for changes. 3. It reports them, most urgent first. 4. You decide: install an update you reviewed, get a fix as a pull request that you merge, or hide the finding until it changes. The next check starts again.">
 </picture>
 
-For projects on GitHub, Watch reads the main branch there, so a fix counts once it is merged. The guide says [which files it reads from where](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#where-it-reads-your-projects).
+For projects on GitHub, Watch reads the main branch there, so a fix counts once it is merged. The guide says [which files it reads from where](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#where-it-reads-your-projects).
 
 You approve in a form that goes around Claude. Watch installs only the exact content you reviewed.
 
@@ -55,18 +55,18 @@ You need Claude Code, Node 20 or later, and git. It is tested on Linux and macOS
 
 ```text
 /plugin marketplace add maxme-dev/maxme
-/plugin install maxme-watch@maxme
+/plugin install maxwatch@maxme
 ```
 
 Then run your first check. It records what you have now as the starting point:
 
 ```text
-/maxme-watch:check
+/maxwatch:check
 ```
 
 To approve plugin updates before they arrive, turn auto-update off for each marketplace: `/plugin`, Marketplaces. While it is on, Watch can only tell you afterwards.
 
-Installed before as `maxme-watch@maxme-watch`? Keep it: it still gets every new version, and you don't need both. The [guide](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#installing) covers this and installing in one project only.
+Installed before, as MAXME Watch? Type `/plugin marketplace update maxme` in Claude Code, then `/reload-plugins`. After that, type `/maxwatch:` in place of `/maxme-watch:`. If you had it as `maxme-watch@maxme-watch`, keep that marketplace: it still gets every new version, and you don't need both. The [guide](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#installing) covers this and installing in one project only.
 
 ## What it checks
 
@@ -92,19 +92,19 @@ Installed before as `maxme-watch@maxme-watch`? Keep it: it still gets every new 
 | Cloud accounts | Security settings of a Supabase project or a Vercel team, such as a table anyone can read, or previews anyone can open. Only for accounts you add |
 | Your websites | Missing browser protections: HSTS, CSP, protection against being shown inside another site, and `nosniff`. Code that the pages load from a place they didn't use before. Files anyone can download that should not be public, such as `.env`, `.git` or a database copy. Secret keys in the pages or their scripts. Only for sites you add |
 
-If a lookup fails, the report says so. It never counts as "no problems". The guide says more about [what scripts newly do](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#what-scripts-newly-do).
+If a lookup fails, the report says so. It never counts as "no problems". The guide says more about [what scripts newly do](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#what-scripts-newly-do).
 
 ## The commands
 
 | In Claude Code | What it does |
 | --- | --- |
-| `/maxme-watch:check` | Looks everything up and explains what needs you. Add a folder to start watching a project |
-| `/maxme-watch:approve 1 3` | Asks you in a form about findings 1 and 3. Without numbers, about everything that waits for approval |
-| `/maxme-watch:stop` | Turns off the daily check, or stops watching a project, website, cloud account, changelog or tool |
-| `/maxme-watch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Small package updates, fixed versions for GitHub Actions and a waiting time for new packages need no plan from you. Never merges |
-| `/maxme-watch:approve auto` | Lets Watch open pull requests by itself for small package updates, in one project you pick. Off to begin with. Never merges |
+| `/maxwatch:check` | Looks everything up and explains what needs you. Add a folder to start watching a project |
+| `/maxwatch:approve 1 3` | Asks you in a form about findings 1 and 3. Without numbers, about everything that waits for approval |
+| `/maxwatch:stop` | Turns off the daily check, or stops watching a project, website, cloud account, changelog or tool |
+| `/maxwatch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Small package updates, fixed versions for GitHub Actions and a waiting time for new packages need no plan from you. Never merges |
+| `/maxwatch:approve auto` | Lets Watch open pull requests by itself for small package updates, in one project you pick. Off to begin with. Never merges |
 
-`/maxme-watch:check` runs only when you ask. To have it look once a day, ask Claude to "turn on Watch's daily check". The guide explains [how you get notified](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#how-you-get-notified) and [what a fix does](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#fix-a-finding).
+`/maxwatch:check` runs only when you ask. To have it look once a day, ask Claude to "turn on Watch's daily check". The guide explains [how you get notified](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#how-you-get-notified) and [what a fix does](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#fix-a-finding).
 
 ## Limits
 
@@ -115,7 +115,7 @@ If a lookup fails, the report says so. It never counts as "no problems". The gui
 - **Some things are out of its reach:** connectors you added on claude.ai, and the tools of MCP servers that need a sign-in.
 - **It isn't a sandbox.** A program that already runs as you could get around it.
 
-The guide has [all the limits](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#what-it-doesnt-do).
+The guide has [all the limits](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#what-it-doesnt-do).
 
 ## What leaves your computer
 
@@ -129,25 +129,25 @@ The guide has [all the limits](https://github.com/maxme-dev/maxme-watch/blob/mai
 - The name of a project on GitHub, to GitHub, when a key was found in its code, to see whether the project is public
 - A request for the list of tools, to each remote MCP server that is set up without a key. No key is ever sent and no tool is called
 
-A check never sends your code, file names or settings, and the report page loads nothing. The [private log](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#the-private-log), if you turn it on, sends overall numbers, without any names, to a private GitHub repository of yours. `/maxme-watch:fix`, and automatic pull requests if you turn them on, do put a change on GitHub, in your own project, as a branch and a pull request. They also ask osv.dev about new package versions, and your package manager downloads them. No account and no tracking. In Claude Code, Claude does read the report, like any other command's output. Watch keeps its files in `~/.maxme-watch`.
+A check never sends your code, file names or settings, and the report page loads nothing. The [private log](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#the-private-log), if you turn it on, sends overall numbers, without any names, to a private GitHub repository of yours. `/maxwatch:fix`, and automatic pull requests if you turn them on, do put a change on GitHub, in your own project, as a branch and a pull request. They also ask osv.dev about new package versions, and your package manager downloads them. No account and no tracking. In Claude Code, Claude does read the report, like any other command's output. Watch keeps its files in `~/.maxme-watch`.
 
-[PRIVACY.md](https://github.com/maxme-dev/maxme-watch/blob/main/PRIVACY.md) and [SECURITY.md](https://github.com/maxme-dev/maxme-watch/blob/main/SECURITY.md) have the details.
+[PRIVACY.md](https://github.com/maxme-dev/maxwatch/blob/main/PRIVACY.md) and [SECURITY.md](https://github.com/maxme-dev/maxwatch/blob/main/SECURITY.md) have the details.
 
 ## Also from MAXME
 
-[MAXME Keep](https://github.com/maxme-dev/maxme-keep) turns what you tell Claude into rules you approve, and stops risky commands before they run. Watch looks after what changes from outside, MAXME Keep after what comes from your own work. Each works without the other:
+[MaxKeep](https://github.com/maxme-dev/maxkeep) turns what you tell Claude into rules you approve, and stops risky commands before they run. Watch looks after what changes from outside, MaxKeep after what comes from your own work. Each works without the other:
 
 ```text
-/plugin install maxme@maxme
+/plugin install maxkeep@maxme
 ```
 
 ## More
 
-- [Guide](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md): commands, settings and limits in full
-- [Changelog](https://github.com/maxme-dev/maxme-watch/blob/main/CHANGELOG.md)
+- [Guide](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md): commands, settings and limits in full
+- [Changelog](https://github.com/maxme-dev/maxwatch/blob/main/CHANGELOG.md)
 
 ## Licence
 
-MAXME Watch is free to use, also at work, and you can change it for your own use. You can share it free of charge for non-commercial purposes, but you can't sell it. The [licence](https://github.com/maxme-dev/maxme-watch/blob/main/LICENSE) has the exact terms. Versions up to 0.5.1 stay under the MIT licence.
+MaxWatch is free to use, also at work, and you can change it for your own use. You can share it free of charge for non-commercial purposes, but you can't sell it. The [licence](https://github.com/maxme-dev/maxwatch/blob/main/LICENSE) has the exact terms. Versions up to 0.5.1 stay under the MIT licence.
 
-By contributing, you agree that your own work is available under the MIT License, so that it can be part of MAXME Watch and of paid MAXME products.
+By contributing, you agree that your own work is available under the MIT License, so that it can be part of MaxWatch and of paid MAXME products.

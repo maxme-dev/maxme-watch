@@ -1,4 +1,4 @@
-# MAXME Watch guide
+# MaxWatch guide
 
 The [README](README.md) has the short version. This guide has the commands, settings and limits in full.
 
@@ -8,22 +8,24 @@ In your own terminal:
 
 ```bash
 claude plugin marketplace add maxme-dev/maxme
-claude plugin install maxme-watch@maxme
+claude plugin install maxwatch@maxme
 ```
 
-This is the MAXME marketplace. It also offers [MAXME Keep](https://github.com/maxme-dev/maxme-keep), which gives Claude only the rules you approve and blocks risky commands. Each plugin works without the other.
+This is the MAXME marketplace. It also offers [MaxKeep](https://github.com/maxme-dev/maxkeep), which gives Claude only the rules you approve and blocks risky commands. Each plugin works without the other.
 
-Installed before as `maxme-watch@maxme-watch`? Keep it: it still gets every new version. You don't need both, and with both, Claude Code runs the hooks of only one.
+Installed before, as MAXME Watch? Type `/plugin marketplace update maxme` in Claude Code, then `/reload-plugins`. The first line may say that plugins failed to update, because it looks for the old name. The second loads MaxWatch. If you skip it, the first session after an update can run without the plugin. The commands then start with `/maxwatch:`, and the old ones stop working. Your settings and history stay in `~/.maxme-watch`. Your next check lists `maxwatch` as a new plugin, because to Claude Code it is one.
+
+Installed as `maxme-watch@maxme-watch`? Keep that marketplace, and use its name, `maxme-watch`, in the first line. It still gets every new version. You don't need both, and with both, Claude Code runs the hooks of only one.
 
 That covers every project. To use it in one project only, run the second line in that project's folder with `--scope local`. It needs Claude Code, Node 20 or later, and git. The automatic tests run on Linux and macOS. Windows is untested.
 
-Then restart Claude Code and run `/maxme-watch:check`. The first check records what you have now as the starting point.
+Then restart Claude Code and run `/maxwatch:check`. The first check records what you have now as the starting point.
 
 It runs in Claude Code on your computer. In claude.ai chat it can't see your setup.
 
 ## What it checks
 
-The [README](https://github.com/maxme-dev/maxme-watch#what-it-checks) has the full table.
+The [README](https://github.com/maxme-dev/maxwatch#what-it-checks) has the full table.
 
 ### Where it reads your projects
 
@@ -62,16 +64,16 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 
 | In Claude Code | What it does |
 | --- | --- |
-| `/maxme-watch:check` | Looks everything up and explains what needs you. Add a folder to start watching a project |
-| `/maxme-watch:approve 1 3` | Asks you in a form about findings 1 and 3. Without numbers, about everything that waits for approval |
-| `/maxme-watch:stop` | Turns off the daily check, or stops watching a project, website, cloud account, changelog or tool |
-| `/maxme-watch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Never merges |
-| `/maxme-watch:approve log <owner/name>` | Turns on the [private log](#the-private-log) on GitHub |
-| `/maxme-watch:approve auto` | Turns on [automatic pull requests](#automatic-pull-requests) for one project |
+| `/maxwatch:check` | Looks everything up and explains what needs you. Add a folder to start watching a project |
+| `/maxwatch:approve 1 3` | Asks you in a form about findings 1 and 3. Without numbers, about everything that waits for approval |
+| `/maxwatch:stop` | Turns off the daily check, or stops watching a project, website, cloud account, changelog or tool |
+| `/maxwatch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Never merges |
+| `/maxwatch:approve log <owner/name>` | Turns on the [private log](#the-private-log) on GitHub |
+| `/maxwatch:approve auto` | Turns on [automatic pull requests](#automatic-pull-requests) for one project |
 
 ### Fix a finding
 
-`/maxme-watch:fix 2` works in a separate copy of the project, so your own folder and unfinished work stay as they are.
+`/maxwatch:fix 2` works in a separate copy of the project, so your own folder and unfinished work stay as they are.
 
 1. It starts from the newest version on your git server, on a new branch such as `watch/lodash-4.17.21`. If the problem is already solved there, it says so and stops.
 2. It runs the project's own tests, lint and build, to learn what works before the change.
@@ -115,12 +117,12 @@ For GitHub Actions, your `gh` sign-in needs the right to change workflows, or Gi
 
 ### Automatic pull requests
 
-Off until you turn them on for a project, with `/maxme-watch:approve auto`. A form asks which one. Claude can't turn them on for you. `/maxme-watch:stop` turns them off.
+Off until you turn them on for a project, with `/maxwatch:approve auto`. A form asks which one. Claude can't turn them on for you. `/maxwatch:stop` turns them off.
 
 After the daily check, Watch then takes the small package updates of that project that fix a known vulnerability, tests them together in its own copy, and opens one pull request. You merge it, or close it. To do it right after a check of your own, ask Claude to "run Watch's automatic pull requests".
 
 - It starts when at least one of them has a score of 60 or more. The others in the project come along
-- It leaves out major updates, malicious packages, findings marked "Less certain", and packages you are fixing with `/maxme-watch:fix`. The pull request names the important ones it left out
+- It leaves out major updates, malicious packages, findings marked "Less certain", and packages you are fixing with `/maxwatch:fix`. The pull request names the important ones it left out
 - It only installs versions that are at least a day old, because most stolen packages are found within hours. A newer one waits
 - If something that worked before breaks, it opens nothing, throws its copy away and says so in the report
 - It waits while an open pull request, from anyone, changes the same lock file, and the report links to it
@@ -141,7 +143,7 @@ node <path>/watch.mjs site add acme.com
 Each check then does four things, without signing in. Only add sites you run.
 
 - **Protections:** reads what the home page tells browsers.
-- **Unknown code:** reads the home page and up to 19 more, from its links and the sitemap, and lists where they load code from. The first check shows you that list, because Watch can't tell whether it is safe. After that you hear only about a new place. Accept it with `/maxme-watch:approve` if you added it.
+- **Unknown code:** reads the home page and up to 19 more, from its links and the sitemap, and lists where they load code from. The first check shows you that list, because Watch can't tell whether it is safe. After that you hear only about a new place. Accept it with `/maxwatch:approve` if you added it.
 - **Secret keys:** looks in those pages, and in the script files they name on your own address, for keys that belong on a server, such as a Stripe live key or a Supabase service role key. It names the kind and the file, never the key, and never tries one. Most keys that are meant to be public are left alone. A Google API key is a note, because it is only safe in public when you have limited it.
 - **Public files:** asks for about 40 names that attackers try too, such as `/.env`, `/.git/HEAD` and `/backup.sql`. It reads the first 4 KB at most, to tell a real file from an error page, and keeps none of it.
 
@@ -160,7 +162,7 @@ This is off until you add an account. Watch runs the vendor's own command-line t
 
 - You need a recent `supabase` or `vercel` tool. If it is missing, too old or signed out, the report says so
 - For Vercel, findings about team members and access tokens give a number, not names
-- Remove an account with `/maxme-watch:stop`
+- Remove an account with `/maxwatch:stop`
 
 ### Add a vendor or a tool
 
@@ -227,9 +229,9 @@ What could not be checked has neither.
 Watch remembers what each check found, and what is gone since. This stays on your computer. `log show` prints it, by project. If you want, Watch also keeps a page on GitHub with overall numbers: what was found, fixed and is still open, for each category of problem, by level and by month.
 
 1. Create an empty private repository on GitHub, without a README.
-2. Type `/maxme-watch:approve log <owner/name>`. A form asks you to confirm. Claude can't turn it on for you.
+2. Type `/maxwatch:approve log <owner/name>`. A form asks you to confirm. Claude can't turn it on for you.
 
-After each check, also the daily one, Watch brings the page up to date if something changed. It uses GitHub's `gh` tool with your sign-in. `/maxme-watch:stop` turns it off, and what is on GitHub stays there.
+After each check, also the daily one, Watch brings the page up to date if something changed. It uses GitHub's `gh` tool with your sign-in. `/maxwatch:stop` turns it off, and what is on GitHub stays there.
 
 - It asks GitHub before every update whether the repository is private, and writes nothing if it isn't. The numbers include problems that aren't fixed yet
 - It holds numbers, months and the day the history started. No names of projects, packages, files, websites, accounts or computers, no versions, no links, and no words from a finding. The page and the file behind it are the same in this
@@ -259,35 +261,35 @@ Watch has no server, so it sends no email or push message. There are four ways t
 When there is nothing to say, it stays silent. This line comes from files on your computer; showing it sends nothing.
 
 ```text
-MAXME Watch: 2 things changed since you last accepted your setup, 1 with new powers: plugin example@tools. Run /maxme-watch:check.
+MaxWatch: 2 things changed since you last accepted your setup, 1 with new powers: plugin example@tools. Run /maxwatch:check.
 ```
 
-**2. Once a day, if you turn it on.** New releases, retired models, changed remote tools, new vulnerabilities, keys in code, unchecked logins, new code, keys or public files on your websites and cloud settings are only found by a full check. `/maxme-watch:check` runs one; to have it run by itself, ask Claude to "turn on Watch's daily check", or run this in a terminal, with the path of the installed plugin:
+**2. Once a day, if you turn it on.** New releases, retired models, changed remote tools, new vulnerabilities, keys in code, unchecked logins, new code, keys or public files on your websites and cloud settings are only found by a full check. `/maxwatch:check` runs one; to have it run by itself, ask Claude to "turn on Watch's daily check", or run this in a terminal, with the path of the installed plugin:
 
 ```bash
 node <path>/watch.mjs daily on
 ```
 
-The first Claude Code session you open each day then runs the check in the background. If it finds something new, Claude hears how many things with your next message, and the next session you start shows a line naming them. Each is mentioned once. Run `/maxme-watch:check` for the full report and explanations.
+The first Claude Code session you open each day then runs the check in the background. If it finds something new, Claude hears how many things with your next message, and the next session you start shows a line naming them. Each is mentioned once. Run `/maxwatch:check` for the full report and explanations.
 
 - A day without a Claude Code session has no check. If the session closes or you're offline, a later session tries again, at most once an hour
 - It only looks, except in projects where you turned on [automatic pull requests](#automatic-pull-requests). It uses no AI, and it leaves your last report alone, so the numbers you approve by don't move
 - It sends the same things as a check you run yourself, and for automatic pull requests the same as a fix
-- `/maxme-watch:stop` turns it off
+- `/maxwatch:stop` turns it off
 
 **3. On a schedule, if you set one up.** For a full written report with no session open, ask Claude in a local session of the Claude desktop app:
 
-> Every Monday at 9:10, run /maxme-watch:check in this folder and start your answer with the most urgent finding.
+> Every Monday at 9:10, run /maxwatch:check in this folder and start your answer with the most urgent finding.
 
 Make it a local task, because a cloud task can't see your Claude setup. It runs while the app is open and the computer is awake. The report is in that run's session, under Scheduled. The desktop app can show a system notification when a session finishes; allow notifications for Claude in your computer's settings. Click **Run now** once first, so you can approve the command it needs.
 
-**4. When you ask.** Run `/maxme-watch:check` at any time.
+**4. When you ask.** Run `/maxwatch:check` at any time.
 
-To quiet it: hide a finding with `/maxme-watch:approve` and its number, or use `exclude <folder>` to switch off the session line in one folder. An ignored finding comes back if something about it changes.
+To quiet it: hide a finding with `/maxwatch:approve` and its number, or use `exclude <folder>` to switch off the session line in one folder. An ignored finding comes back if something about it changes.
 
 ## How approval works
 
-Type `/maxme-watch:approve`. A form lists what waits, with one choice for each kind: accept all of them, choose one by one, or decide later. Scripts that need a look first are a kind of their own, and so are new hooks, scripts and permissions. The first kind, and very new versions, are never accepted together. "Choose one by one" shows everything about each finding, where you can also hide it. Nothing is chosen beforehand. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part.
+Type `/maxwatch:approve`. A form lists what waits, with one choice for each kind: accept all of them, choose one by one, or decide later. Scripts that need a look first are a kind of their own, and so are new hooks, scripts and permissions. The first kind, and very new versions, are never accepted together. "Choose one by one" shows everything about each finding, where you can also hide it. Nothing is chosen beforehand. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part.
 
 The terminal version of Claude Code cuts off long forms, so there you get a line to paste in a terminal instead. The terminal commands `approve`, `ignore` and `snooze` still work, and refuse to run inside Claude Code.
 
@@ -307,7 +309,7 @@ This stops accidents and an over-eager agent. It is not a sandbox: a program alr
 - Decide whether a fix is right. It shows what your tests say. Read the pull request before you merge
 - Prove that an API change is safe for you. It looks for the names an entry mentions, so it misses changes described only in words, and calls built from variables
 - Replace a security review. The checks of your own code look for known patterns, so they can miss a problem or report one that isn't there. A finding marked "Less certain" needs a look at the code
-- Find every key on your computer. It reads the places that the [README](https://github.com/maxme-dev/maxme-watch#what-it-checks) names, not the whole disk, and leaves out login files such as `.npmrc` and saved sign-ins, which hold keys on purpose. In history and chats it only knows keys with a shape of their own, and leaves out test keys and Google API keys. It can't tell whether a key still works or was made up, and it deletes nothing
+- Find every key on your computer. It reads the places that the [README](https://github.com/maxme-dev/maxwatch#what-it-checks) names, not the whole disk, and leaves out login files such as `.npmrc` and saved sign-ins, which hold keys on purpose. In history and chats it only knows keys with a shape of their own, and leaves out test keys and Google API keys. It can't tell whether a key still works or was made up, and it deletes nothing
 - See your live database. It plays the Supabase migrations and Firebase rules in the project from first to last. What someone changed in the dashboard isn't in them. It covers tables, not storage buckets, database functions or views, and it can't tell whether a table is open on purpose
 - Follow a value through your code. Text shown as code and records opened by ID are therefore notes to read, not alarms. A cleaner used anywhere in the file is taken as a good sign
 - Search git history for old keys, or tell whether a key still works

@@ -13,7 +13,8 @@ import { isObject, quote } from "./util.js";
 type Count = Partial<Record<Kind, Partial<Record<Band, number>>>>;
 export interface Part { format: 2; since: string; open: Count; fixed: Count; hidden: Count; unclear: Count; /** Fixed by pull requests that Watch prepared. */ pulls: number; /** How many of them the first check found. They are in its month too. */ start: number; months: Record<string, { found: number; fixed: number }> }
 
-const MARK = "<!-- Written by MAXME Watch. Changes made by hand are lost. -->", REPO = /^[\w][\w.-]*\/[\w.-]+$/;
+// OLD_MARK is on pages written under the old name. They are its own too.
+const MARK = "<!-- Written by MaxWatch. Changes made by hand are lost. -->", OLD_MARK = MARK.replace("MaxWatch", "MAXME Watch"), REPO = /^[\w][\w.-]*\/[\w.-]+$/;
 const title = (b: Band) => BANDS.find((x) => x.band === b)!.title, day = (at: string) => at.slice(0, 10), many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const table = (head: string[], rows: (string | number)[][], right = 1) => [`| ${head.join(" | ")} |`, `| ${head.map((_, i) => (i >= right ? "---:" : "---")).join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)];
 
@@ -64,7 +65,7 @@ export function logPage(parts: Part[]): string {
     const some = rows.filter((r) => r.t.found), head = [name, "Found", "Fixed", "Open", ...(other ? ["Other"] : []), "Share fixed"];
     return [`| ${head.join(" | ")} |`, `| --- | ${head.slice(1, -1).map(() => "---:").join(" | ")} | :--- |`, ...[...some.map((r) => line(r.name, r.t)), ...(some.length > 1 ? [line("**All**", all)] : [])].map((r) => `| ${r.join(" | ")} |`)];
   };
-  const out = [MARK, "# MAXME Watch log", "", `**${headline(all.found, all.fixed, all.open, all.hidden, all.unclear)}** since ${parts.map((p) => p.since).sort()[0] ?? ""}.`];
+  const out = [MARK, "# MaxWatch log", "", `**${headline(all.found, all.fixed, all.open, all.hidden, all.unclear)}** since ${parts.map((p) => p.since).sort()[0] ?? ""}.`];
   if (pulls) out.push("", `${pulls} of ${all.fixed} fixes came from pull requests that Watch prepared.`);
   if (parts.length > 1) out.push("", `The numbers of ${parts.length} computers together. A project that is on more than one of them counts each time.`);
   if (!all.found) return [...out, "", "Nothing was found yet."].join("\n") + "\n";
@@ -132,7 +133,7 @@ export function unsafe(go: Run, repo: string): string | null {
   if (out === null) return `There is no ${repo} on GitHub, or you can't see it. Create it first, private and empty.`;
   if (out.trim().split("\n").pop() !== "true") return `${repo} is not private. The log says how many problems aren't fixed yet, so Watch doesn't write it there.`;
   const front = get(go, repo, "README.md");
-  return front && !front.text.startsWith(MARK) ? `${repo} already has a README that isn't Watch's. Use an empty repository, so that nothing of yours is replaced.` : null;
+  return front && ![MARK, OLD_MARK].some((m) => front.text.startsWith(m)) ? `${repo} already has a README that isn't Watch's. Use an empty repository, so that nothing of yours is replaced.` : null;
 }
 
 /** Brings the private log up to date. Returns what happened, or undefined when it is off. */

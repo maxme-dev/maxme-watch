@@ -20,11 +20,11 @@
     ],
     "UserPromptExpansion": [
       {
-        "matcher": "maxme-watch:approve",
+        "matcher": "maxwatch:approve",
         "hooks": [
           {
             "type": "mcp_tool",
-            "server": "plugin:maxme-watch:forms",
+            "server": "plugin:maxwatch:forms",
             "tool": "user_form",
             "input": {
               "action": "approve",
@@ -35,11 +35,11 @@
         ]
       },
       {
-        "matcher": "maxme-watch:stop",
+        "matcher": "maxwatch:stop",
         "hooks": [
           {
             "type": "mcp_tool",
-            "server": "plugin:maxme-watch:forms",
+            "server": "plugin:maxwatch:forms",
             "tool": "user_form",
             "input": {
               "action": "stop",
@@ -52,7 +52,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "mcp__plugin_maxme-watch_forms__user_form",
+        "matcher": "mcp__plugin_maxwatch_forms__user_form",
         "hooks": [
           {
             "type": "command",

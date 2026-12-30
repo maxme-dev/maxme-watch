@@ -1,6 +1,6 @@
 {
-  "name": "maxme-watch",
-  "version": "0.18.0",
+  "name": "maxwatch",
+  "version": "0.19.0",
   "description": "Tells you what changed under your Claude setup and projects: plugins, skills, MCP servers, command-line tools, APIs, AI models and packages. Plugin updates wait until you approve them.",
   "author": {
     "name": "MAXME",
@@ -14,13 +14,13 @@
     "security",
     "deprecations"
   ],
-  "displayName": "MAXME Watch",
-  "homepage": "https://github.com/maxme-dev/maxme-watch",
-  "repository": "https://github.com/maxme-dev/maxme-watch",
+  "displayName": "MaxWatch",
+  "homepage": "https://github.com/maxme-dev/maxwatch",
+  "repository": "https://github.com/maxme-dev/maxwatch",
   "icon": "./.claude-plugin/icon.png",
-  "documentationUrl": "https://github.com/maxme-dev/maxme-watch#readme",
-  "supportUrl": "https://github.com/maxme-dev/maxme-watch/issues",
-  "privacyPolicyUrl": "https://github.com/maxme-dev/maxme-watch/blob/main/PRIVACY.md",
+  "documentationUrl": "https://github.com/maxme-dev/maxwatch#readme",
+  "supportUrl": "https://github.com/maxme-dev/maxwatch/issues",
+  "privacyPolicyUrl": "https://github.com/maxme-dev/maxwatch/blob/main/PRIVACY.md",
   "network": {
     "hosts": [
       "registry.npmjs.org",

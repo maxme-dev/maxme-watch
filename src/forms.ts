@@ -68,7 +68,7 @@ function parts(text: string, limit = LIMIT): string[] {
   return out;
 }
 
-const about = (f: Finding, n: number) => describe(f, n, true).replaceAll("**", "") + (f.plugin && f.outcome === "wait" ? `\n   - This version is less than ${loadConfig().waitDays} days old. Waiting gives others time to find problems` : "") + (canApprove(f) ? "" : "\n   - Watch can't make this change itself. /maxme-watch:fix with its number can prepare it");
+const about = (f: Finding, n: number) => describe(f, n, true).replaceAll("**", "") + (f.plugin && f.outcome === "wait" ? `\n   - This version is less than ${loadConfig().waitDays} days old. Waiting gives others time to find problems` : "") + (canApprove(f) ? "" : "\n   - Watch can't make this change itself. /maxwatch:fix with its number can prepare it");
 const options = (f: Finding) => [...(f.plugin ? [INSTALL] : f.baselineKeys ? [ACCEPT] : []), HIDE, SNOOZE, LATER];
 
 /** Claude Code's own command. What it prints is kept, because this program's output belongs to the protocol. */
@@ -129,9 +129,9 @@ export async function approveInForms(args: string[], ask: Ask, install = applyPl
     for (const i of some) await act(i, a[`f${i.n}`]);
   }
   if (missing.length) said.push(`Nothing changed for ${missing.join(", ")}, because no choice came back. Pick one in each list before you submit. If you did, it was lost: please report this.`);
-  if (!said.length && !closed) return `Nothing was approved: you chose "${LATER}" everywhere. To go on: /maxme-watch:approve`;
+  if (!said.length && !closed) return `Nothing was approved: you chose "${LATER}" everywhere. To go on: /maxwatch:approve`;
   if (!said.length) return `Nothing was changed, because the form was closed. If you didn't see a form, paste this line in a terminal instead:\n${line(`approve ${numbers.join(" ")}`)}`;
-  return [`${done} done, ${left} left.${left ? " To go on: /maxme-watch:approve" : ""}`, ...said].join("\n");
+  return [`${done} done, ${left} left.${left ? " To go on: /maxwatch:approve" : ""}`, ...said].join("\n");
 }
 
 /** Turns off or stops watching one thing. */
@@ -159,23 +159,23 @@ export async function stopInForm(ask: Ask): Promise<string> {
 export async function autoInForm(ask: Ask, why: (project: string) => string | null = unfit): Promise<string> {
   const c = loadConfig(), off = c.repos.filter((r) => !(c.auto ?? []).includes(r)), not = off.flatMap((r) => { const w = why(r); return w ? [[r, w]] : []; }), all = new Map(off.filter((r) => !not.some(([x]) => x === r)).map((r) => [tilde(r), r]));
   const others = not.length ? `\nNot offered:\n${not.map(([r, w]) => `- ${tilde(r)}: ${w}`).join("\n")}` : "";
-  if (!all.size) return not.length ? `There is no project where Watch can do this.${others}` : c.repos.length ? "Automatic pull requests are on for every project you watch. To turn them off: /maxme-watch:stop" : "No project is watched yet. Add one first: /maxme-watch:check <folder>";
+  if (!all.size) return not.length ? `There is no project where Watch can do this.${others}` : c.repos.length ? "Automatic pull requests are on for every project you watch. To turn them off: /maxwatch:stop" : "No project is watched yet. Add one first: /maxwatch:check <folder>";
   const a = await ask("In which project may Watch open pull requests by itself? It takes small package updates only, tests them on this computer in a copy of the project, and never merges.", { what: choice("Project", [NOTHING, ...all.keys()]) }), p = all.get(a?.what ?? "");
   if (!p) return a ? `Nothing was changed.${others}` : `Nothing was changed. If you didn't see a form, this does the same in a terminal:\n${line("fix auto on <folder>")}`;
   saveConfig({ ...c, auto: [...(c.auto ?? []), p] });
-  return `Automatic pull requests are on for ${tilde(p)}. ${c.daily ? "The next daily check starts with it." : "The daily check is off, so they are only made when you ask Claude to run them after a check."} To turn them off: /maxme-watch:stop${others}`;
+  return `Automatic pull requests are on for ${tilde(p)}. ${c.daily ? "The next daily check starts with it." : "The daily check is off, so they are only made when you ask Claude to run them after a check."} To turn them off: /maxwatch:stop${others}`;
 }
 
 /** Turns on the private log. Only a person can, because it sends to GitHub how many problems are open. */
 export async function logInForm(repo: string | undefined, ask: Ask, tools: { check?: (repo: string) => string | null; send?: () => string | undefined } = {}): Promise<string> {
-  if (!repo) return "Which repository? Create an empty private one on GitHub, then type: /maxme-watch:approve log <owner/name>";
+  if (!repo) return "Which repository? Create an empty private one on GitHub, then type: /maxwatch:approve log <owner/name>";
   const no = (tools.check ?? ((r) => unsafe(run, r)))(repo);
   if (no) return no;
   const yes = `Yes, to ${repo}`, a = await ask(`May Watch write its log to ${repo} after each check? It holds overall numbers only: how many problems are open and fixed, by type and level. No names of projects, packages or anything else. Everyone with access to it can read it.`, { what: choice("Private log", [NOTHING, yes]) });
   if (a?.what !== yes) return a ? "Nothing was changed." : `Nothing was changed. If you didn't see a form, this does the same in a terminal:\n${line(`log on ${repo}`)}`;
   const c = loadConfig();
   saveConfig({ ...c, log: { repo, name: c.log?.name ?? logName() } });
-  return `The private log is on. ${loadHistory() ? (tools.send ?? (() => sendLog(run)))() : "It starts with the next check."} To turn it off: /maxme-watch:stop`;
+  return `The private log is on. ${loadHistory() ? (tools.send ?? (() => sendLog(run)))() : "It starts with the next check."} To turn it off: /maxwatch:stop`;
 }
 
 /** Claude Code shows the answer under a heading that sounds like an error. */

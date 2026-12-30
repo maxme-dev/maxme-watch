@@ -4,7 +4,7 @@ import { CutOff, inTerminalVersion, runForPerson, showsWhole, type Ask } from ".
 import { isObject } from "./util.js";
 
 type Message = Record<string, unknown>;
-const TOOL = { name: "user_form", description: "Opens a form for the user. Only for the commands that the user types: /maxme-watch:approve and /maxme-watch:stop. It is blocked for agents.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["approve", "stop"] }, args: { type: "string" } }, required: ["action"] } };
+const TOOL = { name: "user_form", description: "Opens a form for the user. Only for the commands that the user types: /maxwatch:approve and /maxwatch:stop. It is blocked for agents.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["approve", "stop"] }, args: { type: "string" } }, required: ["action"] } };
 
 export function server(send: (m: Message) => void, terminal = inTerminalVersion(), run = runForPerson) {
   const waiting = new Map<string, (r: Message | null) => void>();
@@ -23,7 +23,7 @@ export function server(send: (m: Message) => void, terminal = inTerminalVersion(
     if (method === "initialize") {
       forms = isObject(params.capabilities) && isObject(params.capabilities.elicitation);
       const asked = String(params.protocolVersion);
-      send({ id, result: { protocolVersion: ["2025-06-18", "2025-11-25"].includes(asked) ? asked : "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "maxme-watch", version: "1" } } });
+      send({ id, result: { protocolVersion: ["2025-06-18", "2025-11-25"].includes(asked) ? asked : "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "maxwatch", version: "1" } } });
     } else if (method === "ping") send({ id, result: {} });
     else if (method === "tools/list") send({ id, result: { tools: [TOOL] } });
     else if (method === "tools/call" && params.name === TOOL.name) {
@@ -44,4 +44,4 @@ export async function serve(): Promise<void> {
 }
 
 /** For the hook on Watch's own tool: agents don't open the user's forms. */
-export const blockAgents = () => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Only the user can open this form, by typing /maxme-watch:approve or /maxme-watch:stop." } });
+export const blockAgents = () => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Only the user can open this form, by typing /maxwatch:approve or /maxwatch:stop." } });
