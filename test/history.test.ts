@@ -180,6 +180,7 @@ test("it writes nothing to a public repository, or over a README of yours", () =
   turnOn();
   for (const [g, why] of [[hub({ open: true }), /is not private/], [hub({ files: { "README.md": "# Mine" } }), /isn't Watch's/], [hub({ fail: "HTTP 500" }), /did not answer/]] as const) { assert.match(sendLog(g.run)!, why); assert.deepEqual(g.puts, []); }
   assert.match(unsafe(hub().run, "../x")!, /owner\/name/); assert.equal(unsafe(hub().run, "me/log"), null);
+  assert.equal(unsafe(hub({ files: { "README.md": "<!-- Written by MAXME Watch. Changes made by hand are lost. -->\nold" } }).run, "me/log"), null, "a page from before the new name is its own");
 });
 
 test("only a person can turn the log on", async () => {

@@ -12,7 +12,7 @@ Typing this command is the user's go-ahead to prepare the fix and open a pull re
 `W` below stands for `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs"`. `fix start` and `fix test` install packages and run the project's own checks twice in all, so give them a 10 minute limit, or run them in the background and wait.
 
 1. **Plan.** Run `W fix plan <number>`. If there is no number, run `W list` and ask for one. If it asks which project, ask the user, then add `--in <folder>` here and in step 3.
-   - If it says there is nothing to fix here, pass that on and stop. For a plugin or a changed item, point to `/maxme-watch:approve`. For a command-line tool, show the update command for how it was installed, and run it only after a yes.
+   - If it says there is nothing to fix here, pass that on and stop. For a plugin or a changed item, point to `/maxwatch:approve`. For a command-line tool, show the update command for how it was installed, and run it only after a yes.
 2. **Agree, if it says "Ask first".** Open the finding's source and confirm it on the vendor's or publisher's own page. Show which files change, from what to what, and what could break. Wait for a yes. If it says "Go ahead", skip this step.
    - A key in the code: never repeat it. The user makes the new key and switches the old one off first. You only move the code to an environment variable. Say that git still holds the old key.
    - Login code: explain how the login works now, and how it will.

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 560" width="440" height="560" role="img" aria-labelledby="t" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
-<title id="t">How MAXME Watch works. 1. It records what you have now. 2. It checks for changes. 3. It reports them, most urgent first. 4. You decide: install an update you reviewed, get a fix as a pull request that you merge, or hide the finding until it changes. The next check starts again.</title>
+<title id="t">How MaxWatch works. 1. It records what you have now. 2. It checks for changes. 3. It reports them, most urgent first. 4. You decide: install an update you reviewed, get a fix as a pull request that you merge, or hide the finding until it changes. The next check starts again.</title>
 <defs><marker id="a" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#9198a1"/></marker></defs>
 <rect x="1" y="1" width="438" height="558" rx="12" fill="#151b23" stroke="#3d444d"/>
 <rect x="20" y="20" width="356" height="66" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.5"/>

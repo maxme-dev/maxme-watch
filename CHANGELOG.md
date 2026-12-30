@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+
+- MAXME Watch is now MaxWatch. To move over, type `/plugin marketplace update maxme` in Claude Code, then `/reload-plugins`. If you installed it from Watch's own marketplace, the name in the first line is `maxme-watch`
+- The commands start with `/maxwatch:`, so `/maxme-watch:check` is now `/maxwatch:check`. The old ones stop working
+- Your settings, decisions and history stay in `~/.maxme-watch`. A private log goes on in the same repository
+- Your next check lists `maxwatch` as a new plugin, because to Claude Code it is one
+- The repository is now `maxme-dev/maxwatch`. The old address forwards to it
+
 ## 0.18.0
 
 - The private log on GitHub now holds overall numbers only: what was found, what is open and fixed, by category and level, and by month. No names of projects, packages, files, websites, accounts or computers, no versions and no links

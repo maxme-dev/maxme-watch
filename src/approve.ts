@@ -13,7 +13,7 @@ import type { Finding } from "./types.js";
 import { tilde } from "./util.js";
 
 export function refusal(env = process.env, tty = Boolean(process.stdin.isTTY && process.stdout.isTTY)): string | null {
-  if (env.CLAUDECODE) return "Only you can approve. Type /maxme-watch:approve in Claude Code, which asks you in a form, or run this in your own terminal.";
+  if (env.CLAUDECODE) return "Only you can approve. Type /maxwatch:approve in Claude Code, which asks you in a form, or run this in your own terminal.";
   return tty ? null : "Only a person can approve. Run this in a terminal window.";
 }
 
@@ -82,7 +82,7 @@ export async function approve(args: string[]): Promise<number> {
         if ((await rl.question("Type yes to accept what is there now, or press Enter to skip: ")).trim().toLowerCase() !== "yes") { console.log("Skipped."); continue; }
         const left = await accept(f);
         if (left) { console.log(left); failed++; } else { drop(f); console.log("Accepted."); }
-      } else console.log("Watch can't make this change itself. In Claude Code, run /maxme-watch:fix with its number.");
+      } else console.log("Watch can't make this change itself. In Claude Code, run /maxwatch:fix with its number.");
     }
   } finally { rl.close(); }
   return failed ? 1 : 0;

@@ -20,7 +20,7 @@ import { sessionDaily, sessionStart } from "./session.js";
 import { loadBaseline, loadConfig, loadScan, saveConfig, stateDir } from "./state.js";
 import { tilde } from "./util.js";
 
-const HELP = `MAXME Watch: what changed under your Claude setup and projects.
+const HELP = `MaxWatch: what changed under your Claude setup and projects.
 
   check                    look everything up and list what needs you
   list                     show the last check again
@@ -63,7 +63,7 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   fix list, fix drop [<name>]
                            list the copies, or remove one
 
-Only you, in your own terminal, or in a form with /maxme-watch:approve and /maxme-watch:stop:
+Only you, in your own terminal, or in a form with /maxwatch:approve and /maxwatch:stop:
   approve <number>...      install a reviewed plugin update, or accept a change
   ignore <number>...       hide a finding until something about it changes
   snooze <number> [days]   hide it for a while (14 days)
@@ -177,7 +177,7 @@ async function main([cmd, ...args]: string[]): Promise<number> {
       if (what === "show") { const h = loadHistory(); if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; } process.stdout.write(details(h)); return 0; }
       if (what) { console.error("Use: log on <owner/name>, log off, log now or log show"); return 2; }
       const sent = loadHistory()?.sent;
-      console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}. It holds overall numbers only.${sent ? `\n${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxme-watch:approve log <owner/name>"); return 0;
+      console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}. It holds overall numbers only.${sent ? `\n${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxwatch:approve log <owner/name>"); return 0;
     }
     case "results": { const h = loadHistory(); if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; } const now = settle(h, run); saveHistory(now); process.stdout.write(results(now)); return 0; }
     case "totals": {

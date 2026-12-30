@@ -95,7 +95,7 @@ async function one(project: string, fs: Finding[], byHand: string[], go: Run, ge
     save(full);
     await check(full, go, get, () => {});
     const bad = worse(full.before, full.tested!.after);
-    if (bad.length) { discard(fix, go); return { at, state: "failed", say: `Worked before the updates and doesn't after: ${bad.join(", ")}. No pull request was opened. Try them one by one with /maxme-watch:fix.`, tried }; }
+    if (bad.length) { discard(fix, go); return { at, state: "failed", say: `Worked before the updates and doesn't after: ${bad.join(", ")}. No pull request was opened. Try them one by one with /maxwatch:fix.`, tried }; }
     pullRequest(full, undefined, left.length ? `Left out, because they need a person:\n\n${left.slice(0, 20).map((l) => `- ${quote(l, 240)}`).join("\n")}` : undefined, go, () => {});
     say(`${quote(basename(project), 80)}: ${full.pr}`);
     return { at, state: "opened", say: `Updates ${done.length} package${done.length > 1 ? "s" : ""}${left.length ? `, ${left.length} left out` : ""}. You merge it.`, tried, pr: full.pr, name: place.name, branch: place.branch };
@@ -162,6 +162,6 @@ export async function auto(args: string[], folder: (p: string) => string, change
   }
   if (what) { console.error("Use: fix auto, fix auto on <folder>, fix auto off <folder>, or fix auto run"); return 2; }
   const known = loadAutos();
-  say(list.length ? list.map((p) => `${tilde(p)}: ${known[p] ? `${known[p].say}${known[p].pr ? ` ${known[p].pr}` : ""}` : "on, nothing done yet"}`).join("\n") : "Automatic pull requests are off everywhere. Turn them on for one project: /maxme-watch:approve auto");
+  say(list.length ? list.map((p) => `${tilde(p)}: ${known[p] ? `${known[p].say}${known[p].pr ? ` ${known[p].pr}` : ""}` : "on, nothing done yet"}`).join("\n") : "Automatic pull requests are off everywhere. Turn them on for one project: /maxwatch:approve auto");
   return 0;
 }

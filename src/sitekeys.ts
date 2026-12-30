@@ -23,7 +23,7 @@ export async function checkKeys({ host, url }: Home, pages: Page[], f: Fetch = f
     try {
       let to = file;
       for (let hop = 0; hop < 4; hop++) {
-        const r = await f(to, { redirect: "manual", signal: AbortSignal.timeout(20000), headers: { "user-agent": "maxme-watch" } });
+        const r = await f(to, { redirect: "manual", signal: AbortSignal.timeout(20000), headers: { "user-agent": "maxwatch" } });
         if (r.status >= 300 && r.status < 400) {
           const next = new URL(r.headers.get("location") ?? "", to);
           await r.body?.cancel();

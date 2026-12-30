@@ -21,10 +21,10 @@ export function who(f: Finding): Who {
   return r.kind === "package" || r.kind === "change" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
 }
 const WHO: Record<Who, (n: number) => string> = {
-  watch: (n) => `Watch can prepare it: /maxme-watch:fix ${n}`,
-  agree: (n) => `Watch prepares a draft after you agree the plan: /maxme-watch:fix ${n}`,
+  watch: (n) => `Watch can prepare it: /maxwatch:fix ${n}`,
+  agree: (n) => `Watch prepares a draft after you agree the plan: /maxwatch:fix ${n}`,
   you: () => "You",
-  approve: (n) => `You decide: /maxme-watch:approve ${n}`,
+  approve: (n) => `You decide: /maxwatch:approve ${n}`,
   none: () => "Nothing to do now",
 };
 
@@ -144,8 +144,8 @@ export function page(s: Scan, autos: [string, Auto][] = []): string {
     return `<h3>${esc(name, 100)} (${xs.length})</h3>${small > 1 ? `<p class="dim">${small} of these are small package updates that Watch can prepare.</p>` : ""}${folded(xs)}`;
   });
   return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MAXME Watch report, ${esc(s.at.slice(0, 10))}</title><style>${font()}${CSS}</style></head>
-<body><main>${LOGO}<h1>MAXME Watch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>MaxWatch report, ${esc(s.at.slice(0, 10))}</title><style>${font()}${CSS}</style></head>
+<body><main>${LOGO}<h1>MaxWatch report</h1><p class="dim">${esc(s.at.slice(0, 16).replace("T", " "))} UTC. This page is only on your computer. The numbers in brackets are the ones to use in commands.</p>
 ${s.firstRun ? "<p>This is the first check. What you have now was recorded as the starting point. Watch has not judged whether it is safe.</p>" : ""}
 ${missed(s) ? `<p class="lead"><b>${missed(s)}</b></p>` : ""}
 ${rated.length ? `<div class="bar" aria-hidden="true">${BANDS.map((b) => { const n = rated.filter((x) => bandOf(x.f.rating!.score) === b).length; return n ? `<span class="b-${b.band}" style="flex-grow:${n}"></span>` : ""; }).join("")}</div>` : ""}

@@ -505,7 +505,7 @@ export function prBody(fix: Fix, note: string | undefined, files: string[], adde
   const tests = files.filter((x) => /(^|\/)(tests?|specs?|__tests__|e2e)\/|[._-](test|spec)\.|(^|\/)test_[^/]*$/i.test(x));
   if (tests.length) out.push("", `This also changes tests: ${tests.slice(0, 10).map((x) => quote(x, 120)).join(", ")}`);
   for (const n of t.notes) out.push("", quote(n, 400));
-  out.push("", "---", `Prepared ${fix.alone ? "automatically " : ""}with [MAXME Watch](https://github.com/maxme-dev/maxme-watch). Read it before you merge. Merging may put a site live.`);
+  out.push("", "---", `Prepared ${fix.alone ? "automatically " : ""}with [MaxWatch](https://github.com/maxme-dev/maxwatch). Read it before you merge. Merging may put a site live.`);
   return out.join("\n") + "\n";
 }
 const tested = (fix: Fix) => fix.checks.some((c) => /(^|: )test$|^pytest$/.test(c.label) && fix.tested?.after[c.label] === "passed");
@@ -528,7 +528,7 @@ export function pullRequest(fix: Fix, title: string | undefined, note: string | 
     if (!/^\d+\+[\w-]+(?:\[bot\])?@users\.noreply\.github\.com$/.test(me)) stop("This project is public and your git address isn't in it yet. Watch could not get your GitHub no-reply address, so it committed nothing. Set one for this project: git config user.email <address>");
     as.push("-c", `user.email=${me}`); say("The project is public, so the commit uses your GitHub no-reply address.");
   }
-  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) g.must(...as, "commit", "-q", "-m", head, "-m", "Prepared with MAXME Watch.");
+  if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) g.must(...as, "commit", "-q", "-m", head, "-m", "Prepared with MaxWatch.");
   if (g.must("rev-parse", "HEAD^{tree}") !== t.tree) stop(`A commit hook changed the files. Test again: fix test ${fix.name}`);
 
   const kept = `The fix is committed on ${fix.branch}, on this computer only.`;

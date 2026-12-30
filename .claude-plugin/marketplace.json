@@ -1,8 +1,9 @@
 {
   "name": "maxme-watch",
-  "description": "MAXME Watch",
+  "description": "MaxWatch",
   "owner": { "name": "MAXME", "url": "https://github.com/maxme-dev" },
   "plugins": [
-    { "name": "maxme-watch", "displayName": "MAXME Watch", "source": "./plugin", "description": "Tells you what changed under your Claude setup and projects, and holds plugin updates until you approve them.", "license": "SEE LICENSE IN LICENSE" }
-  ]
+    { "name": "maxwatch", "displayName": "MaxWatch", "source": "./plugin", "description": "Tells you what changed under your Claude setup and projects, and holds plugin updates until you approve them.", "license": "SEE LICENSE IN LICENSE" }
+  ],
+  "renames": { "maxme-watch": "maxwatch" }
 }

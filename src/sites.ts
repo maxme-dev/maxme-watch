@@ -42,7 +42,7 @@ export async function checkSites(sites: string[], f: Fetch = fetch, more: (home:
     try {
       let url = `${site}/`, r: Response | undefined;
       for (let hop = 0; hop < 6; hop++) {
-        r = await f(url, { redirect: "manual", signal: AbortSignal.timeout(20000), headers: { "user-agent": "maxme-watch", accept: "text/html" } });
+        r = await f(url, { redirect: "manual", signal: AbortSignal.timeout(20000), headers: { "user-agent": "maxwatch", accept: "text/html" } });
         const to = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
         if (!to) break;
         await r.body?.cancel();

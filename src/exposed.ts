@@ -56,7 +56,7 @@ export async function checkExposed({ host, url }: Home, f: Fetch = fetch): Promi
     const skip = (why: string) => { unclear.push(`${p.path}: ${why}`); inARow++; return []; };
     if (inARow >= 4) { unclear.push(`${p.path}: not asked, because the site stopped answering`); return []; } // the site stopped answering, so don't keep knocking
     try {
-      const r = await f(origin + p.path, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { "user-agent": "maxme-watch", range: `bytes=0-${START - 1}`, "accept-encoding": "identity" } });
+      const r = await f(origin + p.path, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { "user-agent": "maxwatch", range: `bytes=0-${START - 1}`, "accept-encoding": "identity" } });
       // A firewall that asks a question, or a server in trouble, says nothing about the file.
       if (r.status === 429 || r.status >= 500 || r.headers.has("cf-mitigated") || r.headers.has("x-vercel-mitigated")) { await r.body?.cancel(); return skip(r.status === 429 ? "too many requests" : r.status >= 500 ? `HTTP ${r.status}` : "a firewall stopped it"); }
       inARow = 0;

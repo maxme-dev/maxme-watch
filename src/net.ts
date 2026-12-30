@@ -10,7 +10,7 @@ export type Fetch = typeof fetch;
 
 async function get<T>(url: string, read: (r: Response) => Promise<T>, init: RequestInit, f: Fetch): Promise<Result<T>> {
   try {
-    const r = await f(url, { ...init, headers: { "user-agent": "maxme-watch", ...init.headers }, signal: AbortSignal.timeout(30000) });
+    const r = await f(url, { ...init, headers: { "user-agent": "maxwatch", ...init.headers }, signal: AbortSignal.timeout(30000) });
     if (!r.ok) return { ok: false, error: `HTTP ${r.status}`, missing: r.status === 404 };
     return { ok: true, value: await read(r) };
   } catch (e) {
