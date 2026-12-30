@@ -2,7 +2,9 @@
 import { sha, isObject } from "./util.js";
 import type { Fetch } from "./net.js";
 
-const MODERN = "2026-07-28", LEGACY = "2025-06-18", CLIENT = { name: "maxme-watch", version: "0.13.0" }, LIMIT = 8 * 1024 * 1024;
+/** The version of Watch. */
+export const VERSION = "0.14.0";
+const MODERN = "2026-07-28", LEGACY = "2025-06-18", CLIENT = { name: "maxme-watch", version: VERSION }, LIMIT = 8 * 1024 * 1024;
 export type ToolList = { ok: true; tools: Record<string, string>; hash: string } | { ok: false; why: "signin" | "failed"; error: string };
 type Reply = { status: number; body?: Record<string, unknown>; session?: string };
 

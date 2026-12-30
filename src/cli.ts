@@ -7,7 +7,9 @@ import { auto } from "./auto.js";
 import { approve, hide, refusal } from "./approve.js";
 import { CLIS, TOOL_SOURCE } from "./clis.js";
 import { cloudName, CLOUDS, findCloud } from "./cloud.js";
-import { fix } from "./fix.js";
+import { fix, run, Stop } from "./fix.js";
+import { loadHistory, saveHistory, settle } from "./history.js";
+import { logName, putTotals, sendLog, totals, unsafe } from "./log.js";
 import { getText } from "./net.js";
 import { savePage } from "./page.js";
 import { digest } from "./report.js";
@@ -50,6 +52,12 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   fix auto on <folder>, fix auto off <folder>
                            small package fixes only, after a check. Off to begin with
   fix auto run             do that now, for the last check
+  log                      where the history of findings and fixes goes
+  log on <owner/name>, log off
+                           keep it as a page in a private GitHub repository of yours,
+                           brought up to date after each check. Off to begin with
+  log now                  bring it up to date now
+  totals [--into <file>]   what was found and fixed, as numbers only
   fix list, fix drop [<name>]
                            list the copies, or remove one
 
@@ -70,7 +78,7 @@ Its own files are in ${tilde(stateDir())}.
 async function main([cmd, ...args]: string[]): Promise<number> {
   const cfg = loadConfig(), json = args.includes("--json"), folder = (p: string) => { const full = resolve(p.replace(/^~(?=\/|$)/, homedir())); return existsSync(full) ? realpathSync(full) : full; };
   switch (cmd) {
-    case "check": { const s = await scan(); process.stdout.write(json ? JSON.stringify(s, null, 2) + "\n" : digest(s)); return 0; }
+    case "check": { const s = await scan(), sent = sendLog(run); process.stdout.write(json ? JSON.stringify(s, null, 2) + "\n" : digest(s) + (sent ? `\n${sent}\n` : "")); return 0; }
     case "list": { const s = loadScan(); if (!s) { console.error("Nothing has been checked yet. Run a check first."); return 1; } process.stdout.write(json ? JSON.stringify(s, null, 2) + "\n" : digest(s)); return 0; }
     case "report": {
       const s = loadScan();
@@ -154,6 +162,29 @@ async function main([cmd, ...args]: string[]): Promise<number> {
       console.error("Use: tool add <command> <source>, or tool remove <command>"); return 2;
     }
     case "fix": if (args[0] === "auto") { const no = args[1] === "on" ? refusal() : null; if (no) { console.error(no.replace("approve in", "approve auto in")); return 2; } return auto(args.slice(1), folder, (list) => saveConfig({ ...cfg, auto: list })); } else { const i = args.indexOf("--in"); if (i >= 0 && args[i + 1]) args[i + 1] = folder(args[i + 1]); return fix(args); }
+    case "log": {
+      const [what, repo] = args;
+      if (what === "on") {
+        const no = refusal(); if (no) { console.error(no.replace("approve in", `approve log ${repo ?? "<owner/name>"} in`)); return 2; }
+        try { const why = unsafe(run, repo ?? ""); if (why) { console.error(why); return 1; } } catch (e) { if (!(e instanceof Stop)) throw e; console.error(e.message); return 1; }
+        saveConfig({ ...cfg, log: { repo, name: cfg.log?.name ?? logName() } });
+        console.log(loadHistory() ? sendLog(run) : `The private log is on: ${repo}. It starts with the next check.`); return 0;
+      }
+      if (what === "off") { saveConfig({ ...cfg, log: undefined }); console.log("The private log is off. What is on GitHub stays there."); return 0; }
+      if (what === "now") { const say = sendLog(run); console.log(say ?? "The private log is off, or nothing has been checked yet."); return say ? (loadHistory()?.sent?.ok ? 0 : 1) : 1; }
+      if (what) { console.error("Use: log on <owner/name>, log off or log now"); return 2; }
+      const sent = loadHistory()?.sent;
+      console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}, as ${cfg.log.name}.${sent ? `\n${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxme-watch:approve log <owner/name>"); return 0;
+    }
+    case "totals": {
+      let h = loadHistory();
+      if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; }
+      h = settle(h, run); saveHistory(h);
+      const at = args.indexOf("--into");
+      if (at < 0) { process.stdout.write(totals(h)); return 0; }
+      if (!args[at + 1]) { console.error("Which file? totals --into <file>"); return 2; }
+      try { console.log(putTotals(folder(args[at + 1]), totals(h))); return 0; } catch (e) { if (!(e instanceof Stop)) throw e; console.error(e.message); return 1; }
+    }
     case "approve": return approve(args);
     case "ignore": case "snooze": return hide(cmd, args);
     case "daily": {

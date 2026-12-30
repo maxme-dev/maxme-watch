@@ -6,6 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { checkLogins, checkSecrets, secretsIn } from "./code.js";
 import { checkRoutes } from "./routes.js";
 import { checkWorkflows } from "./workflows.js";
+import { notePull } from "./history.js";
 import { advisories, npmInfo, pypiInfo, type Locked } from "./net.js";
 import { pickFix, privateScopes } from "./packages.js";
 import { isSample, LOCKS, parseLock, readRepo } from "./repos.js";
@@ -493,6 +494,7 @@ export function pullRequest(fix: Fix, title: string | undefined, note: string | 
   const link = made.out.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0];
   if (made.code !== 0 || !link) return stop(`The branch ${fix.branch} was pushed, but the pull request could not be opened:\n${lastLines(made)}`);
   fix.pr = link; save(fix);
+  notePull(link, fix.project, [fix.finding, ...(fix.also ?? [])], fix.alone);
   say(`${draft ? "Draft pull request" : "Pull request"}: ${link}\nMerging is up to the user. Afterwards: fix drop ${fix.name}`);
 }
 
