@@ -8,6 +8,7 @@ import { checkRoutes } from "./routes.js";
 import { checkWorkflows } from "./workflows.js";
 import { addWaiting, pinActions, type Changed } from "./changes.js";
 import { checkCooldown } from "./cooldown.js";
+import { slugOf } from "./github.js";
 import { notePull } from "./history.js";
 import { advisories, npmInfo, pypiInfo, type Locked } from "./net.js";
 import { pickFix, privateScopes } from "./packages.js";
@@ -334,16 +335,28 @@ export async function goodVersion(f: Finding, get: typeof fetch, minDays = 0): P
   return { finding: { ...f, available: good }, why: good === r.to ? undefined : `Not ${r.to}, where the reported problem is fixed: ${list.find((v) => v.version === r.to)?.deprecated ? "that release is marked as withdrawn or deprecated" : "that release is not available or has a known vulnerability of its own"}.` };
 }
 
-async function plan(n: string, only: string | undefined, get: typeof fetch, say: (s: string) => void): Promise<void> {
+/** Asked before the work starts, so that nobody waits for tests and then hears that there can't be a pull request. */
+export function canOpen(project: string, go: Run): string {
+  const url = gitIn(go, project).maybe("remote", "get-url", "origin"), github = url && slugOf(url);
+  if (!github) return "Pull request: no. This project has no origin on github.com, so the fix stays on this computer.";
+  const r = go("gh", ["repo", "view", github, "--json", "visibility", "--jq", ".visibility"], project);
+  if (r.missing) return "Pull request: not yet. GitHub's command-line tool, gh, is not installed. Without it the fix stays on this computer.";
+  if (r.code !== 0) return "Pull request: not yet. GitHub's command-line tool, gh, is signed out or can't see this project. Without it the fix stays on this computer.";
+  return "Pull request: yes, with the user's own GitHub sign-in in gh.";
+}
+
+async function plan(n: string, only: string | undefined, go: Run, get: typeof fetch, say: (s: string) => void): Promise<void> {
   const { finding: f, why } = await goodVersion(pick(n), get), r = route(f);
   say(`${quote(f.item, 140)}: ${quote(f.change, 400)}`);
   if (r.kind === "no") { say(r.why); return; }
-  say(`Project: ${tilde(target(f, only))}`);
+  const project = target(f, only);
+  say(`Project: ${tilde(project)}`);
   if (r.kind === "package") say(`Change: ${r.name} ${r.from} to ${r.to}`);
   if (r.kind === "change") for (const e of f.entries ?? []) say(`  ${quote(e, 200)}`);
   if (why) say(why);
   say(r.why);
   if (f.source_url) say(`Source: ${f.source_url}`);
+  say(canOpen(project, go));
   say(r.kind === "package" || r.kind === "change" ? "Go ahead: fix start" : "Ask first: agree the change with the user before fix start.");
 }
 
@@ -576,7 +589,7 @@ export async function fix(args: string[], tools: Tools = {}): Promise<number> {
     const [what, id] = rest;
     if ((what === "plan" || what === "start") && !id) stop(`Which finding? fix ${what} <number>`);
     switch (what) {
-      case "plan": await plan(id, only, tools.fetch ?? fetch, say); return 0;
+      case "plan": await plan(id, only, go, tools.fetch ?? fetch, say); return 0;
       case "start": await start(id, only, extra, go, tools.fetch ?? fetch, say); return 0;
       case "test": return await check(current(id), go, tools.fetch ?? fetch, say);
       case "pr": pullRequest(current(id), title, note, go, say); return 0;

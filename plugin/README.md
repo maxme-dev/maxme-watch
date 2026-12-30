@@ -58,11 +58,13 @@ You need Claude Code, Node 20 or later, and git. It is tested on Linux and macOS
 /plugin install maxwatch@maxme
 ```
 
-Then run your first check. It records what you have now as the starting point:
+In your next session, Claude offers to run the first check. If it doesn't, type this:
 
 ```text
 /maxwatch:check
 ```
+
+Claude asks which of your recent projects to look after, runs the check, and shows at most three problems, the most urgent first. It changes nothing. You don't need to connect GitHub for this. What you have now is recorded as the starting point.
 
 To approve plugin updates before they arrive, turn auto-update off for each marketplace: `/plugin`, Marketplaces. While it is on, Watch can only tell you afterwards.
 

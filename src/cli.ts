@@ -7,6 +7,7 @@ import { auto } from "./auto.js";
 import { approve, hide, refusal } from "./approve.js";
 import { CLIS, TOOL_SOURCE } from "./clis.js";
 import { cloudName, CLOUDS, findCloud } from "./cloud.js";
+import { suggest, suggestText } from "./first.js";
 import { fix, run, Stop } from "./fix.js";
 import { loadHistory, results, saveHistory, settle } from "./history.js";
 import { details, logName, putTotals, sendLog, totals, unsafe } from "./log.js";
@@ -27,6 +28,7 @@ const HELP = `MaxWatch: what changed under your Claude setup and projects.
   report [--open]          write the last check as a page on this computer, with scores
   add <folder>...          watch a project
   repos                    list watched projects
+  suggest                  list projects you recently used Claude Code in, to add
   private <name>...        never send these package names anywhere (@scope/* works)
   daily on                 run a full check by itself, in the first session of each day
   exclude <folder>...      stay quiet at session start in this folder
@@ -104,6 +106,7 @@ async function main([cmd, ...args]: string[]): Promise<number> {
       saveConfig(cfg); return 0;
     }
     case "repos": console.log(cfg.repos.length ? cfg.repos.map(tilde).join("\n") : "No projects are being watched. Add one with: add <folder>"); return 0;
+    case "suggest": console.log(suggestText(suggest(process.cwd()))); return 0;
     case "private": cfg.private = [...new Set([...cfg.private, ...args])]; saveConfig(cfg); console.log(`Private: ${cfg.private.join(", ") || "none"}`); return 0;
     case "vendors": for (const v of vendorList(cfg.vendors)) console.log(`${v.name}: ${v.feed}`); return 0;
     case "vendor": {

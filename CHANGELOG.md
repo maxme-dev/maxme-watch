@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.0
+
+- After installing, Claude offers to run your first check, so you don't have to know the command. It does so in at most three sessions
+- The first check asks which projects to look after and suggests up to four you used Claude Code in. If you work in a folder that holds up to three projects, it suggests those. Nothing is added without your answer
+- The first result is short: at most three problems, the most urgent first, and one fix that MaxWatch can prepare. The full report is still there. It says plainly when something could not be checked. The same reason is given once, and a possible key in a test never takes one of the three places
+- `/maxwatch:fix` says before it starts whether it can open a pull request. Until now, a missing or signed-out `gh` stopped it only at the end
+
 ## 0.19.0
 
 - MAXME Watch is now MaxWatch. To move over, type `/plugin marketplace update maxme` in Claude Code, then `/reload-plugins`. If you installed it from Watch's own marketplace, the name in the first line is `maxme-watch`
