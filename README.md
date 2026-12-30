@@ -9,7 +9,7 @@
 
 **Tells you what changed under your Claude setup and your projects. Plugin updates wait until you approve them.**
 
-Your setup changes without you. A plugin update can add a hook that runs by itself. A remote MCP server can reword a tool that Claude reads. An AI model named in your code gets a shutdown date. MaxWatch is a Claude Code plugin that puts those changes in one report, scored and most urgent first, and lets you decide.
+Your setup changes without you. A plugin update can add a hook that runs by itself. A remote MCP server can reword a tool that Claude reads. An AI model named in your code gets a shutdown date. MaxWatch is a Claude Code plugin that puts those changes in one report, scored and most urgent first, and lets you decide. In the projects you add, it also looks for problems that are already there, such as packages with known vulnerabilities, keys left in the code and database rules that let anyone in.
 
 ## What a report looks like
 
@@ -105,6 +105,7 @@ If a lookup fails, the report says so. It never counts as "no problems". The gui
 | `/maxwatch:stop` | Turns off the daily check, or stops watching a project, website, cloud account, changelog or tool |
 | `/maxwatch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Small package updates, fixed versions for GitHub Actions and a waiting time for new packages need no plan from you. Never merges |
 | `/maxwatch:approve auto` | Lets Watch open pull requests by itself for small package updates, in one project you pick. Off to begin with. Never merges |
+| `/maxwatch:approve log <owner/name>` | Keeps a page with overall numbers, what was found, fixed and is open, in a private GitHub repository of yours. Off to begin with |
 
 `/maxwatch:check` runs only when you ask. To have it look once a day, ask Claude to "turn on Watch's daily check". It then also checks again when a project with open problems changed on GitHub, so that a merged fix shows up at your next session. The guide explains [how you get notified](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#how-you-get-notified) and [what a fix does](https://github.com/maxme-dev/maxwatch/blob/main/GUIDE.md#fix-a-finding).
 
@@ -123,7 +124,7 @@ The guide has [all the limits](https://github.com/maxme-dev/maxwatch/blob/main/G
 
 - Package names and versions, to npm, PyPI and osv.dev. Names from another registry in `.npmrc`, or added with `private <name>`, are never sent
 - Requests to the plugins' own git addresses, using your git login for private ones
-- For projects on GitHub, a download request for their main branch, using the git or `gh` sign-in you already have. Watch keeps that copy on your computer
+- For projects on GitHub, a download request for their main branch, using the git or `gh` sign-in you already have. Watch keeps that copy on your computer. With the daily check on, it also asks GitHub at the start of a session whether a project with open problems changed
 - Visits to up to 20 pages, the sitemap and the site's own script files, of each website you added, and requests for a short list of file names there
 - A request for the security report of each cloud account you added, sent by the vendor's own tool with your sign-in
 - Requests for the model list (deprecations.info, or GitHub if it's down), the changelogs of vendors your projects use, and the versions of your command-line tools
