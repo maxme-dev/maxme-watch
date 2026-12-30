@@ -1,5 +1,6 @@
 // Measures the checks of a project's own code on made-up projects. Each planted problem has to be found, and each harmless look-alike has to stay quiet.
 // The projects are written by us, so a good result shows that a check does what we meant. It doesn't show how it does on your code: see README.md here.
+import "../test/home.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

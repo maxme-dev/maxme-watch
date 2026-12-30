@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.21.0
+
+- A fix now reaches the history and the private log at the next session start after it is merged, not only the next day. With the daily check on, MaxWatch asks GitHub in the background whether a project with open problems changed, and checks again if it did, at most every five minutes. If nothing changed, it downloads nothing
+- A fix that came in the same check as a new version of MaxWatch counts as fixed. Until now it was shown as unclear. MaxWatch looks at what the project was at earlier checks: only a problem that today's rules find there, and not now, counts. Older unclear entries are settled the same way once
+- If a lookup failed, or GitHub didn't answer, MaxWatch checks the project again in a later session, after an hour at the earliest
+- A private log that could not be written is tried again in a later session, not only after the next check
+- The log page starts with the total numbers: found, fixed and open. Below them it says when it was last updated, with date, time and time zone. Then come the tables by category, by level and by month
+- The time is that of the last check. So the log's repository gets a commit after every check, also when no number changed, and none at the start of a session without one
+- The report no longer offers to prepare a fix in a project whose folder isn't in git, where the fix would stop. It says why instead
+- Two checks that end at the same time no longer overwrite each other's entries, and an older one can't open a fixed problem again
+- A check by an older MaxWatch, still loaded in an open session, no longer stands in for the day's check of the new one
+- After a form, such as the one of `/maxwatch:approve`, the outcome now comes as a normal reply from Claude. Before, Claude Code showed it under "A hook blocked your prompt" with a warning sign, which looked like a failure. What you choose in the form still goes around Claude, which gets only the outcome. Passing it on uses a little of your Claude limit
+
 ## 0.20.0
 
 - After installing, Claude offers to run your first check, so you don't have to know the command. It does so in at most three sessions

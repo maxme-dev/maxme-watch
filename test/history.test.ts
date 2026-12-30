@@ -1,13 +1,14 @@
+import "./home.js";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import type { Ran, Run } from "../src/fix.js";
 import { logInForm, stopInForm, type Choice } from "../src/forms.js";
 import { add, loadHistory, notePull, problemsOf, record, saveHistory, settle, type History, type Seen } from "../src/history.js";
-import { details, logPage, partOf, putTotals, readPart, sendLog, totals, unsafe, type Part } from "../src/log.js";
+import { details, logPage, logWaits, partOf, putTotals, readPart, sendLog, totals, unsafe, when, type Part } from "../src/log.js";
 import { VERSION } from "../src/mcp.js";
 import { loadConfig, saveConfig, saveScan } from "../src/state.js";
 import type { Finding } from "../src/types.js";
@@ -56,7 +57,7 @@ test("what is no problem is left out, and hiding is not fixing", () => {
   for (const f of [find("major:app", { check: "package", outcome: "update" }), find("changed:x", { check: "tooling", outcome: "changed" }), find("vendor:X:1", { check: "api", outcome: "affects" }), find("samples:app", { check: "package", outcome: "notice" }), gap("unknown:osv")]) assert.deepEqual(problemsOf(f), [], f.id);
   const f = pack("next", "15.0.0"), h = add(none(), seen(1, [f], [], { hidden: new Set([f.id]) }));
   assert.equal(how(h), "open"); assert.equal(h.problems[KEY].hidden, true);
-  assert.match(logPage([partOf(h)]), /1 found, 0 fixed \(0%\), 0 open, 1 hidden[^]*Other: 1 hidden in Watch\. It isn't counted as fixed/); assert.match(details(h), /1 more problem you hid/);
+  assert.match(logPage([partOf(h)]), /\| 1 \| 0 \(0%\) \| 0 \|\n\n1 more is hidden and not counted as fixed or open\. Counted since 1 January 2027\.\n[^]*Other: hidden, or gone/); assert.match(details(h), /1 more problem you hid/);
 });
 
 test("the history starts from the last report, and knows Watch's pull requests", () => {
@@ -88,7 +89,7 @@ test("only numbers reach the log: no name, version, address, file or words from 
   const words = Object.values(h.problems).flatMap((p) => [p.project, p.id, ...p.what.split(" "), ...(p.versions ?? [])]).filter((w) => w.length > 3 && !["This", "computer"].includes(w)); assert.ok(words.length > 10);
   // These two are also in the page's own fixed words.
   for (const w of words) if (w !== "code" && w !== "model") assert.ok(!sent.includes(w), w);
-  assert.match(g.files.get("README.md")!, /\*\*7 found, 1 fixed \(14%\), 6 open\*\*/); assert.match(sent, /1 of 1 fixes came from pull requests/);
+  assert.match(g.files.get("README.md")!, /\| 7 \| 1 \(14%\) \| 6 \|/); assert.match(sent, /1 of 1 fixes came from pull requests/);
   assert.ok([...g.files.keys()].every((x) => x === "README.md" || /^computers\/[0-9a-f]{8}\.json$/.test(x))); assert.deepEqual([...new Set(g.said)], ["Update the Watch log"]);
   for (const n of ["zebra-shop: tapir-pack 9.8.7", "yak-tools: tapir-pack-two 6.5.4", "pull/77"]) assert.ok(details(h).includes(n), `${n} can still be read here`);
   assert.doesNotMatch(totals(h), /zebra|yak|tapir|open/i); assert.match(totals(h), /Vulnerable package \| 0 \| 0 \| 1 \| 0 \| 1 \|/); assert.match(totals(none()), /Nothing that Watch found has been fixed yet/);
@@ -97,7 +98,7 @@ test("only numbers reach the log: no name, version, address, file or words from 
 test("problems with the same words are counted one by one", () => {
   const cloud = (id: string, change: string) => find(`cloud:supabase:abc:${id}`, { check: "cloud", item: "Supabase shop", outcome: "notice", change, rating: { score: 30, why: ["a setting your cloud provider points out"] } }), cfg = { repos: ["/w/app"], sites: [], clouds: [{ kind: "supabase" as const, id: "abc", name: "shop" }] };
   const h = add(none(), seen(1, [cloud("a", "Same title (2). Supabase calls this a warning"), cloud("b", "Same title (2). Supabase calls this a note"), find("secret:/w/app:a.ts:npm token"), find("secret:/w/app:a.ts:other token")], [], { cfg }));
-  assert.match(logPage([partOf(h)]), /4 open/); assert.equal(details(h).match(/Same title/g)!.length, 2);
+  assert.match(logPage([partOf(h)]), /\| 4 \| 0 \(0%\) \| 4 \|/); assert.equal(details(h).match(/Same title/g)!.length, 2);
 });
 
 /** Every row of both tables adds up, and so does every column. */
@@ -113,7 +114,7 @@ function adds(page: string, found: number, fixed: number) {
 test("the share is only 100% when nothing is left, and only 0% when nothing is fixed", () => {
   const part = (fixed: number, open: number): Part => ({ format: 2, since: "2027-01-01", open: { key: { low: open } }, fixed: { key: { low: fixed } }, hidden: {}, unclear: {}, pulls: 0, start: 0, months: {} });
   for (const [fixed, open, want] of [[999, 1, "`█████████░`&nbsp;99%"], [1, 999, "`█░░░░░░░░░`&nbsp;1%"], [3, 0, "`██████████`&nbsp;100%"], [0, 3, "`░░░░░░░░░░`&nbsp;0%"], [1, 1, "`█████░░░░░`&nbsp;50%"]] as const) assert.ok(logPage([part(fixed, open)]).includes(`| ${want} |`), want);
-  assert.match(logPage([part(0, 0)]), /0 found, 0 fixed[^]*Nothing was found yet\./);
+  assert.match(logPage([part(0, 0)]), /\| 0 \| 0 \| 0 \|\n[^]*Nothing was found yet\./);
 });
 
 test("found is always what is open, fixed, hidden or unclear, and never less than fixed", () => {
@@ -124,18 +125,18 @@ test("found is always what is open, fixed, hidden or unclear, and never less tha
   for (const x of steps) {
     h = add(h, x); const p = partOf(h), n = (y: Part["open"]) => Object.values(y).flatMap((k) => Object.values(k!)).reduce((q, r) => q + r, 0), found = n(p.open) + n(p.fixed) + n(p.hidden) + n(p.unclear);
     let f = 0, g = 0; for (const m of Object.keys(p.months).sort()) { f += p.months[m].found; g += p.months[m].fixed; assert.ok(g <= f, `${m}: ${g} fixed of ${f} found`); }
-    assert.equal(f, found, "the months add up to what was found"); assert.equal(g, n(p.fixed)); assert.match(logPage([p]), new RegExp(`\\*\\*${found} found, ${g} fixed \\(`)); adds(logPage([p]), found, g);
+    assert.equal(f, found, "the months add up to what was found"); assert.equal(g, n(p.fixed)); assert.match(logPage([p]), new RegExp(`\\| Found \\| Fixed \\| Open \\|\\n.*\\n\\| ${found} \\| ${g} \\(\\d+%\\) \\| ${n(p.open)} \\|`)); adds(logPage([p]), found, g);
   }
-  const page = logPage([partOf(h)]); assert.match(page, /4 found, 2 fixed \(50%\), 0 open, 1 hidden, 1 unclear/); assert.match(page, /\| 2027-04 \| 0 \| 1 \|\n\| 2027-03 \| 1 \| 1 \|\n\| 2027-01 \| 3 \| 0 \|\n\nThe first check found 3 of them\. A month can have more fixed/);
+  const page = logPage([partOf(h)]); assert.match(page, /\| 4 \| 2 \(50%\) \| 0 \|\n\n1 more is hidden and not counted as fixed or open\. 1 more went away without a clear fix and isn't counted as fixed\. Counted since/); assert.match(page, /\| 2027-04 \| 0 \| 1 \|\n\| 2027-03 \| 1 \| 1 \|\n\| 2027-01 \| 3 \| 0 \|\n\nThe first check found 3 of them\. A month can have more fixed/);
   assert.doesNotMatch(page + totals(h), /\| {2}\|/, "no empty cells");
 });
 
 test("two computers are added up, and only numbers are taken from the other's file", () => {
   const a = partOf(add(none(), seen(1, [pack("next", "15.0.0")]))), b = partOf(add(add(none(), seen(1, [pack("next", "15.0.0")])), seen(2, [pack("left", "1.0.0", ["app"], 10)])));
-  const page = logPage([a, b]); assert.match(page, /3 found, 1 fixed \(33%\), 2 open[^]*2 computers together/); assert.match(page, /\| \*\*Vulnerable package\*\*<br>[^|]+ \| 3 \| 1 \| 2 \| `███░░░░░░░`&nbsp;33% \|/); adds(page, 3, 1); assert.match(page, /\| 2027-01 \| 3 \| 1 \|\n\nThe first check found 2 of them\./);
+  const page = logPage([a, b]); assert.match(page, /\| 3 \| 1 \(33%\) \| 2 \|\n[^]*2 computers together/); assert.match(page, /\| \*\*Vulnerable package\*\*<br>[^|]+ \| 3 \| 1 \| 2 \| `███░░░░░░░`&nbsp;33% \|/); adds(page, 3, 1); assert.match(page, /\| 2027-01 \| 3 \| 1 \|\n\nThe first check found 2 of them\./);
   assert.deepEqual(readPart(JSON.stringify(a))!.open.package, { now: 1, week: 0, later: 0, low: 0 }); assert.equal(logPage([readPart(JSON.stringify(a))!]), logPage([a]));
   const evil = readPart(JSON.stringify({ ...a, name: "zebra", hidden: { package: { now: "zebra" } }, unclear: { key: { week: -1 }, code: -1 }, open: { package: { now: 1.5, zebra: 3 }, zebra: { now: 1 } }, fixed: { package: { low: 1 } }, months: { "<img>": { found: 1 }, "2027-02": { found: "zebra", fixed: 2 } } }))!;
-  assert.doesNotMatch(JSON.stringify(evil) + logPage([evil]), /zebra|<img|-1|1\.5/); assert.match(logPage([evil]), /\*\*1 found, 1 fixed \(100%\), 0 open\*\*[^]*\| 2027-02 \| 0 \| 2 \|/);
+  assert.doesNotMatch(JSON.stringify(evil) + logPage([evil]), /zebra|<img|-1|1\.5/); assert.match(logPage([evil]), /\| 1 \| 1 \(100%\) \| 0 \|\n[^]*\| 2027-02 \| 0 \| 2 \|/);
   for (const x of ["{}", "no", JSON.stringify({ ...a, since: "zebra" }), JSON.stringify({ computer: "mac", since: day(1), problems: [] })]) assert.equal(readPart(x), undefined);
 });
 
@@ -161,9 +162,9 @@ test("the log is written once, and again only when something changed", () => {
   assert.equal(sendLog(hub().run), undefined, "off to begin with"); turnOn();
   const g = hub();
   assert.match(sendLog(g.run)!, /Updated the private log/); const own = `computers/${loadHistory()!.code}.json`; assert.deepEqual(g.puts, [own, "README.md"]);
-  assert.match(g.files.get("README.md")!, /\*\*1 found, 0 fixed \(0%\), 1 open\*\*/);
+  assert.match(g.files.get("README.md")!, /\| 1 \| 0 \(0%\) \| 1 \|/);
   assert.match(sendLog(g.run)!, /is up to date/); assert.equal(g.puts.length, 2);
-  record(seen(2, [])); sendLog(g.run); assert.match(g.files.get("README.md")!, /1 fixed \(100%\), 0 open/);
+  record(seen(2, [])); sendLog(g.run); assert.match(g.files.get("README.md")!, /\| 1 \| 1 \(100%\) \| 0 \|/);
   assert.deepEqual([...g.files.keys()], [own, "README.md"], "it keeps its name");
 });
 
@@ -171,7 +172,7 @@ test("the file with names from an older Watch goes, but no file of another compu
   const old = (computer: string) => JSON.stringify({ computer, since: day(1), problems: [{ project: "zebra", what: "next" }] }), files = { "README.md": "<!-- Written by MAXME Watch. Changes made by hand are lost. -->\nzebra", "computers/mac.json": old("mac"), "computers/mini.json": old("mini") };
   turnOn(); const g = hub({ files }), say = sendLog(g.run)!;
   assert.deepEqual(g.puts.slice(1), ["README.md", "-computers/mac.json"], "only after the new page is there"); assert.match(say, /still in the repository's git history/); assert.match(say, /Not counted[^]*computers\/mini\.json/); assert.doesNotMatch(say, /mac\.json/);
-  assert.match(g.files.get("README.md")!, /1 open/); assert.doesNotMatch(g.files.get("README.md")!, /zebra|mini/); assert.ok(g.files.has("computers/mini.json"));
+  assert.match(g.files.get("README.md")!, /\| 1 \| 0 \(0%\) \| 1 \|/); assert.doesNotMatch(g.files.get("README.md")!, /zebra|mini/); assert.ok(g.files.has("computers/mini.json"));
   assert.doesNotMatch(sendLog(g.run)!, /git history/, "said once");
   turnOn(); const mine = hub({ files: { "computers/mac.json": "my own notes" } }); sendLog(mine.run); assert.equal(mine.files.get("computers/mac.json"), "my own notes");
 });
@@ -198,4 +199,72 @@ test("the totals go between their two marks only", () => {
   const f = join(DIR, "R.md"); writeFileSync(f, "a\n<!-- watch totals start -->\nold\n<!-- watch totals end -->\nz\n");
   putTotals(f, "new\n"); assert.equal(readFileSync(f, "utf8"), "a\n<!-- watch totals start -->\n\nnew\n\n<!-- watch totals end -->\nz\n"); assert.equal(putTotals(f, "new\n"), "Nothing changed.");
   writeFileSync(f, "a"); assert.throws(() => putTotals(f, "new"), /Put these two lines/);
+});
+
+// ---- Nothing gets lost on the way
+
+test("two checks at once: neither overwrites the other, and the older one doesn't bring a fixed problem back", () => {
+  record(seen(1, [pack("next", "15.0.0")], ["next@15.0.0"], { began: day(1) }));
+  record(seen(3, [], ["next@15.5.0"], { began: "2027-01-03T09:59:00.000Z" }));
+  record(seen(4, [pack("next", "15.0.0")], ["next@15.0.0"], { began: "2027-01-03T09:58:00.000Z" }));
+  const h = loadHistory()!; assert.equal(how(h), "fixed"); assert.equal(h.problems[KEY].back, undefined); assert.equal(h.checked!.at, day(3));
+  assert.ok(!existsSync(join(DIR, "history.json.lock")));
+});
+
+test("many processes writing at the same time keep every change", async () => {
+  record(seen(1, []));
+  const root = join(import.meta.dirname, ".."), code = `import { notePull } from ${JSON.stringify(join(root, "src/history.ts"))}; for (let i = 0; i < 5; i++) notePull(\`https://github.com/acme/app/pull/\${process.argv[1]}\${i}\`, "/w/app", []);`;
+  await Promise.all([1, 2, 3, 4].map((n) => new Promise<void>((ok, no) => execFile(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code, String(n)], { cwd: root, env: { ...process.env, MAXME_WATCH_DIR: DIR } }, (e) => (e ? no(e) : ok())))));
+  assert.equal(loadHistory()!.pulls.length, 20);
+});
+
+test("a check that ends while the log is being written stays", () => {
+  saveConfig({ ...loadConfig(), log: { repo: "acme/log", name: "mac" } });
+  record(seen(1, [pack("next", "15.0.0")], ["next@15.0.0"])); notePull("https://github.com/acme/app/pull/7", "/w/app", [pack("next", "15.0.0")]);
+  let once = false;
+  const go: Run = (_c, args) => { if (!once) { once = true; record(seen(2, [], ["next@15.5.0"])); } return { code: 1, out: "", err: "HTTP 500", missing: false, timedOut: false, ...(args[0] === "pr" ? { code: 0, out: "MERGED" } : {}) }; };
+  assert.match(sendLog(go)!, /was not updated/);
+  const h = loadHistory()!; assert.equal(how(h), "fixed"); assert.equal(h.pulls[0].state, "MERGED"); assert.equal(h.sent!.ok, false);
+});
+
+test("a log that wasn't written is tried again in a later session", () => {
+  const min = (n: number) => Date.parse(day(2)) + n * 6e4, put = (more: Partial<History>) => saveHistory({ ...none(), checked: { began: day(2), at: day(2) }, ...more }), sent = (at: string, ok: boolean) => ({ sent: { at, ok, say: "" } });
+  put({}); assert.equal(logWaits(min(60)), false, "it is off");
+  saveConfig({ ...loadConfig(), log: { repo: "acme/log", name: "mac" } });
+  assert.equal(logWaits(min(5)), false, "the check may still be at it"); assert.equal(logWaits(min(11)), true, "cut off before writing");
+  put(sent(day(1), true)); assert.equal(logWaits(min(11)), true, "the last check isn't in it"); put(sent(day(3), true)); assert.equal(logWaits(min(9999)), false);
+  put(sent(day(2), false)); assert.equal(logWaits(min(5)), false); assert.equal(logWaits(min(11)), true);
+});
+
+test("the page starts with the totals, then says when the check was, in the computer's time zone", () => {
+  const h = { ...add(none(), seen(1, [pack("next", "15.0.0")])), code: "abc" }, p = partOf(h), la = "America/Los_Angeles", page = logPage([p], la);
+  assert.match(page, /^<!-- Written[^\n]+\n<!-- Checked: 2027-01-01T10:00Z -->\n# MaxWatch log\n\n## Total numbers\n\n\| Found \| Fixed \| Open \|\n\| ---: \| ---: \| ---: \|\n\| 1 \| 0 \(0%\) \| 1 \|\n\nCounted since 1 January 2027\.\n\nLast updated: 1 January 2027, 2:00 AM PST\n\n## By category\n[^]*\n## By level\n[^]*\n## By month\n/);
+  assert.doesNotMatch(page, /more (?:is|went)|Other/);
+  assert.equal(when("2026-12-30T22:24Z", la), "30 December 2026, 2:24 PM PST"); assert.equal(when("2026-07-01T06:05Z", la), "30 June 2026, 11:05 PM PDT", "summer time, and the day before");
+  assert.equal(when("2026-12-31T23:30Z", "Europe/Berlin"), "1 January 2027, 12:30 AM GMT+1"); assert.equal(when("2026-07-01T12:00Z", "UTC"), "1 July 2026, 12:00 PM UTC");
+  const two = logPage([p, { ...p, checked: "2027-01-03T10:00" }], la); assert.match(two, /\nLast updated: 3 January 2027, 2:00 AM PST\. Last checks of the other computers: 1 January 2027, 2:00 AM PST\n/);
+  assert.deepEqual(readPart(JSON.stringify(p))!.checked, "2027-01-01T10:00"); for (const checked of ["zebra-shop", "2027-13-99T99:99"]) assert.equal(readPart(JSON.stringify({ ...p, checked }))!.checked, undefined, "no other words get through, and no impossible time");
+  const { checked: _c, ...old } = p; assert.doesNotMatch(logPage([old]), /Last updated|Checked:/);
+});
+
+test("the time alone doesn't write the page again, but a new check does", () => {
+  turnOn(); const g = hub(), had = process.env.TZ;
+  try {
+    process.env.TZ = "America/Los_Angeles"; sendLog(g.run); assert.match(g.files.get("README.md")!, /2:00 AM PST/); const n = g.puts.length;
+    process.env.TZ = "Asia/Tokyo"; assert.match(logPage([partOf(loadHistory()!)]), /7:00 PM GMT\+9/); assert.match(sendLog(g.run)!, /is up to date/); assert.equal(g.puts.length, n, "another time zone, the same check");
+    record(seen(2, [pack("next", "15.0.0")])); sendLog(g.run); assert.deepEqual(g.puts.slice(n), [`computers/${loadHistory()!.code}.json`, "README.md"], "a check that found the same"); assert.match(g.files.get("README.md")!, /Last updated: 2 January 2027, 7:00 PM GMT\+9/);
+    // The file was written, but the page wasn't: the next try still brings the new time.
+    record(seen(3, [pack("next", "15.0.0")])); const page = g.files.get("README.md")!; sendLog(g.run); g.files.set("README.md", page); sendLog(g.run); assert.match(g.files.get("README.md")!, /Last updated: 3 January/);
+  } finally { if (had === undefined) delete process.env.TZ; else process.env.TZ = had; }
+});
+
+test("after the move from the old plugin name, the same history and log go on", () => {
+  const { MAXME_WATCH_DIR: _d, ...env } = process.env, where = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", 'import { stateDir } from "./src/state.ts"; console.log(stateDir())'], { cwd: join(import.meta.dirname, ".."), env, encoding: "utf8" }).stdout.trim();
+  assert.match(where, /[\\/]\.maxme-watch$/, "the folder keeps its name");
+  // As 0.18.0 wrote them, as the plugin maxme-watch.
+  const log = { repo: "acme/log", name: "mac" }, problem = { ...add(none(), seen(1, [pack("next", "15.0.0")])).problems[KEY] };
+  writeFileSync(join(DIR, "config.json"), JSON.stringify({ repos: ["/w/app"], daily: true, log }));
+  writeFileSync(join(DIR, "history.json"), JSON.stringify({ since: day(1), watch: "0.18.0", problems: { [KEY]: problem }, pulls: [], code: "a1b2c3d4", sent: { at: day(1), ok: true, say: "" } }));
+  record(seen(2, [], ["next@15.5.0"]));
+  const h = loadHistory()!; assert.equal(how(h), "fixed"); assert.equal(h.since, day(1)); assert.equal(h.code, "a1b2c3d4"); assert.deepEqual(loadConfig().log, log); assert.equal(logWaits(Date.parse(day(3))), true);
 });

@@ -1,3 +1,4 @@
+import "./home.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addLine, commitOf, pinLine } from "../src/changes.js";

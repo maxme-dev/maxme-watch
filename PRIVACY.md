@@ -12,9 +12,9 @@ MaxWatch runs on your computer. It has no server, no account and no tracking, an
 - For cloud accounts you add: the security report that `supabase` or `vercel` gives with your sign-in. Watch does not read the sign-in itself
 - Command-line tools: it runs the ones it knows, and those you add, with `--version`
 
-## What it sends, only during a full check
+## What it sends during a full check
 
-A full check runs when you ask for one, and once a day by itself if you turned that on with `daily on`. It is off to begin with.
+A full check runs when you ask for one, and by itself if you turned that on with `daily on`: once a day, and again when a project with open problems changed on GitHub. It is off to begin with. To see whether one changed, Watch asks github.com at the start of a session for the newest commit of these projects' main branches, with the sign-in you already have. That happens only when the daily check is on, and nothing else is sent outside a full check, a fix or the private log.
 
 | Where | What |
 | --- | --- |
@@ -50,11 +50,11 @@ These services see your IP address, as with any request, and have their own priv
 
 The notice at the start of a session sends nothing.
 
-When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files. For websites you add, the places their pages load code from, names of files that are public by mistake, and the kind and place of a key found there. For projects with Supabase or Firebase, names of tables and collections that look open. For cloud accounts you add, also names of database tables, Vercel projects and environment variables, never their values. For keys left on your computer, the kind of key, the file, line and date, and in a settings file the name the key was given.
+When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files. For websites you add, the places their pages load code from, names of files that are public by mistake, and the kind and place of a key found there. For projects with Supabase or Firebase, names of tables and collections that look open. For cloud accounts you add, also names of database tables, Vercel projects and environment variables, never their values. For keys left on your computer, the kind of key, the file, line and date, and in a settings file the name the key was given. The outcome of a form, such as the one of `/maxwatch:approve`, becomes part of the conversation too. It can include names of plugins, packages, projects and files, folders of projects, and the name of the log repository.
 
 ## What the private log sends
 
-Only if you turn it on, with `/maxwatch:approve log`. After a check, Watch sends it to github.com through your own `gh`, to the private repository you chose: how many problems are open, fixed, hidden or unclear, by category and level, how many were found and fixed in each month, how many were fixed by pull requests that Watch prepared, and the day the history started. No names of projects, packages, files, websites, accounts or computers, no versions, no links, never a key or your code. As with any change on GitHub, the commits carry your GitHub name. Versions before 0.18.0 did send names, and they stay in that repository's git history until you delete it. Watch also asks GitHub whether that repository is still private, and whether its pull requests were merged.
+Only if you turn it on, with `/maxwatch:approve log`. After a check, Watch sends it to github.com through your own `gh`, to the private repository you chose: how many problems are open, fixed, hidden or unclear, by category and level, how many were found and fixed in each month, how many were fixed by pull requests that Watch prepared, the day the history started and when the last check was, with the time zone of your computer. If writing it failed, a later session tries again. No names of projects, packages, files, websites, accounts or computers, no versions, no links, never a key or your code. As with any change on GitHub, the commits carry your GitHub name. Versions before 0.18.0 did send names, and they stay in that repository's git history until you delete it. Watch also asks GitHub whether that repository is still private, and whether its pull requests were merged.
 
 ## What it keeps
 

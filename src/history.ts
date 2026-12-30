@@ -1,4 +1,5 @@
 // What Watch found over time, and what is gone since. It stays on this computer, unless you turn on the private log.
+import { mkdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { load, real, type Run } from "./fix.js";
 import { VERSION } from "./mcp.js";
@@ -11,11 +12,11 @@ import { isObject, quote, readJson, writeJson } from "./util.js";
 
 /** Why a problem is no longer open. "fixed" only when Watch could check: the vulnerable version is gone, or the same check ran again and found nothing. */
 export type How = "fixed" | "unclear" | "unwatched";
-export interface Problem { /** One finding it came from. Holds paths, so it never leaves this computer. */ id: string; project: string; kind: Kind; level: Band; score: number; what: string; first: string; /** The vulnerable versions, for a package. */ versions?: string[]; hidden?: true; gone?: string; how?: How; /** How often it was fixed and came back. */ back?: number }
+export interface Problem { /** One finding it came from. Holds paths, so it never leaves this computer. */ id: string; project: string; kind: Kind; level: Band; score: number; what: string; first: string; /** The vulnerable versions, for a package. */ versions?: string[]; hidden?: true; gone?: string; how?: How; /** Unclear for good: no earlier state of the project shows it. */ asked?: true; /** How often it was fixed and came back. */ back?: number }
 /** A pull request that Watch opened, and the problems it is about. */
 export interface Pull { url: string; project: string; keys: string[]; alone?: boolean; state?: "MERGED" | "CLOSED"; /** What made the change: a kind of fix, or "hand" when Claude wrote it. */ by?: By; opened?: string; ended?: string; /** The commit it was opened with, and whether another was merged. */ head?: string; edited?: boolean }
 export type By = "package" | "pin" | "wait" | "hand";
-export interface History { since: string; /** The version of Watch that looked last. */ watch: string; problems: Record<string, Problem>; pulls: Pull[]; /** Where each project was read from last time. */ sources?: Record<string, string>; /** What this computer is called in the private log. Made at random. */ code?: string; /** The last try to update the private log. */ sent?: { at: string; ok: boolean; say: string } }
+export interface History { since: string; /** The version of Watch that looked last. */ watch: string; problems: Record<string, Problem>; pulls: Pull[]; /** Where each project was read from last time. */ sources?: Record<string, string>; /** The commit that was read of each GitHub project. Empty when something in it could not be checked. */ commits?: Record<string, string>; /** The last check that was added. */ checked?: { began: string; at: string }; /** What this computer is called in the private log. Made at random. */ code?: string; /** The last try to update the private log. */ sent?: { at: string; ok: boolean; say: string } }
 
 const file = () => join(stateDir(), "history.json");
 export function loadHistory(): History | undefined {
@@ -23,6 +24,21 @@ export function loadHistory(): History | undefined {
   return isObject(h) && typeof h.since === "string" && isObject(h.problems) && Array.isArray(h.pulls) ? (h as unknown as History) : undefined;
 }
 export const saveHistory = (h: History) => writeJson(file(), h);
+
+/** Changes the history with nobody else in between: two sessions can end a check at the same time. */
+function change(how: (h: History | undefined) => History): History {
+  const lock = `${file()}.lock`;
+  mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+  for (let i = 0; ; i++) {
+    try { mkdirSync(lock); break; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST" || i > 300) throw new Error("another check is writing it");
+      // It is held for a moment only, so an old one is from a check that was cut off.
+      try { if (Date.now() - statSync(lock).mtimeMs > 10_000) rmSync(lock, { recursive: true, force: true }); } catch { /* it was just given back */ }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try { const h = how(loadHistory()); saveHistory(h); return h; } finally { rmSync(lock, { recursive: true, force: true }); }
+}
 
 const SITE = /^(?:keys|keys-test|files|scripts|site):(.+)$/, CODE = /^(?:secret|login|route|workflow|database|front|env|cross|html|record):([^:]+):/;
 /** The problems in one finding, one for each project. Updates, changes to your setup and things only worth knowing are left out. */
@@ -58,7 +74,7 @@ function collect(findings: Finding[], hidden: Set<string>): Map<string, Omit<Pro
   return out;
 }
 
-export interface Seen { at: string; /** Everything the check found, before what you hid was taken out. */ findings: Finding[]; hidden: Set<string>; cfg: Pick<Config, "repos" | "sites" | "clouds">; repos: { name: string; path: string; locked: Locked[] }[]; /** Where each project was read from. `stuck`: it should have been GitHub. `shared`: versions that were on its main branch once. */ sources?: { path: string; id: string; stuck?: boolean; shared: () => Set<string> }[] }
+export interface Seen { at: string; /** When the check started. */ began?: string; /** Everything the check found, before what you hid was taken out. */ findings: Finding[]; hidden: Set<string>; cfg: Pick<Config, "repos" | "sites" | "clouds">; repos: { name: string; path: string; locked: Locked[] }[]; /** Where each project was read from. `stuck`: it should have been GitHub. `shared`: versions that were on its main branch once. */ sources?: { path: string; id: string; stuck?: boolean; commits?: Record<string, string>; shared: () => Set<string> }[] }
 
 /** Whether this check could have seen the problem. One that failed says nothing. */
 function looked(p: Problem, s: Seen): boolean {
@@ -83,9 +99,13 @@ function watched(p: Problem, s: Seen): boolean {
   return p.id.startsWith("left:") || s.cfg.repos.some((r) => basename(r) === p.project);
 }
 
+const inFiles = (p: Pick<Problem, "id">) => !SITE.test(p.id) && !/^(?:cloud|left):/.test(p.id);
+/** The projects with an open problem in their files. Only in these can a change on GitHub be a fix. */
+export const withOpen = (h: History) => new Set(Object.values(h.problems).filter((p) => !p.gone && inFiles(p)).map((p) => p.project));
+
 type Places = NonNullable<Seen["sources"]>;
 /** Where the project of a problem is read from now, when that is another place than last time. Only for problems in its files. */
-const moved = (h: History, s: Seen, p: Pick<Problem, "id" | "project">): Places => (SITE.test(p.id) || /^(?:cloud|left):/.test(p.id) ? [] : (s.sources ?? []).filter((x) => basename(x.path) === p.project && x.id !== (h.sources?.[x.path] ?? "computer")));
+const moved = (h: History, s: Seen, p: Pick<Problem, "id" | "project">): Places => (!inFiles(p) ? [] : (s.sources ?? []).filter((x) => basename(x.path) === p.project && x.id !== (h.sources?.[x.path] ?? "computer")));
 /** GitHub could not be read this time. What this computer has says nothing about what is on it. */
 const blind = (h: History, from: Places) => from.some((x) => x.stuck && h.sources?.[x.path]);
 
@@ -119,7 +139,13 @@ export function add(h: History, s: Seen): History {
     else if (looked(p, s)) problems[key] = { ...p, gone: s.at, how: ending(key, p, s, h.watch === VERSION, from) };
   }
   const sources = s.sources && Object.fromEntries(s.sources.map((x) => [x.path, (x.stuck && h.sources?.[x.path]) || x.id]));
-  return { ...h, watch: VERSION, problems, ...(sources ? { sources } : {}) };
+  const commits: Record<string, string> = {};
+  for (const x of s.sources ?? []) {
+    // A problem that could not be looked for may be fixed, so the project is read again soon.
+    const open = Object.entries(problems).some(([key, p]) => !p.gone && !now.has(key) && inFiles(p) && p.project === basename(x.path));
+    for (const [repo, commit] of Object.entries(x.commits ?? {})) commits[repo] = open || commits[repo] === "" ? "" : commit;
+  }
+  return { ...h, watch: VERSION, problems, checked: { began: s.began ?? s.at, at: s.at }, ...(sources ? { sources, commits } : {}) };
 }
 
 /** The first time, it starts from the last report, so that what was fixed since then counts. */
@@ -128,14 +154,24 @@ function begin(at: string): History {
   const problems = Object.fromEntries([...collect(last?.findings ?? [], new Set())].map(([k, p]) => [k, { ...p, first: since }]));
   return { since, watch: "", problems, pulls: load().filter((x) => x.pr).map((x) => pullOf(x.pr!, x.project, [x.finding, ...(x.also ?? [])], x.alone)) };
 }
-/** Called with every full check. */
-export const record = (s: Seen) => saveHistory(add(loadHistory() ?? begin(s.at), s));
+/** Called with every full check. One that started before the last one is left out: what it read is older. */
+export const record = (s: Seen) => change((had) => { const h = had ?? begin(s.at); return h.checked && s.began && s.began < h.checked.began ? h : add(h, s); });
+
+/** Settles what went away without a clear fix: today's rules look at what the project was at earlier checks. When they find the problem there, and not now, it was really fixed. When they don't, only the rules changed. `look` returns false when that can't be seen now. */
+export async function settleUnclear(paths: string[], look: (path: string, see: (found: Finding[]) => boolean) => Promise<boolean>): Promise<void> {
+  const unclear = (p: Problem | undefined) => p?.how === "unclear" && !p.asked && !p.versions && (CODE.test(p.id) || p.id.startsWith("model:")), all = Object.entries(loadHistory()?.problems ?? {});
+  for (const path of paths) {
+    const keys = all.filter(([, p]) => unclear(p) && p.project === basename(path)).map(([k]) => k), there = new Set<string>();
+    if (!keys.length || !(await look(path, (found) => { for (const [k] of found.flatMap(problemsOf)) if (keys.includes(k)) there.add(k); return there.size === keys.length; }))) continue;
+    change((h) => ({ ...h!, problems: { ...h!.problems, ...Object.fromEntries(keys.filter((k) => unclear(h!.problems[k])).map((k) => [k, { ...h!.problems[k], ...(there.has(k) ? { how: "fixed" as const } : { asked: true as const }) }])) } }));
+  }
+}
 
 const pullOf = (url: string, project: string, fs: Finding[], alone?: boolean): Pull => ({ url, project: basename(project), keys: [...new Set(fs.flatMap(problemsOf).filter(([, p]) => p.project === basename(project)).map(([k]) => k))], ...(alone ? { alone } : {}) });
 /** Called when Watch opened a pull request. */
 export function notePull(url: string, project: string, fs: Finding[], alone?: boolean, by?: By, head?: string): void {
-  const now = new Date().toISOString(), h = loadHistory() ?? begin(now);
-  saveHistory({ ...h, pulls: [...h.pulls.filter((x) => x.url !== url), { ...pullOf(url, project, fs, alone), opened: now, ...(by ? { by } : {}), ...(head ? { head } : {}) }] });
+  const now = new Date().toISOString();
+  change((had) => { const h = had ?? begin(now); return { ...h, pulls: [...h.pulls.filter((x) => x.url !== url), { ...pullOf(url, project, fs, alone), opened: now, ...(by ? { by } : {}), ...(head ? { head } : {}) }] }; });
 }
 /** Asks GitHub how the open pull requests ended. */
 export function settle(h: History, go: Run): History {
@@ -146,6 +182,11 @@ export function settle(h: History, go: Run): History {
     const last = state === "MERGED" && p.head ? go("gh", ["pr", "view", p.url, "--json", "headRefOid", "--jq", ".headRefOid"], stateDir()).out.match(/\b[a-f\d]{40}\b/)?.[0] : undefined;
     return { ...p, state, ended: new Date().toISOString(), ...(last ? { edited: last !== p.head } : {}) };
   }) };
+}
+/** The same, and saves it with `more`. The questions take a while, so only the answers are put into what is there by then. */
+export function saveSettled(h: History, go: Run): (more?: Partial<History>) => History {
+  const { pulls } = settle(h, go);
+  return (more = {}) => change((now) => ({ ...(now ?? h), pulls: (now ?? h).pulls.map((p) => (p.state ? p : pulls.find((x) => x.url === p.url) ?? p)), ...more }));
 }
 /** The merged pull request that a fixed problem belongs to. */
 export const fixedBy = (h: History, key: string) => (h.problems[key]?.how === "fixed" ? h.pulls.find((p) => p.state === "MERGED" && p.keys.includes(key)) : undefined);

@@ -1,3 +1,4 @@
+import "./home.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -177,7 +178,7 @@ test("websites: the extra checks get the page a visitor ends up on, and are skip
 
 test("daily check: a new script is news, and a site that is down can't clear it", async () => {
   const f = (id: string, outcome: Finding["outcome"]): Finding => ({ id, check: "site", item: "website acme.test", change: "x", outcome, action: "review", checked_at: "2026-12-28", scripts: ["evil.test"] });
-  const ago = (d: number) => new Date(Date.now() - d * 864e5).toISOString(), look = (fs: Finding[]) => ({ online: async () => true, scan: async () => scanOf(fs) });
+  const ago = (d: number) => new Date(Date.now() - d * 864e5).toISOString(), look = (fs: Finding[]) => ({ online: async () => true, changed: async () => undefined, scan: async () => scanOf(fs) });
   saveConfig({ ...loadConfig(), daily: true });
   saveScan({ ...scanOf([]), at: ago(3) });
   saveDaily({ at: ago(1), findings: [f("scripts:acme.test", "security"), f("files:acme.test", "security")], told: [] });

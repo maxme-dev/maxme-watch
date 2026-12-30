@@ -1,3 +1,4 @@
+import "./home.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,7 +76,7 @@ test("daily check: a cloud account that can't be read keeps its known alarms", a
   const old: Finding = { id: `cloud:supabase:${REF}:rls_disabled_in_public`, check: "cloud", item: "x", change: "x", outcome: "security", action: "review", checked_at: "2026-12-01" }, at = "2026-12-01T00:00:00.000Z";
   saveBaseline({}); saveConfig({ ...loadConfig(), daily: true }); saveScan({ at, findings: [old], notes: [], firstRun: false, ignored: 0 });
   const failed = await checkClouds([SUPA], says(""));
-  await daily("/", { online: async () => true, scan: async () => ({ at: new Date().toISOString(), findings: failed, notes: [], firstRun: false, ignored: 0 }) });
+  await daily("/", { online: async () => true, changed: async () => undefined, scan: async () => ({ at: new Date().toISOString(), findings: failed, notes: [], firstRun: false, ignored: 0 }) });
   assert.ok(loadDaily()!.findings.some((f) => f.id === old.id));
 });
 
