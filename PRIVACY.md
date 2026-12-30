@@ -53,7 +53,7 @@ When you run a check in Claude Code, its report becomes part of that conversatio
 
 ## What the private log sends
 
-Only if you turn it on, with `/maxme-watch:approve log`. After a check, Watch sends it to github.com through your own `gh`, to the private repository you chose: names of projects, websites and cloud accounts, the kind and level of each problem, what your cloud provider calls it, package names and versions, dates, links to pull requests, and the name of this computer. Never a key, a file name or your code. Watch also asks GitHub whether that repository is still private, and whether its pull requests were merged.
+Only if you turn it on, with `/maxme-watch:approve log`. After a check, Watch sends it to github.com through your own `gh`, to the private repository you chose: how many problems are open, fixed, hidden or unclear, by category and level, how many were found and fixed in each month, how many were fixed by pull requests that Watch prepared, and the day the history started. No names of projects, packages, files, websites, accounts or computers, no versions, no links, never a key or your code. As with any change on GitHub, the commits carry your GitHub name. Versions before 0.18.0 did send names, and they stay in that repository's git history until you delete it. Watch also asks GitHub whether that repository is still private, and whether its pull requests were merged.
 
 ## What it keeps
 

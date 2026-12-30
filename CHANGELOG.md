@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0
+
+- The private log on GitHub now holds overall numbers only: what was found, what is open and fixed, by category and level, and by month. No names of projects, packages, files, websites, accounts or computers, no versions and no links
+- The page starts with how many problems were found, fixed and are open. A table then shows this for each category of problem, with the share fixed and a line on what the category means
+- By month, those from the first check count as found in its month
+- `log show` prints what is open and fixed in each project. That list stays on your computer
+- The first time it writes, Watch replaces the page and deletes this computer's old file in the repository. Names from before stay in the repository's git history until you clear it. The guide says how
+- With more than one computer in one log, a project that is on several of them now counts each time, because Watch can't tell any more that it is the same one
+
 ## 0.17.0
 
 - Watch now reads your projects from their main branch on GitHub, where they have one. A fix counts as soon as it is merged, also when the folder on your computer is behind. It keeps a copy of its own in `~/.maxme-watch/projects`, and doesn't fetch into your folder or change anything in it

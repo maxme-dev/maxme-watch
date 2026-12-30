@@ -7,7 +7,7 @@ import { after, beforeEach, test } from "node:test";
 import type { Ran, Run } from "../src/fix.js";
 import { logInForm, stopInForm, type Choice } from "../src/forms.js";
 import { add, loadHistory, notePull, problemsOf, record, saveHistory, settle, type History, type Seen } from "../src/history.js";
-import { logPage, partOf, putTotals, readPart, sendLog, totals, unsafe } from "../src/log.js";
+import { details, logPage, partOf, putTotals, readPart, sendLog, totals, unsafe, type Part } from "../src/log.js";
 import { VERSION } from "../src/mcp.js";
 import { loadConfig, saveConfig, saveScan } from "../src/state.js";
 import type { Finding } from "../src/types.js";
@@ -56,7 +56,7 @@ test("what is no problem is left out, and hiding is not fixing", () => {
   for (const f of [find("major:app", { check: "package", outcome: "update" }), find("changed:x", { check: "tooling", outcome: "changed" }), find("vendor:X:1", { check: "api", outcome: "affects" }), find("samples:app", { check: "package", outcome: "notice" }), gap("unknown:osv")]) assert.deepEqual(problemsOf(f), [], f.id);
   const f = pack("next", "15.0.0"), h = add(none(), seen(1, [f], [], { hidden: new Set([f.id]) }));
   assert.equal(how(h), "open"); assert.equal(h.problems[KEY].hidden, true);
-  assert.match(logPage([partOf(h, "mac")]), /0 open, 0 fixed[^]*1 more problem you hid/);
+  assert.match(logPage([partOf(h)]), /1 found, 0 fixed \(0%\), 0 open, 1 hidden[^]*Other: 1 hidden in Watch\. It isn't counted as fixed/); assert.match(details(h), /1 more problem you hid/);
 });
 
 test("the history starts from the last report, and knows Watch's pull requests", () => {
@@ -65,60 +65,115 @@ test("the history starts from the last report, and knows Watch's pull requests",
   record(seen(2, [], ["next@15.5.0", "left@1.0.1"]));
   let h = loadHistory()!; assert.equal(h.since, day(1)); assert.equal(how(h), "fixed");
   const asked: string[][] = [], gh = (state: string): Run => (_c, args) => { asked.push(args); return { code: 0, out: `a hint\n${state}\n`, missing: false, timedOut: false }; };
-  h = settle(h, gh("OPEN")); assert.equal(partOf(h, "mac").problems.some((r) => r.pr), false, "an open pull request fixed nothing");
+  h = settle(h, gh("OPEN")); assert.equal(partOf(h).pulls, 0, "an open pull request fixed nothing");
   h = settle(h, gh("MERGED")); settle(h, gh("OPEN")); assert.equal(asked.length, 2, "a settled one isn't asked about again");
-  assert.match(logPage([partOf(h, "mac")]), /\| 2027-01-02 \| Critical \| app \| next 15\.0\.0 \| \[pull request 7\]\(https:\/\/github\.com\/acme\/app\/pull\/7\), automatic \|/);
-  assert.match(totals(h), /\| Vulnerable package \| 2 \|  \|  \|  \| 2 \|[^]*1 of 2 came from pull requests/);
+  assert.match(logPage([partOf(h)]), /1 of 2 fixes came from pull requests/); assert.match(details(h), /2027-01-02 {2}Critical {2}app: next 15\.0\.0, by https:\/\/github\.com\/acme\/app\/pull\/7 \(automatic\)/);
+  assert.match(totals(h), /\| Vulnerable package \| 2 \| 0 \| 0 \| 0 \| 2 \|[^]*1 of 2 came from pull requests/);
 });
 
-test("nothing private leaves: no path or file in the log, no name or open problem in the totals", () => {
-  const h = add(add(none(), seen(1, [pack("next", "15.0.0"), pack("open-one", "1.0.0", ["app"], 90), find("secret:/w/app:src/hidden-place.ts:npm token")])), seen(2, [pack("open-one", "1.0.0", ["app"], 90), find("secret:/w/app:src/hidden-place.ts:npm token")]));
-  const text = JSON.stringify(partOf(h, "mac")) + logPage([partOf(h, "mac")]);
-  assert.doesNotMatch(text, /hidden-place|\/w\/app|secret:/); assert.match(text, /A key in code/);
-  assert.doesNotMatch(totals(h), /app|next|open|mac/i); assert.match(totals(h), /Vulnerable package \| 1 \|/);
-  assert.match(totals(none()), /Nothing that Watch found has been fixed yet/);
+/** Findings of every kind, with a name of its own in every place that can hold one. */
+const NAMES = ["zebra-shop", "yak-tools", "walrus.example", "Umbra", "tapir-pack", "sloth-team", "raccoon-setting", "quokka-file", "puffin-key", "osprey-model", "narwhal-org", "mac-of-moose"];
+function named(): History {
+  const cfg = { repos: ["/w/zebra-shop", "/w/yak-tools"], sites: ["https://walrus.example"], clouds: [{ kind: "supabase" as const, id: "Umbra", name: "sloth-team" }] }, repos = [{ name: "zebra-shop", path: "/w/zebra-shop", locked: [] }, { name: "yak-tools", path: "/w/yak-tools", locked: [] }];
+  const stay = [pack("tapir-pack", "9.8.7", ["zebra-shop"]), find("secret:/w/yak-tools:src/quokka-file.ts:puffin-key"), find("site:walrus.example", { check: "site", item: "walrus.example", outcome: "notice" }), find("cloud:supabase:Umbra:raccoon-setting", { check: "cloud", item: "Supabase sloth-team", change: "raccoon-setting is off", outcome: "notice" }), find("model:osprey-model", { check: "api", item: "model osprey-model", outcome: "deadline", matches: [{ repo: "zebra-shop", file: "src/quokka-file.ts", line: 1, kind: "live" }] }), find("left:mac-of-moose", { check: "computer" })];
+  let h = add(none(), seen(1, [...stay, pack("tapir-pack-two", "6.5.4", ["yak-tools"], 45)], [], { cfg, repos })); h = add(h, seen(2, stay, [], { cfg, repos }));
+  return { ...h, sources: { "/w/zebra-shop": "github.com/narwhal-org/zebra-shop" }, pulls: [{ url: "https://github.com/narwhal-org/yak-tools/pull/77", project: "yak-tools", keys: ["security:npm:tapir-pack-two\0yak-tools"], state: "MERGED" }] };
+}
+
+test("only numbers reach the log: no name, version, address, file or words from a finding", () => {
+  turnOn(named(), "mac-of-moose"); const h = named(), g = hub(); assert.equal(Object.values(h.problems).filter((p) => !p.gone).length, 6, "every kind of finding is in it");
+  assert.match(sendLog(g.run)!, /^Updated/); const sent = [...g.files.entries()].flat().join("\n") + g.said.join("\n");
+  for (const n of [...NAMES, "9.8.7", "6.5.4", "github.com", "pull/77", "/w/", "a key in code"]) assert.ok(!sent.toLowerCase().includes(n.toLowerCase()), n);
+  // The same for everything that the history holds, whatever is added to it later.
+  const words = Object.values(h.problems).flatMap((p) => [p.project, p.id, ...p.what.split(" "), ...(p.versions ?? [])]).filter((w) => w.length > 3 && !["This", "computer"].includes(w)); assert.ok(words.length > 10);
+  // These two are also in the page's own fixed words.
+  for (const w of words) if (w !== "code" && w !== "model") assert.ok(!sent.includes(w), w);
+  assert.match(g.files.get("README.md")!, /\*\*7 found, 1 fixed \(14%\), 6 open\*\*/); assert.match(sent, /1 of 1 fixes came from pull requests/);
+  assert.ok([...g.files.keys()].every((x) => x === "README.md" || /^computers\/[0-9a-f]{8}\.json$/.test(x))); assert.deepEqual([...new Set(g.said)], ["Update the Watch log"]);
+  for (const n of ["zebra-shop: tapir-pack 9.8.7", "yak-tools: tapir-pack-two 6.5.4", "pull/77"]) assert.ok(details(h).includes(n), `${n} can still be read here`);
+  assert.doesNotMatch(totals(h), /zebra|yak|tapir|open/i); assert.match(totals(h), /Vulnerable package \| 0 \| 0 \| 1 \| 0 \| 1 \|/); assert.match(totals(none()), /Nothing that Watch found has been fixed yet/);
 });
 
 test("problems with the same words are counted one by one", () => {
   const cloud = (id: string, change: string) => find(`cloud:supabase:abc:${id}`, { check: "cloud", item: "Supabase shop", outcome: "notice", change, rating: { score: 30, why: ["a setting your cloud provider points out"] } }), cfg = { repos: ["/w/app"], sites: [], clouds: [{ kind: "supabase" as const, id: "abc", name: "shop" }] };
-  const h = add(none(), seen(1, [cloud("a", "Same title (2). Supabase calls this a warning"), cloud("b", "Same title (2). Supabase calls this a note"), find("secret:/w/app:a.ts:npm token"), find("secret:/w/app:a.ts:other token")], [], { cfg })), a = partOf(h, "a");
-  assert.match(logPage([a]), /4 open/); assert.match(logPage([a, partOf(h, "b")]), /4 open/, "and once for two computers"); assert.equal(a.problems.filter((r) => r.what === "Same title (2)").length, 2);
-  const old = { ...a, problems: a.problems.map(({ key: _, ...r }) => r) }; assert.match(logPage([old]), /4 open/);
+  const h = add(none(), seen(1, [cloud("a", "Same title (2). Supabase calls this a warning"), cloud("b", "Same title (2). Supabase calls this a note"), find("secret:/w/app:a.ts:npm token"), find("secret:/w/app:a.ts:other token")], [], { cfg }));
+  assert.match(logPage([partOf(h)]), /4 open/); assert.equal(details(h).match(/Same title/g)!.length, 2);
 });
 
-test("two computers share one page, and names can't break it", () => {
-  const a = partOf(add(none(), seen(1, [pack("next", "15.0.0")])), "a"), b = partOf(add(add(none(), seen(1, [pack("next", "15.0.0")])), seen(2, [])), "b");
-  assert.match(logPage([a, b]), /1 open, 0 fixed/); assert.match(logPage([b, b]), /0 open, 1 fixed/);
-  const evil = partOf(add(none(), seen(1, [pack("x|<img src=x>[a](http://b)`", "1.0.0")])), "a");
-  assert.doesNotMatch(logPage([evil]), /<img|\]\(http:\/\/b/);
-  assert.equal(readPart("{}"), undefined); assert.equal(readPart("no"), undefined);
-  assert.equal(readPart(JSON.stringify({ ...a, problems: [...a.problems, { project: "x" }, { ...a.problems[0], kind: "nope" }] }))!.problems.length, 1);
+/** Every row of both tables adds up, and so does every column. */
+function adds(page: string, found: number, fixed: number) {
+  for (const name of ["By category", "By level"]) {
+    const rows = page.split(`## ${name}\n`)[1].split("\n## ")[0].split("\n").filter((x) => /^\| .*%/.test(x)).map((x) => x.split(" | ").slice(1, -1).map(Number));
+    assert.ok(rows.length, name); for (const r of rows) assert.equal(r[0], r.slice(1).reduce((a, b) => a + b, 0), `${name}: ${r}`);
+    const all = rows.at(-1)!, others = rows.slice(0, -1); assert.deepEqual(all.slice(0, 2), [found, fixed], name);
+    if (others.length) assert.deepEqual(all, all.map((_, i) => others.reduce((n, r) => n + r[i], 0)), name);
+  }
+}
+
+test("the share is only 100% when nothing is left, and only 0% when nothing is fixed", () => {
+  const part = (fixed: number, open: number): Part => ({ format: 2, since: "2027-01-01", open: { key: { low: open } }, fixed: { key: { low: fixed } }, hidden: {}, unclear: {}, pulls: 0, start: 0, months: {} });
+  for (const [fixed, open, want] of [[999, 1, "`█████████░`&nbsp;99%"], [1, 999, "`█░░░░░░░░░`&nbsp;1%"], [3, 0, "`██████████`&nbsp;100%"], [0, 3, "`░░░░░░░░░░`&nbsp;0%"], [1, 1, "`█████░░░░░`&nbsp;50%"]] as const) assert.ok(logPage([part(fixed, open)]).includes(`| ${want} |`), want);
+  assert.match(logPage([part(0, 0)]), /0 found, 0 fixed[^]*Nothing was found yet\./);
+});
+
+test("found is always what is open, fixed, hidden or unclear, and never less than fixed", () => {
+  const at = (n: number, month: number) => `2027-0${month}-0${n}T10:00:00.000Z`, a = pack("a", "1.0.0"), b = pack("b", "1.0.0"), c = pack("c", "1.0.0"), hide = { hidden: new Set([c.id]) };
+  // Found and fixed, back again, fixed again, one hidden, one whose warning was taken back, and one that isn't watched any more.
+  const steps: Seen[] = [seen(1, [a, b, c, pack("d", "1.0.0", ["gone"])], [], { ...hide, cfg: { repos: ["/w/app", "/w/gone"], sites: [], clouds: [] }, repos: [{ name: "app", path: "/w/app", locked: [] }, { name: "gone", path: "/w/gone", locked: [] }] }), seen(2, [b, c], [], hide), { ...seen(3, [a, c], ["b@1.0.0"], hide), at: at(1, 2) }, { ...seen(4, [c, pack("e", "1.0.0")], [], hide), at: at(1, 3) }, { ...seen(5, [c], [], hide), at: at(2, 4) }];
+  let h = none();
+  for (const x of steps) {
+    h = add(h, x); const p = partOf(h), n = (y: Part["open"]) => Object.values(y).flatMap((k) => Object.values(k!)).reduce((q, r) => q + r, 0), found = n(p.open) + n(p.fixed) + n(p.hidden) + n(p.unclear);
+    let f = 0, g = 0; for (const m of Object.keys(p.months).sort()) { f += p.months[m].found; g += p.months[m].fixed; assert.ok(g <= f, `${m}: ${g} fixed of ${f} found`); }
+    assert.equal(f, found, "the months add up to what was found"); assert.equal(g, n(p.fixed)); assert.match(logPage([p]), new RegExp(`\\*\\*${found} found, ${g} fixed \\(`)); adds(logPage([p]), found, g);
+  }
+  const page = logPage([partOf(h)]); assert.match(page, /4 found, 2 fixed \(50%\), 0 open, 1 hidden, 1 unclear/); assert.match(page, /\| 2027-04 \| 0 \| 1 \|\n\| 2027-03 \| 1 \| 1 \|\n\| 2027-01 \| 3 \| 0 \|\n\nThe first check found 3 of them\. A month can have more fixed/);
+  assert.doesNotMatch(page + totals(h), /\| {2}\|/, "no empty cells");
+});
+
+test("two computers are added up, and only numbers are taken from the other's file", () => {
+  const a = partOf(add(none(), seen(1, [pack("next", "15.0.0")]))), b = partOf(add(add(none(), seen(1, [pack("next", "15.0.0")])), seen(2, [pack("left", "1.0.0", ["app"], 10)])));
+  const page = logPage([a, b]); assert.match(page, /3 found, 1 fixed \(33%\), 2 open[^]*2 computers together/); assert.match(page, /\| \*\*Vulnerable package\*\*<br>[^|]+ \| 3 \| 1 \| 2 \| `███░░░░░░░`&nbsp;33% \|/); adds(page, 3, 1); assert.match(page, /\| 2027-01 \| 3 \| 1 \|\n\nThe first check found 2 of them\./);
+  assert.deepEqual(readPart(JSON.stringify(a))!.open.package, { now: 1, week: 0, later: 0, low: 0 }); assert.equal(logPage([readPart(JSON.stringify(a))!]), logPage([a]));
+  const evil = readPart(JSON.stringify({ ...a, name: "zebra", hidden: { package: { now: "zebra" } }, unclear: { key: { week: -1 }, code: -1 }, open: { package: { now: 1.5, zebra: 3 }, zebra: { now: 1 } }, fixed: { package: { low: 1 } }, months: { "<img>": { found: 1 }, "2027-02": { found: "zebra", fixed: 2 } } }))!;
+  assert.doesNotMatch(JSON.stringify(evil) + logPage([evil]), /zebra|<img|-1|1\.5/); assert.match(logPage([evil]), /\*\*1 found, 1 fixed \(100%\), 0 open\*\*[^]*\| 2027-02 \| 0 \| 2 \|/);
+  for (const x of ["{}", "no", JSON.stringify({ ...a, since: "zebra" }), JSON.stringify({ computer: "mac", since: day(1), problems: [] })]) assert.equal(readPart(x), undefined);
 });
 
 /** A pretend GitHub that keeps files. */
 function hub(o: { open?: boolean; files?: Record<string, string>; fail?: string } = {}) {
-  const files = new Map(Object.entries(o.files ?? {})), puts: string[] = [], ok = (out = ""): Ran => ({ code: 0, out, missing: false, timedOut: false }), gone: Ran = { code: 1, out: "", err: "gh: Not Found (HTTP 404)", missing: false, timedOut: false };
+  const files = new Map(Object.entries(o.files ?? {})), puts: string[] = [], said: string[] = [], ok = (out = ""): Ran => ({ code: 0, out, missing: false, timedOut: false }), gone: Ran = { code: 1, out: "", err: "gh: Not Found (HTTP 404)", missing: false, timedOut: false };
   const run: Run = (_c, args, _d, input) => {
     if (o.fail) return { ...gone, err: o.fail };
     const at = args.find((x) => x.startsWith("repos/"))!.replace("repos/me/log", "");
     if (at === "") return ok(`${!o.open}\n`);
     const path = at.replace("/contents/", "");
+    if (input) said.push(JSON.parse(input).message);
+    if (args.includes("DELETE")) { assert.equal(JSON.parse(input!).sha, `sha-${path}`); assert.ok(files.delete(path)); puts.push(`-${path}`); return ok(); }
     if (args.includes("PUT")) { const j = JSON.parse(input!); assert.equal(j.sha, files.has(path) ? `sha-${path}` : undefined); files.set(path, Buffer.from(j.content, "base64").toString()); puts.push(path); return ok(); }
     if (path === "computers") { const l = [...files.keys()].filter((f) => f.startsWith("computers/")); return l.length ? ok(l.map((f) => f.slice(10)).join("\n") + "\n") : gone; }
     return files.has(path) ? ok(JSON.stringify({ encoding: "base64", sha: `sha-${path}`, content: Buffer.from(files.get(path)!).toString("base64").replace(/(.{60})/g, "$1\n") })) : gone;
   };
-  return { run, files, puts };
+  return { run, files, puts, said };
 }
-const turnOn = () => { saveConfig({ ...loadConfig(), log: { repo: "me/log", name: "mac" } }); saveHistory(add(none(), seen(1, [pack("next", "15.0.0")]))); };
+function turnOn(h = add(none(), seen(1, [pack("next", "15.0.0")])), name = "mac") { saveConfig({ ...loadConfig(), log: { repo: "me/log", name } }); saveHistory(h); }
 
 test("the log is written once, and again only when something changed", () => {
   assert.equal(sendLog(hub().run), undefined, "off to begin with"); turnOn();
   const g = hub();
-  assert.match(sendLog(g.run)!, /Updated the private log/); assert.deepEqual(g.puts, ["computers/mac.json", "README.md"]);
-  assert.match(g.files.get("README.md")!, /\*\*1 open, 0 fixed\*\*/);
+  assert.match(sendLog(g.run)!, /Updated the private log/); const own = `computers/${loadHistory()!.code}.json`; assert.deepEqual(g.puts, [own, "README.md"]);
+  assert.match(g.files.get("README.md")!, /\*\*1 found, 0 fixed \(0%\), 1 open\*\*/);
   assert.match(sendLog(g.run)!, /is up to date/); assert.equal(g.puts.length, 2);
-  record(seen(2, [])); sendLog(g.run); assert.match(g.files.get("README.md")!, /0 open, 1 fixed/);
-  g.files.set("computers/mini.json", "broken"); assert.match(sendLog(g.run)!, /was not updated.*mini\.json/); assert.equal(loadHistory()!.sent!.ok, false);
+  record(seen(2, [])); sendLog(g.run); assert.match(g.files.get("README.md")!, /1 fixed \(100%\), 0 open/);
+  assert.deepEqual([...g.files.keys()], [own, "README.md"], "it keeps its name");
+});
+
+test("the file with names from an older Watch goes, but no file of another computer or of yours", () => {
+  const old = (computer: string) => JSON.stringify({ computer, since: day(1), problems: [{ project: "zebra", what: "next" }] }), files = { "README.md": "<!-- Written by MAXME Watch. Changes made by hand are lost. -->\nzebra", "computers/mac.json": old("mac"), "computers/mini.json": old("mini") };
+  turnOn(); const g = hub({ files }), say = sendLog(g.run)!;
+  assert.deepEqual(g.puts.slice(1), ["README.md", "-computers/mac.json"], "only after the new page is there"); assert.match(say, /still in the repository's git history/); assert.match(say, /Not counted[^]*computers\/mini\.json/); assert.doesNotMatch(say, /mac\.json/);
+  assert.match(g.files.get("README.md")!, /1 open/); assert.doesNotMatch(g.files.get("README.md")!, /zebra|mini/); assert.ok(g.files.has("computers/mini.json"));
+  assert.doesNotMatch(sendLog(g.run)!, /git history/, "said once");
+  turnOn(); const mine = hub({ files: { "computers/mac.json": "my own notes" } }); sendLog(mine.run); assert.equal(mine.files.get("computers/mac.json"), "my own notes");
 });
 
 test("it writes nothing to a public repository, or over a README of yours", () => {

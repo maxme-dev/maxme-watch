@@ -1,77 +1,89 @@
-// The private log: the history of findings and fixes, as a page in a private GitHub repository of yours. And the totals, which can be public.
+// The log: overall numbers of what was found and fixed, as a page in a private GitHub repository of yours. And the totals of fixes, for a page of your choice.
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { slug, Stop, stop, type Run } from "./fix.js";
-import { fixedBy, loadHistory, saveHistory, settle, type History, type How } from "./history.js";
+import { fixedBy, loadHistory, saveHistory, settle, type History, type Problem } from "./history.js";
 import { KINDS, type Kind } from "./page.js";
 import { BANDS, type Band } from "./score.js";
 import { loadConfig, stateDir } from "./state.js";
-import { isObject, quote, sha } from "./util.js";
+import { isObject, quote } from "./util.js";
 
-/** One problem as it goes to the log. No file, line, address of a key or key. */
-interface Row { /** A code that is the same on every computer, and says nothing by itself. */ key?: string; project: string; kind: Kind; level: Band; score: number; what: string; first: string; gone?: string; how?: How; hidden?: true; pr?: string; alone?: true }
-/** What one computer writes. */
-export interface Part { computer: string; since: string; problems: Row[] }
+/** The numbers of one computer. This is all that goes to GitHub: no name of anything, no version, no words from a finding. */
+type Count = Partial<Record<Kind, Partial<Record<Band, number>>>>;
+export interface Part { format: 2; since: string; open: Count; fixed: Count; hidden: Count; unclear: Count; /** Fixed by pull requests that Watch prepared. */ pulls: number; /** How many of them the first check found. They are in its month too. */ start: number; months: Record<string, { found: number; fixed: number }> }
 
 const MARK = "<!-- Written by MAXME Watch. Changes made by hand are lost. -->", REPO = /^[\w][\w.-]*\/[\w.-]+$/;
-const title = (b: Band) => BANDS.find((x) => x.band === b)!.title, kindTitle = (k: Kind) => KINDS.find(([x]) => x === k)![1], day = (at: string) => at.slice(0, 10), many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const title = (b: Band) => BANDS.find((x) => x.band === b)!.title, day = (at: string) => at.slice(0, 10), many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const table = (head: string[], rows: (string | number)[][], right = 1) => [`| ${head.join(" | ")} |`, `| ${head.map((_, i) => (i >= right ? "---:" : "---")).join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)];
 
-export function partOf(h: History, computer: string): Part {
-  const problems = Object.entries(h.problems).filter(([, p]) => p.how !== "unwatched").map(([key, p]): Row => {
-    const pull = fixedBy(h, key);
-    const own = p.project === "This computer";
-    return { key: sha(own ? `${key}\0${computer}` : key).slice(0, 16), project: own ? computer : p.project, kind: p.kind, level: p.level, score: p.score, what: [p.what, ...(p.versions ? [p.versions.join(", ")] : [])].join(" "), first: p.first, ...(p.gone ? { gone: p.gone, how: p.how } : {}), ...(p.hidden && !p.gone ? { hidden: true as const } : {}), ...(pull ? { pr: pull.url, ...(pull.alone ? { alone: true as const } : {}) } : {}) };
-  });
-  return { computer, since: h.since, problems: problems.sort((a, b) => b.score - a.score || a.project.localeCompare(b.project) || a.what.localeCompare(b.what)) };
+/** What is open, fixed, hidden or unclear. What isn't watched any more is left out. */
+const sorted = (h: History) => {
+  const all = Object.entries(h.problems).filter(([, p]) => p.how !== "unwatched");
+  return { all, open: all.filter(([, p]) => !p.gone && !p.hidden), hidden: all.filter(([, p]) => !p.gone && p.hidden), fixed: all.filter(([, p]) => p.how === "fixed"), unclear: all.filter(([, p]) => p.how === "unclear") };
+};
+type Entry = ReturnType<typeof sorted>["all"][number];
+const count = (of: Entry[]): Count => Object.fromEntries(KINDS.flatMap(([k]) => { const mine = of.filter(([, p]) => p.kind === k); return mine.length ? [[k, Object.fromEntries(BANDS.flatMap((b) => { const n = mine.filter(([, p]) => p.level === b.band).length; return n ? [[b.band, n]] : []; }))]] : []; }));
+
+export function partOf(h: History): Part {
+  const s = sorted(h), later = s.all.filter(([, p]) => p.first !== h.since), at = (of: string[], m: string) => of.filter((x) => x.startsWith(m)).length, found = s.all.map(([, p]) => p.first), fixed = s.fixed.map(([, p]) => p.gone!);
+  const months = [...new Set([...found, ...fixed].map((x) => x.slice(0, 7)))].sort();
+  return { format: 2, since: day(h.since), open: count(s.open), fixed: count(s.fixed), hidden: count(s.hidden), unclear: count(s.unclear), pulls: s.fixed.filter(([k]) => fixedBy(h, k)).length, start: s.all.length - later.length, months: Object.fromEntries(months.map((m) => [m, { found: at(found, m), fixed: at(fixed, m) }])) };
 }
 
-/** Another computer's file. It came from the network, so every part of it is checked. */
+/** Another computer's file. It came from the network, so only numbers in known places are taken from it. */
 export function readPart(text: string): Part | undefined {
   let j: unknown;
   try { j = JSON.parse(text); } catch { return undefined; }
-  const date = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(x);
-  if (!isObject(j) || typeof j.computer !== "string" || !date(j.since) || !Array.isArray(j.problems)) return undefined;
-  const rows = j.problems.filter(isObject).filter((r) => typeof r.project === "string" && typeof r.what === "string" && typeof r.score === "number" && date(r.first) && (r.key === undefined || typeof r.key === "string") && (r.gone === undefined || date(r.gone)) && KINDS.some(([k]) => k === r.kind) && BANDS.some((b) => b.band === r.level));
-  return { computer: j.computer, since: j.since, problems: rows as unknown as Row[] };
+  if (!isObject(j) || j.format !== 2 || typeof j.since !== "string" || !/^\d{4}-\d\d-\d\d$/.test(j.since)) return undefined;
+  const n = (x: unknown) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0), o = (x: unknown): Record<string, unknown> => (isObject(x) ? x : {});
+  const counts = (x: unknown): Count => Object.fromEntries(KINDS.map(([k]) => [k, Object.fromEntries(BANDS.map((b) => [b.band, n(o(o(x)[k])[b.band])]))]));
+  return { format: 2, since: j.since, open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
 }
 
-/** The same problem on two computers counts once. It is open as long as one of them still has it. */
-function together(parts: Part[]): Row[] {
-  const out = new Map<string, Row>();
-  for (const [i, p] of parts.entries()) for (const [n, r] of p.problems.entries()) {
-    // Two problems can have the same words, so only the code says that they are one. Files from 0.14.0 have none.
-    const key = r.key ?? `${i} ${n}`, had = out.get(key);
-    if (!had) { out.set(key, r); continue; }
-    const first = had.first < r.first ? had.first : r.first, keep = Boolean(had.gone) === Boolean(r.gone) ? (r.gone && r.gone > had.gone! ? r : had) : had.gone ? r : had;
-    out.set(key, { ...keep, first });
-  }
-  return [...out.values()].sort((a, b) => b.score - a.score || a.project.localeCompare(b.project) || a.what.localeCompare(b.what));
-}
-
-const table = (head: string[], rows: (string | number)[][], right = 1) => [`| ${head.join(" | ")} |`, `| ${head.map((_, i) => (i >= right ? "---:" : "---")).join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)];
-const link = (url: string | undefined) => { const n = url?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)$/)?.[1]; return n ? `[pull request ${n}](${url})` : ""; };
-
-/** The front page of the private repository. */
+/** Never 100% while something is left, and never 0% once something is fixed. */
+const share = (fixed: number, found: number) => (!found ? 0 : fixed === found ? 100 : Math.min(99, Math.max(fixed ? 1 : 0, Math.round((100 * fixed) / found))));
+const bar = (percent: number) => { const n = percent === 100 ? 10 : Math.min(9, Math.max(percent ? 1 : 0, Math.round(percent / 10))); return `\`${"█".repeat(n)}${"░".repeat(10 - n)}\`&nbsp;${percent}%`; };
+const headline = (found: number, fixed: number, open: number, hidden: number, unclear: number) => `${found} found, ${fixed} fixed (${share(fixed, found)}%), ${open} open${hidden ? `, ${hidden} hidden` : ""}${unclear ? `, ${unclear} unclear` : ""}`;
+/** What a category means, for a reader who doesn't know Watch. */
+const MEANS: Record<Kind, string> = {
+  package: "Code from others, in a version with a known security problem",
+  key: "Passwords and keys in code, chats or settings, and files that anyone could open",
+  code: "Places in our own code that a stranger might misuse",
+  web: "Missing protections on websites, and open settings in cloud accounts",
+  old: "Packages, AI models and services that are no longer supported, or stop soon",
+  setup: "Plugins, skills and tools that Claude uses",
+};
+/** The front page of the repository: overall numbers, and nothing that says where a problem is. */
 export function logPage(parts: Part[]): string {
-  const all = together(parts), open = all.filter((r) => !r.gone && !r.hidden), fixed = all.filter((r) => r.how === "fixed").sort((a, b) => b.gone!.localeCompare(a.gone!)), hidden = all.filter((r) => !r.gone && r.hidden).length, unclear = all.filter((r) => r.how === "unclear").length;
-  const start = new Set(parts.map((p) => p.since)), projects = [...new Set(open.map((r) => r.project))].map((p) => ({ p, rows: open.filter((r) => r.project === p) })).sort((a, b) => b.rows[0].score - a.rows[0].score || b.rows.length - a.rows.length);
-  const counts = (rows: Row[]) => BANDS.map((b) => rows.filter((r) => r.level === b.band).length || ""), levels = BANDS.map((b) => b.title);
-  const out = [MARK, "# MAXME Watch log", "", `**${open.length} open, ${fixed.length} fixed** since ${day([...start].sort()[0] ?? "")}. Written by ${parts.map((p) => quote(p.computer, 60)).sort().join(" and ")}, after a check that found something different.`, "", "Keep this repository private: it lists problems that aren't fixed yet. It never holds a key, or the file where one was found.", "", "## Open"];
-  if (!open.length) out.push("", "Nothing is open.");
-  else {
-    out.push("", ...table(["Project", ...levels, "All"], [...projects.map(({ p, rows }) => [quote(p, 80), ...counts(rows), rows.length]), ...(projects.length > 1 ? [["**All**", ...counts(open), open.length]] : [])]));
-    const top = open.filter((r) => r.level === "now" || r.level === "week");
-    if (top.length) out.push("", "### Critical and High", "", ...table(["Level", "Project", "Problem", "Type", "Open since"], top.slice(0, 100).map((r) => [`${title(r.level)} ${Math.round(r.score)}`, quote(r.project, 80), quote(r.what, 140), kindTitle(r.kind), day(r.first)]), 9), ...(top.length > 100 ? ["", `And ${top.length - 100} more.`] : []));
-  }
-  if (hidden) out.push("", `${many(hidden, "more problem")} you hid in Watch.`);
-  out.push("", "## Fixed", "");
-  if (!fixed.length) out.push("Nothing yet.");
-  else out.push(...table(["Fixed", "Level", "Project", "Problem", "By"], fixed.slice(0, 50).map((r) => [day(r.gone!), title(r.level), quote(r.project, 80), quote(r.what, 140), r.pr ? `${link(r.pr)}${r.alone ? ", automatic" : ""}` : ""]), 9), ...(fixed.length > 50 ? ["", `And ${fixed.length - 50} earlier ones.`] : []));
-  if (unclear) out.push("", `${many(unclear, "problem")} went away without a clear fix, for example because a warning was taken back or Watch itself changed. ${unclear === 1 ? "It isn't" : "They aren't"} counted as fixed.`);
-  const months = [...new Set([...all.filter((r) => !start.has(r.first)).map((r) => r.first), ...fixed.map((r) => r.gone!)].map((x) => x.slice(0, 7)))].sort().reverse(), first = all.filter((r) => start.has(r.first)).length;
-  out.push("", "## By month", "", ...table(["Month", "Found", "Fixed"], [...months.map((m) => [m, all.filter((r) => !start.has(r.first) && r.first.startsWith(m)).length, fixed.filter((r) => r.gone!.startsWith(m)).length]), ["At the start", first, ""]]));
-  out.push("", "A level says how soon to look. It isn't proof that something can be attacked, and an empty list doesn't mean safe. The versions of one package in a project count as one problem here, so the numbers can be lower than in Watch's report.");
+  const STATES = ["open", "fixed", "hidden", "unclear"] as const, sum = (of: (p: Part) => number | undefined) => parts.reduce((n, p) => n + (of(p) ?? 0), 0);
+  const tally = (kinds: Kind[], bands: Band[]) => { const [open, fixed, hidden, unclear] = STATES.map((s) => sum((p) => kinds.reduce((n, k) => n + bands.reduce((m, b) => m + (p[s][k]?.[b] ?? 0), 0), 0))); return { open, fixed, hidden, unclear, found: open + fixed + hidden + unclear }; };
+  const every = KINDS.map(([k]) => k), levels = BANDS.map((b) => b.band), all = tally(every, levels), pulls = sum((p) => p.pulls), first = sum((p) => p.start), other = all.hidden + all.unclear > 0;
+  // Found is always the sum of the columns after it.
+  const line = (name: string, t: typeof all) => [name, t.found, t.fixed, t.open, ...(other ? [t.hidden + t.unclear] : []), bar(share(t.fixed, t.found))], shares = (name: string, rows: { name: string; t: typeof all }[]) => {
+    const some = rows.filter((r) => r.t.found), head = [name, "Found", "Fixed", "Open", ...(other ? ["Other"] : []), "Share fixed"];
+    return [`| ${head.join(" | ")} |`, `| --- | ${head.slice(1, -1).map(() => "---:").join(" | ")} | :--- |`, ...[...some.map((r) => line(r.name, r.t)), ...(some.length > 1 ? [line("**All**", all)] : [])].map((r) => `| ${r.join(" | ")} |`)];
+  };
+  const out = [MARK, "# MAXME Watch log", "", `**${headline(all.found, all.fixed, all.open, all.hidden, all.unclear)}** since ${parts.map((p) => p.since).sort()[0] ?? ""}.`];
+  if (pulls) out.push("", `${pulls} of ${all.fixed} fixes came from pull requests that Watch prepared.`);
+  if (parts.length > 1) out.push("", `The numbers of ${parts.length} computers together. A project that is on more than one of them counts each time.`);
+  if (!all.found) return [...out, "", "Nothing was found yet."].join("\n") + "\n";
+  out.push("", "## By category", "", ...shares("Category", KINDS.map(([k, t]) => ({ name: `**${t}**<br>${MEANS[k]}`, t: tally([k], levels) })).sort((a, b) => b.t.found - a.t.found)));
+  if (other) out.push("", `Other: ${[...(all.hidden ? [`${all.hidden} hidden in Watch`] : []), ...(all.unclear ? [`${all.unclear} that went away without a clear fix, for example because a warning was taken back`] : [])].join(", and ")}. ${all.hidden + all.unclear === 1 ? "It isn't" : "They aren't"} counted as fixed.`);
+  out.push("", "## By level", "", "How soon to look at a problem.", "", ...shares("Level", BANDS.map((b) => ({ name: b.title, t: tally(every, [b.band]) }))));
+  const months = [...new Set(parts.flatMap((p) => Object.keys(p.months)))].sort().reverse();
+  out.push("", "## By month", "", ...table(["Month", "Found", "Fixed"], [...months.map((m) => [m, sum((p) => p.months[m]?.found), sum((p) => p.months[m]?.fixed)])]));
+  const notes = [...(first ? [`The first check found ${first} of them.`] : []), ...(months.some((m) => sum((p) => p.months[m]?.fixed) > sum((p) => p.months[m]?.found)) ? ["A month can have more fixed than found, because problems found earlier were fixed in it."] : [])];
+  if (notes.length) out.push("", notes.join(" "));
+  out.push("", "---", "", "This page holds overall numbers only. Where a problem is stays on the computer that found it.", "", "A level isn't proof that something can be attacked, and a short list doesn't mean safe. Several old versions of one package in a project count as one problem, so the numbers can be lower than in Watch's report.");
   return out.join("\n") + "\n";
+}
+
+/** What is behind the numbers, by project. Printed on this computer, and never sent. */
+export function details(h: History): string {
+  const s = sorted(h), what = (p: Problem) => `${quote(p.project, 80)}: ${quote([p.what, ...(p.versions ? [p.versions.join(", ")] : [])].join(" "), 140)}`;
+  const open = [...s.open].sort(([, a], [, b]) => b.score - a.score || a.project.localeCompare(b.project) || a.what.localeCompare(b.what)), fixed = [...s.fixed].sort(([, a], [, b]) => b.gone!.localeCompare(a.gone!) || b.score - a.score || a.project.localeCompare(b.project));
+  return [`${headline(s.all.length, fixed.length, open.length, s.hidden.length, s.unclear.length)} since ${day(h.since)}. This list stays on your computer.`, "", "Open", ...(open.length ? open.map(([, p]) => `  ${title(p.level)} ${Math.round(p.score)}  ${what(p)}, since ${day(p.first)}`) : ["  Nothing"]), "", "Fixed", ...(fixed.length ? fixed.map(([k, p]) => { const pull = fixedBy(h, k); return `  ${day(p.gone!)}  ${title(p.level)}  ${what(p)}${pull ? `, by ${pull.url}${pull.alone ? " (automatic)" : ""}` : ""}`; }) : ["  Nothing yet"]), ...(s.hidden.length ? ["", `${many(s.hidden.length, "more problem")} you hid in Watch.`] : [])].join("\n") + "\n";
 }
 
 // ---- The totals
@@ -80,7 +92,7 @@ export function logPage(parts: Part[]): string {
 export function totals(h: History): string {
   const fixed = Object.entries(h.problems).filter(([, p]) => p.how === "fixed"), pulls = fixed.filter(([k]) => fixedBy(h, k)).length, last = fixed.map(([, p]) => p.gone!).sort().at(-1);
   if (!fixed.length) return "Nothing that Watch found has been fixed yet.\n";
-  const rows = KINDS.map(([k, t]) => ({ t, of: fixed.filter(([, p]) => p.kind === k) })).filter((x) => x.of.length), counts = (of: typeof fixed) => BANDS.map((b) => of.filter(([, p]) => p.level === b.band).length || "");
+  const rows = KINDS.map(([k, t]) => ({ t, of: fixed.filter(([, p]) => p.kind === k) })).filter((x) => x.of.length), counts = (of: typeof fixed) => BANDS.map((b) => of.filter(([, p]) => p.level === b.band).length);
   return [...table(["Found and fixed", ...BANDS.map((b) => b.title), "All"], [...rows.map(({ t, of }) => [t, ...counts(of), of.length]), ...(rows.length > 1 ? [["**All**", ...counts(fixed), fixed.length]] : [])]), "", `From ${day(h.since)} to ${day(last!)}.${pulls ? ` ${pulls} of ${fixed.length} came from pull requests that Watch prepared.` : ""}`].join("\n") + "\n";
 }
 const FROM = "<!-- watch totals start -->", TO = "<!-- watch totals end -->";
@@ -118,7 +130,7 @@ export function unsafe(go: Run, repo: string): string | null {
   if (!REPO.test(repo)) return "Give the repository as owner/name.";
   const out = api(go, [`repos/${repo}`, "--jq", ".private"]);
   if (out === null) return `There is no ${repo} on GitHub, or you can't see it. Create it first, private and empty.`;
-  if (out.trim().split("\n").pop() !== "true") return `${repo} is not private. The log lists problems that aren't fixed yet, so Watch doesn't write it there.`;
+  if (out.trim().split("\n").pop() !== "true") return `${repo} is not private. The log says how many problems aren't fixed yet, so Watch doesn't write it there.`;
   const front = get(go, repo, "README.md");
   return front && !front.text.startsWith(MARK) ? `${repo} already has a README that isn't Watch's. Use an empty repository, so that nothing of yours is replaced.` : null;
 }
@@ -127,21 +139,32 @@ export function unsafe(go: Run, repo: string): string | null {
 export function sendLog(go: Run): string | undefined {
   const cfg = loadConfig(), had = loadHistory();
   if (!cfg.log || !had) return undefined;
-  const { repo, name } = cfg.log, h = settle(had, go), done = (ok: boolean, say: string) => { saveHistory({ ...h, sent: { at: new Date().toISOString(), ok, say } }); return say; };
+  // The file's name says nothing about the computer.
+  const { repo, name } = cfg.log, h = { ...settle(had, go), code: had.code ?? randomBytes(4).toString("hex") }, done = (ok: boolean, say: string) => { saveHistory({ ...h, sent: { at: new Date().toISOString(), ok, say } }); return say; };
   try {
     const no = unsafe(go, repo);
     if (no) return done(false, `The private log was not updated. ${no}`);
-    const own = `computers/${name}.json`, mine = partOf(h, name), text = JSON.stringify(mine, null, 1) + "\n", list = api(go, [`repos/${repo}/contents/computers`, "--jq", ".[].name"]), parts = [mine];
-    for (const x of (list ?? "").split("\n").filter((n) => /^[\w.-]+\.json$/.test(n) && n !== `${name}.json`)) { const p = readPart(get(go, repo, `computers/${x}`)?.text ?? ""); if (!p) stop(`computers/${x} in ${repo} can't be read.`); else parts.push(p); }
+    const own = `${h.code}.json`, mine = partOf(h), list = (api(go, [`repos/${repo}/contents/computers`, "--jq", ".[].name"]) ?? "").split("\n").filter((n) => /^[\w.-]+\.json$/.test(n) && n !== own), parts = [mine], left: string[] = [], old: { path: string; sha: string }[] = [];
+    for (const x of list) {
+      const path = `computers/${x}`, there = get(go, repo, path), p = readPart(there?.text ?? "");
+      if (p) parts.push(p);
+      // This computer's file from before 0.18.0, which has names in it.
+      else if (there && x === `${name}.json` && named(there.text)) old.push({ path, sha: there.sha });
+      else left.push(x);
+    }
     let wrote = false;
-    for (const [path, now] of [[own, text], ["README.md", logPage(parts)]]) {
-      const old = get(go, repo, path);
-      if (old?.text === now) continue;
-      api(go, ["--method", "PUT", `repos/${repo}/contents/${path}`, "--input", "-", "--silent"], JSON.stringify({ message: "Update the Watch log", content: Buffer.from(now).toString("base64"), ...(old ? { sha: old.sha } : {}) })) ?? stop(`Watch may not write to ${repo}.`);
+    for (const [path, now] of [[`computers/${own}`, JSON.stringify(mine, null, 1) + "\n"], ["README.md", logPage(parts)]]) {
+      const was = get(go, repo, path);
+      if (was?.text === now) continue;
+      api(go, ["--method", "PUT", `repos/${repo}/contents/${path}`, "--input", "-", "--silent"], JSON.stringify({ message: MESSAGE, content: Buffer.from(now).toString("base64"), ...(was ? { sha: was.sha } : {}) })) ?? stop(`Watch may not write to ${repo}.`);
       wrote = true;
     }
-    return done(true, `${wrote ? "Updated the private log" : "The private log is up to date"}: https://github.com/${repo}`);
+    for (const { path, sha } of old) { api(go, ["--method", "DELETE", `repos/${repo}/contents/${path}`, "--input", "-", "--silent"], JSON.stringify({ message: MESSAGE, sha })) ?? stop(`Watch may not delete ${path} in ${repo}.`); wrote = true; }
+    return done(true, [`${wrote ? "Updated the private log" : "The private log is up to date"}: https://github.com/${repo}`, ...(old.length ? ["It holds overall numbers only from now on. Names from before are still in the repository's git history."] : []), ...(left.length ? [`Not counted, and maybe with names in it: ${left.map((x) => `computers/${x}`).join(", ")}. Update Watch on that computer, or delete the file.`] : [])].join(" "));
   } catch (e) { if (!(e instanceof Stop)) throw e; return done(false, `The private log was not updated. ${e.message}`); }
 }
+const MESSAGE = "Update the Watch log";
+/** Whether an older Watch wrote it. */
+const named = (text: string) => { try { const j: unknown = JSON.parse(text); return isObject(j) && typeof j.computer === "string" && Array.isArray(j.problems); } catch { return false; } };
 
 export const logName = () => slug(hostname().replace(/\.(?:local|lan|home)$/, "")) || "computer";

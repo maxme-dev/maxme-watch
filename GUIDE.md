@@ -224,16 +224,20 @@ What could not be checked has neither.
 
 ## The private log
 
-Watch remembers what each check found, and what is gone since. This stays on your computer. If you want, it also keeps a page on GitHub, with what is open in each project, what was fixed and by which pull request, and the numbers for each month.
+Watch remembers what each check found, and what is gone since. This stays on your computer. `log show` prints it, by project. If you want, Watch also keeps a page on GitHub with overall numbers: what was found, fixed and is still open, for each category of problem, by level and by month.
 
 1. Create an empty private repository on GitHub, without a README.
 2. Type `/maxme-watch:approve log <owner/name>`. A form asks you to confirm. Claude can't turn it on for you.
 
 After each check, also the daily one, Watch brings the page up to date if something changed. It uses GitHub's `gh` tool with your sign-in. `/maxme-watch:stop` turns it off, and what is on GitHub stays there.
 
-- It asks GitHub before every update whether the repository is private, and writes nothing if it isn't. The log lists problems that aren't fixed yet, so be careful whom you give access
-- It holds the project, the kind of problem, package names and versions, the level, the dates and the pull request. It never holds a key, or the file where one was found
-- To put more than one computer in one log, turn it on for each of them with the same repository. A project that is on both counts once
+- It asks GitHub before every update whether the repository is private, and writes nothing if it isn't. The numbers include problems that aren't fixed yet
+- It holds numbers, months and the day the history started. No names of projects, packages, files, websites, accounts or computers, no versions, no links, and no words from a finding. The page and the file behind it are the same in this
+- "Found" is everything Watch saw in the projects it still watches, the first check included. Each problem is now open, fixed, hidden or unclear. One that came back counts once
+- To see what is behind the numbers, run `node <path>/watch.mjs log show` on your computer. It lists what is open and fixed in each project, with the pull requests
+- To put more than one computer in one log, turn it on for each of them with the same repository. A project that is on both counts twice, because nothing in the log says that it is the same one
+- Each computer has its own file there, with a name made at random. If you delete `~/.maxme-watch`, delete that file too, or its numbers keep counting
+- Before 0.18.0, the log named projects, packages and the computer. Watch replaces the page and deletes this computer's old file the first time it writes, but git keeps old versions. To get rid of them, make a new empty private repository, turn the log on for it, and delete the old one
 - "Fixed" means that the vulnerable version is gone from the project, or that the same check found nothing this time. A check that failed doesn't count, and neither does a warning that was taken back. What came back is open again
 - A fix counts once it is on the project's main branch on GitHub. You don't have to pull it. For a project that isn't on GitHub, it counts once it is in the folder on your computer
 - When Watch starts to read a project from another place, a vulnerable package counts as fixed only if the old version was on the main branch before. Other problems that are gone then count as unclear, not as fixed

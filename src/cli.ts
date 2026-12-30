@@ -9,7 +9,7 @@ import { CLIS, TOOL_SOURCE } from "./clis.js";
 import { cloudName, CLOUDS, findCloud } from "./cloud.js";
 import { fix, run, Stop } from "./fix.js";
 import { loadHistory, results, saveHistory, settle } from "./history.js";
-import { logName, putTotals, sendLog, totals, unsafe } from "./log.js";
+import { details, logName, putTotals, sendLog, totals, unsafe } from "./log.js";
 import { getText } from "./net.js";
 import { savePage } from "./page.js";
 import { digest } from "./report.js";
@@ -52,11 +52,12 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
   fix auto on <folder>, fix auto off <folder>
                            small package fixes only, after a check. Off to begin with
   fix auto run             do that now, for the last check
-  log                      where the history of findings and fixes goes
+  log                      where the numbers of findings and fixes go
   log on <owner/name>, log off
-                           keep it as a page in a private GitHub repository of yours,
+                           keep them as a page in a private GitHub repository of yours,
                            brought up to date after each check. Off to begin with
   log now                  bring it up to date now
+  log show                 what is open and fixed in each project. Only shown here
   totals [--into <file>]   what was found and fixed, as numbers only
   results                  how the pull requests did, for each kind of fix
   fix list, fix drop [<name>]
@@ -173,9 +174,10 @@ async function main([cmd, ...args]: string[]): Promise<number> {
       }
       if (what === "off") { saveConfig({ ...cfg, log: undefined }); console.log("The private log is off. What is on GitHub stays there."); return 0; }
       if (what === "now") { const say = sendLog(run); console.log(say ?? "The private log is off, or nothing has been checked yet."); return say ? (loadHistory()?.sent?.ok ? 0 : 1) : 1; }
-      if (what) { console.error("Use: log on <owner/name>, log off or log now"); return 2; }
+      if (what === "show") { const h = loadHistory(); if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; } process.stdout.write(details(h)); return 0; }
+      if (what) { console.error("Use: log on <owner/name>, log off, log now or log show"); return 2; }
       const sent = loadHistory()?.sent;
-      console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}, as ${cfg.log.name}.${sent ? `\n${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxme-watch:approve log <owner/name>"); return 0;
+      console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}. It holds overall numbers only.${sent ? `\n${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxme-watch:approve log <owner/name>"); return 0;
     }
     case "results": { const h = loadHistory(); if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; } const now = settle(h, run); saveHistory(now); process.stdout.write(results(now)); return 0; }
     case "totals": {
