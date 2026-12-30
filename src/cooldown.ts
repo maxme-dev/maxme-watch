@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { isSample, LOCKS, type Repo } from "./repos.js";
+import { isSample, LOCKS, placeOf, type Repo } from "./repos.js";
 import type { Finding } from "./types.js";
 import { quote, readJson, redact, today } from "./util.js";
 import { compare } from "./versions.js";
@@ -193,7 +193,7 @@ export async function checkCooldown(repos: Repo[], ask: Version = installed): Pr
   const entries: string[] = [], notes: string[] = [], tools = new Set<Tool>();
   let theirs = false, loose = false, away = false;
   for (const r of repos) for (const { tool, lock: f } of projectLocks(r)) {
-    const at = dirname(f), state = await waiting(tool, join(r.path, at), version), where = `${r.name}${at === "." ? "" : `/${at}`} (${tool})`;
+    const at = dirname(f), state = await waiting(tool, dirname(placeOf(r, f)), version), where = `${r.name}${at === "." ? "" : `/${at}`} (${tool})`;
     if (state.gap) { entries.push(`${where}: ${state.gap}`); tools.add(tool); theirs ||= /less than a day|is exempt|switched off/.test(state.gap); }
     for (const n of state.notes ?? []) { notes.push(`${where}: ${n}`); loose ||= n === LOOSE; away ||= n.startsWith("not waiting: "); }
   }

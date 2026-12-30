@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.0
+
+- Watch now reads your projects from their main branch on GitHub, where they have one. A fix counts as soon as it is merged, also when the folder on your computer is behind. It keeps a copy of its own in `~/.maxme-watch/projects`, and doesn't fetch into your folder or change anything in it
+- It uses the git or `gh` sign-in you already have, and only reads. Nothing of a project runs: no hooks, no filters, no submodules
+- Without GitHub, it uses its last copy for up to two weeks, then the folder on your computer. The report says for each project what was read, and why
+- Files that only your computer has, such as unfinished work or commits you haven't pushed, are still searched for keys and for `.env` files that git would take along. The other checks of your code don't look at them any more
+- A problem never counts as fixed, or as come back, only because Watch reads another place than before
+
 ## 0.16.0
 
 - `/maxme-watch:fix` now makes two more changes by itself. For outside GitHub Actions without a fixed version, it writes in the commit that the version stands for, with the version as a comment. For projects that install brand-new package versions, it adds a waiting time of one day to the project's own settings

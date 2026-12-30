@@ -38,7 +38,7 @@ const WORDS = /^(?:[a-z]+(?:[-_][a-z]+)+|(?:test|changeme)\w*)$/i;
 /** The keys that the Supabase command line gives to every local copy, as SHA-256, so that no key stands in this file. */
 const LOCAL = new Set(["b0f3a96ded759f6c5f13d27881ffcbfd7821fd6bb5858b0ab819e7a187e46452", "7f59edafa4d502ca0156b8fddf28394634d77b1843838b5783a7c9c95fcbd32f", "c85debb55f2f204d868cc1552c42faa143b4c675f61363ab040dd50b5b5304cd"]);
 const withoutLocal = (body: string) => body.replace(/\bsb_secret_[\w-]+|\b[0-9a-f]{64}\b|\b[0-9a-f]{32}\b/g, (k) => (LOCAL.has(createHash("sha256").update(k).digest("hex")) ? "local" : k));
-function checkEnv(repo: Repo): Finding[] {
+export function checkEnv(repo: Repo): Finding[] {
   if (!repo.git) return [];
   const held = repo.files.filter((f) => envFile(f) && !envSample(f) && !isSample(f) && !isTest(f)).filter((f) => {
     const body = withoutLocal(sourceText(repo, f) ?? "");
@@ -46,7 +46,7 @@ function checkEnv(repo: Repo): Finding[] {
   });
   if (!held.length) return [];
   let shared = new Set<string>();
-  try { shared = new Set(execFileSync("git", ["-c", "core.fsmonitor=false", "-C", repo.path, "ls-files", "-z", "--cached", "--", ...held], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0")); } catch { /* then only what would be added is known */ }
+  try { shared = new Set(execFileSync("git", ["-c", "core.fsmonitor=false", "-C", repo.parts?.find((p) => !p.at)?.dir ?? repo.path, "ls-files", "-z", "--cached", "--", ...held], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0")); } catch { /* then only what would be added is known */ }
   const already = held.some((f) => shared.has(f)), what = held.length > 3 ? `${held.length} files` : held.join(", ");
   return [{
     id: `env:${repo.path}:${already ? "shared" : "open"}`, check: "code", item: `.env files in ${repo.name}`, outcome: "security", action: "review", checked_at: today(), confidence: "low",

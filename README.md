@@ -45,6 +45,8 @@ Each finding about your projects also gets a score from 0 to 100 and a level, Cr
   <img src="https://raw.githubusercontent.com/maxme-dev/maxme-watch/main/images/how-watch-works-light.svg" width="440" alt="How MAXME Watch works. 1. It records what you have now. 2. It checks for changes. 3. It reports them, most urgent first. 4. You decide: install an update you reviewed, get a fix as a pull request that you merge, or hide the finding until it changes. The next check starts again.">
 </picture>
 
+For projects on GitHub, Watch reads the main branch there, so a fix counts once it is merged. The guide says [which files it reads from where](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#where-it-reads-your-projects).
+
 You approve in a form that goes around Claude. Watch installs only the exact content you reviewed.
 
 ## Install
@@ -119,6 +121,7 @@ The guide has [all the limits](https://github.com/maxme-dev/maxme-watch/blob/mai
 
 - Package names and versions, to npm, PyPI and osv.dev. Names from another registry in `.npmrc`, or added with `private <name>`, are never sent
 - Requests to the plugins' own git addresses, using your git login for private ones
+- For projects on GitHub, a download request for their main branch, using the git or `gh` sign-in you already have. Watch keeps that copy on your computer
 - Visits to up to 20 pages, the sitemap and the site's own script files, of each website you added, and requests for a short list of file names there
 - A request for the security report of each cloud account you added, sent by the vendor's own tool with your sign-in
 - Requests for the model list (deprecations.info, or GitHub if it's down), the changelogs of vendors your projects use, and the versions of your command-line tools

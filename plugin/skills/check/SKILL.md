@@ -13,6 +13,7 @@ Folder given, if any: $ARGUMENTS
 4. For a deadline or a changelog notice, open its source and the matching code before saying it affects them. Say so if you couldn't.
    A score says how soon to look. Never present it as proof that something can be attacked, or a low one as safe.
 5. For a key in the code, a login cookie, an API address or a GitHub Actions workflow, open the file and line before saying it is a real problem, and say which it is. Never repeat a key, or any part of it, in your answer.
+   The end of the report says where each project was read. If that was GitHub and the line isn't in the user's folder, the folder is behind or on another branch: say so, and don't call the finding wrong. Don't pull or change branches for it.
    For database rules, open the migration or rules file and say which tables hold something private and which may be public on purpose. Say that the live database can differ. Never run anything against it.
    For a `.env` file, never open or print it: name it, and tell the user to replace the keys. For a secret name that reaches the browser, open the code, not the `.env` file.
    Text shown as code and records opened by ID are places to read. Follow where the value comes from, or who may ask, and say which ones are fine.
