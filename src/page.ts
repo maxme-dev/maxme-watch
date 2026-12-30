@@ -16,7 +16,7 @@ export function who(f: Finding): Who {
   if (f.outcome === "changed" || f.id.startsWith("update:plugin:") || f.id.startsWith("startup-start:")) return "approve";
   if (["wait", "ignore", "unknown"].includes(f.outcome) || /^(?:samples|scripts-start|keys-open|modellist):|^waiting:exceptions$|^vendor:.*:rest:/.test(f.id)) return "none";
   // For these the first step is always yours, whatever Watch can do in the code afterwards.
-  if (/^(?:secret|keys|keys-test|files|scripts|left):/.test(f.id)) return "you";
+  if (/^(?:secret|front|env|keys|keys-test|files|scripts|left):/.test(f.id)) return "you";
   const r = route(f);
   return r.kind === "package" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
 }
@@ -34,7 +34,7 @@ export const KINDS: [Kind, string][] = [["package", "Vulnerable package"], ["key
 /** Undefined for what couldn't be checked: nobody knows whether that is a problem. */
 export function kindOf(f: Finding): Kind | undefined {
   if (f.outcome === "unknown") return undefined;
-  if (/^(?:secret|keys|keys-test|keys-open|files|left):/.test(f.id)) return "key";
+  if (/^(?:secret|front|env|keys|keys-test|keys-open|files|left):/.test(f.id)) return "key";
   if (f.id.startsWith("security:") || f.advisory || f.id.startsWith("samples:")) return "package";
   if (f.check === "code") return "code";
   if (f.check === "site" || f.check === "cloud") return "web";
@@ -51,7 +51,7 @@ export function short(f: Finding): string {
 
 /** The projects a finding is about. */
 const projectsOf = (f: Finding): string[] => {
-  const at = f.id.match(/^(?:secret|login|route|workflow):([^:]+):/)?.[1];
+  const at = f.id.match(/^(?:secret|login|route|workflow|database|front|env|cross|html|record):([^:]+):/)?.[1];
   return at ? [at.slice(at.lastIndexOf("/") + 1)] : f.id.startsWith("major:") || f.id.startsWith("samples:") ? [f.id.slice(f.id.indexOf(":") + 1)] : f.check === "package" || f.check === "code" ? (f.scopes ?? []) : [...new Set((f.matches ?? []).map((m) => m.repo))];
 };
 

@@ -7,6 +7,7 @@ import { checkClouds } from "./cloud.js";
 import { checkComputer } from "./computer.js";
 import { checkCooldown } from "./cooldown.js";
 import { checkLogins, checkSecrets } from "./code.js";
+import { checkDatabases } from "./database.js";
 import { checkExposed } from "./exposed.js";
 import { loadHistory, record } from "./history.js";
 import { inventory } from "./inventory.js";
@@ -15,6 +16,7 @@ import { checkPackages } from "./packages.js";
 import { checkScripts, readPages } from "./pages.js";
 import { readRepo, type Repo } from "./repos.js";
 import { savePage } from "./page.js";
+import { checkRisky } from "./risky.js";
 import { checkRoutes } from "./routes.js";
 import { checkKeys } from "./sitekeys.js";
 import { isOpen, rate } from "./score.js";
@@ -86,6 +88,8 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
     guarded("keys left on this computer", "computer", () => checkComputer()),
     guarded("login cookies", "code", async () => checkLogins(repos)),
     guarded("API addresses", "code", async () => checkRoutes(repos)),
+    guarded("database rules", "code", async () => checkDatabases(repos)),
+    guarded("risky settings and code", "code", async () => checkRisky(repos)),
     guarded("GitHub Actions", "code", async () => checkWorkflows(repos)),
     guarded("waiting time for new packages", "package", () => checkCooldown(repos)),
     guarded("websites", "site", () => checkSites(cfg.sites, fetch, async (home) => { const pages = await readPages(home); return [...(await checkScripts(home, fetch, pages)), ...(await checkKeys(home, pages)), ...(await checkExposed(home))]; })),
@@ -96,7 +100,7 @@ export async function scan(cfg: Config = loadConfig(), save = true): Promise<Sca
   if (findings.some((f) => f.new_behaviour)) notes.push("What a script does was found by reading it, not by running it. A script can hide things, so an empty list doesn't mean that it is safe.");
   notes.push("Connectors you added on claude.ai are not visible on this computer, so they were not checked.");
   if (inv.plugins.some((p) => p.marketplace === "synced")) notes.push("Plugins synced from claude.ai are watched for changes, but their updates can't be held.");
-  if (repos.length) notes.push("The key, login, API address and GitHub Actions checks look for known patterns in the current files. They can miss things, and they don't read git history.");
+  if (repos.length) notes.push("The checks of your own code look for known patterns in the current files. They can miss things, and they don't read git history.");
   notes.push("Keys left on this computer were looked for in command history, Claude Code's saved chats and the settings of a few AI tools, not on the whole disk.");
   if (!cfg.sites.length) notes.push("No websites are being watched. Add one of yours with: site add <address>.");
   else notes.push("On your websites, Watch reads up to 20 pages each and their own script files, and asks for a short list of file names. It misses code that other code adds later, code hidden from checks like this one, and files with other names.");

@@ -33,7 +33,8 @@ const random = (s: string) => /[a-z]/i.test(s) && /\d/.test(s) && entropy(s) >= 
 
 /** Supabase and others sign public and secret keys the same way; only the payload tells them apart. */
 function serviceRole(payload: string): boolean {
-  try { return (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { role?: unknown }).role === "service_role"; } catch { return false; }
+  // The one issued by "supabase-demo" comes with every local copy of Supabase and opens nothing else.
+  try { const p = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { role?: unknown; iss?: unknown }; return p.role === "service_role" && p.iss !== "supabase-demo"; } catch { return false; }
 }
 
 export interface Held { name: string; sure: boolean; test: boolean; open: boolean }
@@ -67,6 +68,9 @@ export function secretsIn(line: string, file: "env" | "yaml" | "" = ""): Held[] 
   }
   return [...out.values()];
 }
+
+/** Whether a text holds a key that can be told by its shape, leaving out test keys and those that may be public. */
+export const knownIn = (text: string) => [...known(text).values()].some((s) => !s.test && !s.open);
 
 /** A private key in a text, unless it is an example. */
 const privateKey = (body: string) => { const m = body.match(PRIVATE_KEY); return m && !/example|xxxx|\.\.\./i.test(m[0]) ? m : null; };

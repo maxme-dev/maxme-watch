@@ -83,6 +83,18 @@ export function openRoutes(repo: Repo): Open[] {
   return out;
 }
 
+/** Each handler of an API address, with its own code and that of the whole file. */
+export function handlerBodies(repo: Repo): { path: string; file: string; line: number; code: string; whole: string }[] {
+  return repo.files.flatMap((file) => {
+    const path = isSample(file) || TEST.test(file) ? null : address(file);
+    if (!path) return [];
+    const whole = uncomment(sourceText(repo, file) ?? "");
+    if (PAGES.test(file) && !ROUTE.test(file)) return whole ? [{ path, file, line: 1, code: whole, whole }] : [];
+    const starts = [...whole.matchAll(/export\s+(?:async\s+)?(?:function|const)\s+(GET|POST|PUT|PATCH|DELETE)\b/g)];
+    return starts.map((m, i) => ({ path: `${m[1]} ${path}`, file, line: whole.slice(0, m.index).split("\n").length, code: whole.slice(m.index, starts[i + 1]?.index), whole }));
+  });
+}
+
 export function checkRoutes(repos: Repo[]): Finding[] {
   return repos.flatMap((repo): Finding[] => {
     const found = openRoutes(repo), n = found.length;

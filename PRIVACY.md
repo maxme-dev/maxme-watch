@@ -5,7 +5,7 @@ MAXME Watch runs on your computer. It has no server, no account and no tracking,
 ## What it reads
 
 - Your Claude Code setup: installed plugins, skills, MCP server settings, hooks and marketplaces
-- In projects you add: package and lock files, and source files, to find names of retired AI models, fields and endpoints named in vendor changelogs, keys and passwords left in the code, logins that trust a cookie, API addresses with no sign of a check, and GitHub Actions workflows. Also the settings, hooks, tasks, rules and skills that VS Code, Cursor, Gemini, Codex and Claude Code read from a project, and the waiting time set for its package manager
+- In projects you add: package and lock files, and source files, to find names of retired AI models, fields and endpoints named in vendor changelogs, keys and passwords left in the code, logins that trust a cookie, API addresses with no sign of a check, GitHub Actions workflows, Supabase migrations, Firebase rules, `.env` files that git doesn't ignore, and code that lets strangers in. Also the settings, hooks, tasks, rules and skills that VS Code, Cursor, Gemini, Codex and Claude Code read from a project, and the waiting time set for its package manager
 - In your home folder: the settings of Cursor, Gemini and Codex that start a command or an MCP server, and the waiting time in the settings of your package managers. It reads `~/.npmrc` for this, never uses or saves a sign-in in it, and sends nothing from it
 - Also in your home folder, to look for keys: command history (shells, Python, Node, psql and MySQL), Claude Code's saved chats and typed prompts, and the settings of Claude Code, Cursor, Gemini and Codex. It doesn't read files made to hold a sign-in, such as `~/.claude/.credentials.json`, and sends nothing from any of these
 - For cloud accounts you add: the security report that `supabase` or `vercel` gives with your sign-in. Watch does not read the sign-in itself
@@ -48,7 +48,7 @@ These services see your IP address, as with any request, and have their own priv
 
 The notice at the start of a session sends nothing.
 
-When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files. For websites you add, the places their pages load code from, names of files that are public by mistake, and the kind and place of a key found there. For cloud accounts you add, also names of database tables, Vercel projects and environment variables, never their values. For keys left on your computer, the kind of key, the file, line and date, and in a settings file the name the key was given.
+When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files. For websites you add, the places their pages load code from, names of files that are public by mistake, and the kind and place of a key found there. For projects with Supabase or Firebase, names of tables and collections that look open. For cloud accounts you add, also names of database tables, Vercel projects and environment variables, never their values. For keys left on your computer, the kind of key, the file, line and date, and in a settings file the name the key was given.
 
 ## What the private log sends
 
