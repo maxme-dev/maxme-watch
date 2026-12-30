@@ -243,7 +243,8 @@ After each check, also the daily one, Watch brings the page up to date. It start
 
 - It asks GitHub before every update whether the repository is private, and writes nothing if it isn't. The numbers include problems that aren't fixed yet
 - It holds numbers, months, the day the history started, and the time of the last check with its time zone. No names of projects, packages, files, websites, accounts or computers, no versions, no links, and no words from a finding. The page and the file behind it are the same in this
-- "Found" is everything Watch saw in the projects it still watches, the first check included. Each problem is now open, fixed, hidden or unclear. One that came back counts once
+- "Found" is everything Watch saw in the projects it still watches, the first check included. Each problem is now open, fixed or unclear. One that came back counts once
+- What a person said is no problem is in none of the numbers. One line on the page says how many that are. If something about one changes, it counts again. What you hide for 14 days still counts as open
 - To see what is behind the numbers, run `node <path>/watch.mjs log show` on your computer. It lists what is open and fixed in each project, with the pull requests
 - To put more than one computer in one log, turn it on for each of them with the same repository. A project that is on both counts twice, because nothing in the log says that it is the same one
 - Each computer has its own file there, with a name made at random. If you delete `~/.maxme-watch`, delete that file too, or its numbers keep counting
@@ -298,11 +299,30 @@ Make it a local task, because a cloud task can't see your Claude setup. It runs 
 
 **4. When you ask.** Run `/maxwatch:check` at any time.
 
-To quiet it: hide a finding with `/maxwatch:approve` and its number, or use `exclude <folder>` to switch off the session line in one folder. An ignored finding comes back if something about it changes.
+To quiet it: hide a finding with `/maxwatch:approve` and its number, or use `exclude <folder>` to switch off the session line in one folder. What you say isn't a problem comes back if something about it changes.
+
+## What isn't a problem
+
+Some findings are harmless in your project. MaxWatch never decides that by itself. There are two ways to say it:
+
+- **In the form.** Type `/maxwatch:approve <number>`, choose "Choose one by one", then "Not a problem: hide until it changes". MaxWatch remembers each place in your files. It shows the finding again if there is a new place, or if the code at a place changes. A vulnerable package comes back if another project uses it too, or if more becomes known about it. If a line only moves, or one place goes away, it stays hidden
+- **In the project**, for things that are there on purpose, such as test cases. Put a file named `.maxwatch.json` in its top folder. For a project on GitHub, the one on the main branch counts:
+
+```json
+{
+  "not_a_problem": [
+    { "what": "html:note", "file": "src/article.tsx", "places": 1, "why": "Only our own text is shown here" }
+  ]
+}
+```
+
+`what` is the kind of finding and its name, such as `html:note`, `cross:open`, `front:<setting>` or `model:<name>`: the `id` in `list --json`, without the project's folder. `places` is how many there may be in that file, and 1 if you leave it out. A reason is needed. Another file, one place more, or an entry that can't be read, and the finding is shown. The list only counts places, so it doesn't notice when the code at a listed place changes: use the form for that. It works for findings in your own code and for AI models, but not for `.env` files or for keys that MaxWatch is sure about.
+
+Everyone who can change your main branch can change this file, so look at changes to it as you would at code. The report lists everything that is left out, with the reason, under "Left out, because a person said it is no problem".
 
 ## How approval works
 
-Type `/maxwatch:approve`. A form lists what waits, with one choice for each kind: accept all of them, choose one by one, or decide later. Scripts that need a look first are a kind of their own, and so are new hooks, scripts and permissions. The first kind, and very new versions, are never accepted together. "Choose one by one" shows everything about each finding, where you can also hide it. Nothing is chosen beforehand. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part in the choice. Afterwards Claude gets the outcome, such as what was accepted or hidden, and passes it on to you. If the outcome is very long, Claude Code shows it to you directly.
+Type `/maxwatch:approve`. A form lists what waits, with one choice for each kind: accept all of them, choose one by one, or decide later. Scripts that need a look first are a kind of their own, and so are new hooks, scripts and permissions. The first kind, and very new versions, are never accepted together. "Choose one by one" shows everything about each finding, where you can also say that it isn't a problem, or hide it for 14 days. Nothing is chosen beforehand. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part in the choice. Afterwards Claude gets the outcome, such as what was accepted or hidden, and passes it on to you. If the outcome is very long, Claude Code shows it to you directly.
 
 The terminal version of Claude Code cuts off long forms, so there you get a line to paste in a terminal instead. The terminal commands `approve`, `ignore` and `snooze` still work, and refuse to run inside Claude Code.
 

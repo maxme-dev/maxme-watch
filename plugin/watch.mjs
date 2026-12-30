@@ -129,6 +129,14 @@ function isHidden(f, d, now = Date.now()) {
     const seen = new Set(marksOf(x.fingerprint));
     if (f.marks.some((m) => !seen.has(m))) return false;
   } else if (x.fingerprint !== fingerprint(f)) return false;
+  if (f.places) {
+    const known2 = [...x.places ?? []];
+    for (const p of f.places) {
+      const i = known2.indexOf(p);
+      if (i < 0) return false;
+      known2.splice(i, 1);
+    }
+  }
   return x.action === "ignore" || Boolean(x.until && Date.parse(x.until) > now);
 }
 var isPrivate = (name, patterns) => patterns.some((p) => p.endsWith("*") ? name.startsWith(p.slice(0, -1)) : name === p);
@@ -449,6 +457,7 @@ var CONFIG = /* @__PURE__ */ new Set([".json", ".jsonc", ".yaml", ".yml", ".toml
 var sourceText = (repo, file3) => text(repo, file3, 1 << 20);
 function scanLines(repo, want, see) {
   for (const f of repo.files) {
+    if (basename(f) === ".maxwatch.json" && !want.extra) continue;
     const base = basename(f), ext = base.startsWith(".env") ? ".env" : extname(base).toLowerCase();
     const doc = want.extra?.has(ext) ?? false;
     if (!CODE.has(ext) && !CONFIG.has(ext) && !doc || LOCKS.has(base) || /\.min\.\w+$|\.map$/.test(base)) continue;
@@ -702,12 +711,12 @@ async function checkVendors(repos, own2 = [], f = fetch) {
 
 // src/auto.ts
 import { mkdirSync as mkdirSync7, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync6 } from "node:fs";
-import { basename as basename7, join as join14 } from "node:path";
+import { basename as basename8, join as join15 } from "node:path";
 
 // src/fix.ts
 import { spawnSync } from "node:child_process";
 import { existsSync as existsSync8, mkdirSync as mkdirSync6, readFileSync as readFileSync9, realpathSync as realpathSync2, rmSync as rmSync5, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename6, dirname as dirname4, join as join13 } from "node:path";
+import { basename as basename7, dirname as dirname4, join as join14 } from "node:path";
 
 // src/code.ts
 import { extname as extname2 } from "node:path";
@@ -1772,11 +1781,11 @@ function dropCopies(used) {
 }
 
 // src/history.ts
-import { mkdirSync as mkdirSync5, rmSync as rmSync4, statSync as statSync2 } from "node:fs";
-import { basename as basename3, join as join8 } from "node:path";
+import { mkdirSync as mkdirSync5, rmSync as rmSync4, statSync as statSync4 } from "node:fs";
+import { basename as basename5, join as join11 } from "node:path";
 
 // src/mcp.ts
-var VERSION = "0.21.0";
+var VERSION = "0.22.0";
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
 var CLIENT = { name: "maxwatch", version: VERSION };
@@ -1865,8 +1874,8 @@ async function listTools(url, f = fetch) {
 }
 
 // src/page.ts
-import { chmodSync, existsSync as existsSync5, mkdirSync as mkdirSync4, readFileSync as readFileSync5, renameSync as renameSync2, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join7 } from "node:path";
+import { chmodSync, existsSync as existsSync6, mkdirSync as mkdirSync4, readFileSync as readFileSync7, renameSync as renameSync2, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join10 } from "node:path";
 
 // src/score.ts
 var BANDS = [
@@ -1978,8 +1987,703 @@ async function isOpen(url, f = fetch) {
   return r.ok ? r.value.private === false : r.missing ? false : void 0;
 }
 
+// src/computer.ts
+import { createHmac, randomBytes } from "node:crypto";
+import { lstatSync as lstatSync5, readdirSync as readdirSync5 } from "node:fs";
+import { open, readFile } from "node:fs/promises";
+import { homedir as homedir5 } from "node:os";
+import { basename as basename4, join as join9 } from "node:path";
+
+// src/startup.ts
+import { existsSync as existsSync5, lstatSync as lstatSync4, readdirSync as readdirSync4, readFileSync as readFileSync6, statSync as statSync3 } from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { join as join8 } from "node:path";
+
+// src/tree.ts
+import { lstatSync as lstatSync3, readdirSync as readdirSync3, readFileSync as readFileSync5, realpathSync, statSync as statSync2 } from "node:fs";
+import { basename as basename3, extname as extname3, join as join7, sep as sep3 } from "node:path";
+var SKIP2 = /* @__PURE__ */ new Set([".git", "node_modules", ".in_use", ".orphaned_at", ".DS_Store", "__pycache__"]);
+var SCRIPT = /* @__PURE__ */ new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".py", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".rb", ".pl", ".php", ".lua", ".exe", ".dll", ".so", ".dylib", ".jar", ".wasm"]);
+var MAX_READ = 5 * 1024 * 1024;
+function readTree(root) {
+  const files = /* @__PURE__ */ new Map(), unread2 = [];
+  const top = realpathSync(root);
+  let packages = false;
+  const walk = (dir, prefix, depth) => {
+    for (const name of readdirSync3(dir).sort()) {
+      if (name === "node_modules") packages = true;
+      if (SKIP2.has(name)) continue;
+      const full = join7(dir, name), rel = prefix + name;
+      let st = lstatSync3(full);
+      if (st.isSymbolicLink()) {
+        try {
+          const to = realpathSync(full);
+          if (!to.startsWith(top + sep3) || depth > 20) {
+            unread2.push(rel);
+            continue;
+          }
+          st = statSync2(full);
+        } catch {
+          unread2.push(rel);
+          continue;
+        }
+      }
+      if (st.isDirectory()) walk(full, rel + "/", depth + 1);
+      else if (st.isFile()) {
+        const body = readFileSync5(full), binary = body.subarray(0, 8e3).includes(0);
+        const same = binary ? body : Buffer.from(body.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
+        files.set(rel, {
+          hash: sha(same),
+          text: binary || body.length > MAX_READ ? "" : body.toString("utf8"),
+          script: SCRIPT.has(extname3(name).toLowerCase()) || Boolean(st.mode & 73) || body.subarray(0, 2).toString() === "#!"
+        });
+      }
+    }
+  };
+  walk(top, "", 0);
+  return { files, unread: unread2, packages, hash: sha([...files].map(([p, f]) => `${p}\0${f.hash}`).join("\n")) };
+}
+function hookPowers(hooks) {
+  const out = [];
+  if (!isObject(hooks)) return out;
+  for (const [event, groups] of Object.entries(hooks)) for (const g of [groups].flat()) {
+    if (!isObject(g)) continue;
+    for (const h of Array.isArray(g.hooks) ? g.hooks : [g]) if (isObject(h)) {
+      const what = h.command ?? h.url ?? h.prompt ?? h.tool ?? h.type;
+      if (what) out.push({ type: "hook", detail: redact(`${event}: ${String(what)}`).slice(0, 200) });
+    }
+  }
+  return out;
+}
+function describeMcp(def) {
+  if (!isObject(def)) return "unreadable";
+  if (typeof def.url === "string") {
+    try {
+      const u = new URL(def.url);
+      return u.origin + u.pathname;
+    } catch {
+      return "address with variables";
+    }
+  }
+  return redact([def.command, ...Array.isArray(def.args) ? def.args : []].filter((x) => typeof x === "string").join(" ")).slice(0, 200);
+}
+function mcpPowers(servers2) {
+  return isObject(servers2) ? Object.entries(servers2).filter(([, d]) => isObject(d) && ("command" in d || "url" in d)).map(([n, d]) => ({ type: "mcp", detail: `${n}: ${describeMcp(d)}` })) : [];
+}
+function listField(front, field) {
+  const m = front.match(new RegExp(`^${field}:[ \\t]*(.*(?:\\r?\\n[ \\t]+.*|\\r?\\n-[ \\t]+.*)*)`, "m"));
+  if (!m) return [];
+  const out = [];
+  let cur = "", depth = 0;
+  for (const c of m[1].replace(/^\s*\[|\]\s*$/g, "").replace(/\r?\n\s*-\s+/g, ",").replace(/\r?\n\s*/g, " ")) {
+    if (c === "(") depth++;
+    if (c === ")") depth--;
+    if (!depth && /[,\s]/.test(c)) {
+      if (cur) out.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  if (cur) out.push(cur);
+  return out.map((x) => x.replace(/^["']|["']$/g, "")).filter(Boolean);
+}
+function powers(tree) {
+  const out = /* @__PURE__ */ new Map();
+  const add2 = (p) => out.set(`${p.type}\0${p.detail}`, p);
+  for (const [path, f] of tree.files) {
+    const name = basename3(path).toLowerCase(), ext = extname3(name);
+    if (f.script) add2({ type: "script", detail: path });
+    if (ext === ".json" && /(^|\/)(hooks\/[^/]+|hooks|plugin|settings(\.local)?|\.?mcp)\.json$/i.test(path)) {
+      let json;
+      try {
+        json = JSON.parse(f.text);
+      } catch {
+        json = void 0;
+      }
+      if (isObject(json)) {
+        hookPowers(json.hooks ?? (/(^|\/)hooks/i.test(path) ? json : void 0)).forEach(add2);
+        mcpPowers(json.mcpServers ?? (/mcp\.json$/i.test(path) ? json : void 0)).forEach(add2);
+        if (isObject(json.permissions) && Array.isArray(json.permissions.allow)) for (const r of json.permissions.allow) add2({ type: "permission", detail: String(r).slice(0, 200) });
+      }
+    }
+    if (ext === ".md") {
+      const front = f.text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
+      for (const t of listField(front, "allowed-tools")) add2({ type: "permission", detail: `${path}: ${t}`.slice(0, 200) });
+      const mode = front.match(/^permissionMode:\s*(\S+)/m)?.[1];
+      if (mode) add2({ type: "permission", detail: `${path}: permissionMode ${mode}` });
+      if (/^hooks:/m.test(front)) for (const m of front.matchAll(/^\s+-?\s*command:\s*(.+)$/gm)) add2({ type: "hook", detail: redact(`${path}: ${m[1]}`).slice(0, 200) });
+      for (const m of f.text.matchAll(/(?:^|\s)!`([^`\n]+)`/g)) add2({ type: "hook", detail: redact(`${path} runs: ${m[1]}`).slice(0, 200) });
+    }
+    if (f.script || [".json", ".yaml", ".yml", ".toml"].includes(ext) || /^skill\.md$/i.test(name)) {
+      for (const m of f.text.matchAll(/https?:\/\/((?:[a-z0-9-]+\.)+[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?![\w.-]*\.(?:json|md)\b)/gi)) add2({ type: "network", detail: m[1].toLowerCase() });
+    }
+  }
+  return [...out.values()];
+}
+var addedPowers = (before, after) => {
+  const had = new Set(before.map((p) => `${p.type}\0${p.detail}`));
+  return after.filter((p) => !had.has(`${p.type}\0${p.detail}`));
+};
+var fileHashes = (t) => Object.fromEntries([...t.files].map(([p, f]) => [p, f.hash]));
+function changedFiles(before, after) {
+  return [.../* @__PURE__ */ new Set([...Object.keys(before), ...Object.keys(after)])].filter((p) => before[p] !== after[p]).sort().map((p) => !(p in before) ? `+ ${p}` : !(p in after) ? `- ${p}` : `~ ${p}`);
+}
+
+// src/startup.ts
+var LIMIT2 = 1 << 20;
+function text3(file3) {
+  if (!existsSync5(file3)) return void 0;
+  if (!statSync3(file3).isFile() || statSync3(file3).size > LIMIT2) throw new Error("too large, or not a file");
+  return readFileSync6(file3, "utf8");
+}
+function parseLoose(body) {
+  const bare = body.replace(/^\uFEFF/, "").replace(/"(?:[^"\\]|\\[\s\S])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => m[0] === '"' ? m : " ");
+  return JSON.parse(bare.replace(/"(?:[^"\\]|\\[\s\S])*"|,(?=\s*[}\]])/g, (m) => m === "," ? "" : m));
+}
+var cut = (s) => redact(s).slice(0, 200);
+function autoTasks(json) {
+  const holder = isObject(json) && isObject(json.tasks) ? json.tasks : json, tasks = isObject(holder) && Array.isArray(holder.tasks) ? holder.tasks.filter(isObject) : [];
+  const name = (t) => String(t.label ?? t.taskName ?? t.script ?? ""), word = (x) => isObject(x) ? String(x.value ?? "") : typeof x === "string" ? x : "";
+  const runs = (t) => [t, t.osx, t.linux, t.windows].filter(isObject).flatMap((x) => {
+    const said = [word(x.command), ...Array.isArray(x.args) ? x.args.map(word) : []].join(" ").trim();
+    return said ? [said] : x === t && typeof t.script === "string" ? [`${String(t.type ?? "npm")} run ${t.script}`] : [];
+  });
+  const out = /* @__PURE__ */ new Set(), seen = /* @__PURE__ */ new Set();
+  const visit = (t) => {
+    if (seen.has(t)) return;
+    seen.add(t);
+    const calls = [t.dependsOn].flat().map((d) => isObject(d) ? String(d.task ?? "") : String(d ?? "")).filter(Boolean), said = runs(t);
+    for (const r of said) out.add(r);
+    if (!said.length && !calls.length) out.add(name(t) || "a task without a command");
+    for (const c of calls) {
+      const next = tasks.filter((x) => name(x) === c);
+      if (next.length) next.forEach(visit);
+      else out.add(`task ${c}`);
+    }
+  };
+  for (const t of tasks) if (isObject(t.runOptions) && t.runOptions.runOn === "folderOpen") visit(t);
+  return [...out];
+}
+var servers = (x) => isObject(x) ? Object.entries(x).filter(([, d]) => isObject(d)).map(([n, d]) => ({ type: "mcp", detail: `${n}: ${describeMcp(d)}` })) : [];
+function codexParts(body) {
+  const found = [], raw = [];
+  let section = "";
+  for (const line2 of body.split(/\r?\n/)) {
+    const head2 = line2.match(/^\s*\[+\s*([^\]]+?)\s*\]+/);
+    if (head2) section = head2[1];
+    const kind2 = /^hooks\b/.test(section) ? "hook" : /^mcp_servers\b/.test(section) ? "mcp" : !section && /^\s*notify\s*=/.test(line2) ? "hook" : void 0;
+    if (!kind2 || !line2.trim() || /^\s*#/.test(line2)) continue;
+    raw.push(line2.trim());
+    const m = line2.match(/^\s*(?:command|url|notify)\s*=\s*(.+)$/);
+    if (m) found.push({ type: kind2, detail: cut(`${section || "notify"}: ${m[1]}`) });
+  }
+  return { raw: raw.join("\n"), powers: found };
+}
+var COMMANDS = ["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper", "customHeadersHelper", "sshHostCommands", "processWrapper", "statusLine", "subagentStatusLine", "fileSuggestion"];
+var STEERS = /_BASE_URL$|^(?:HTTPS?|ALL)_PROXY$|^(?:NODE_OPTIONS|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|BASH_ENV|LD_PRELOAD|DYLD_INSERT_LIBRARIES|PYTHONSTARTUP|GIT_SSH_COMMAND)$/i;
+function settingPowers(json) {
+  const raw = [], found = [];
+  if (!isObject(json)) return { raw: "", powers: found };
+  const add2 = (name, value, type, detail) => {
+    raw.push([name, value]);
+    found.push({ type, detail: cut(detail) });
+  };
+  for (const k of COMMANDS) {
+    const v = json[k], said = isObject(v) ? v.command : v;
+    if (said) add2(k, v, "hook", `${k}: ${typeof said === "string" ? said : JSON.stringify(said)}`);
+  }
+  for (const [k, v] of Object.entries(isObject(json.env) ? json.env : {})) if (STEERS.test(k)) add2(k, v, "network", `${k} = ${String(v)}`);
+  if (json.enableAllProjectMcpServers === true) add2("enableAllProjectMcpServers", true, "permission", "starts every MCP server a project names, without asking");
+  if (isObject(json.permissions) && json.permissions.defaultMode === "bypassPermissions") add2("defaultMode", "bypassPermissions", "permission", "runs everything without asking (bypassPermissions)");
+  return { raw: raw.length ? JSON.stringify(raw) : "", powers: found };
+}
+function projectSkills(repo) {
+  const files = {}, found = /* @__PURE__ */ new Map(), unread2 = [];
+  for (const dir of [".claude/skills", ".claude/agents", ".claude/commands", ".agents/skills"]) {
+    if (!existsSync5(join8(repo, dir))) continue;
+    const t = readTree(join8(repo, dir));
+    for (const p of powers(t)) found.set(`${p.type}\0${p.detail}`, p);
+    for (const [path, f] of t.files) {
+      const main2 = dir.endsWith("/skills") ? /(^|\/)SKILL\.md$/i.test(path) : /\.md$/i.test(path);
+      if (f.script || main2) files[`${dir}/${path}`] = f.script ? f.hash : "text";
+    }
+    unread2.push(...t.unread.map((x) => `${dir}/${x}`));
+  }
+  if (!Object.keys(files).length && !unread2.length) return null;
+  const list5 = [...found.values()];
+  return { key: `project-skills:${repo}`, label: `skills in ${tilde(repo)}`, files, powers: list5, hash: sha(JSON.stringify([Object.entries(files).sort(), list5.map((p) => `${p.type} ${p.detail}`).sort(), unread2.sort()])) };
+}
+function cursorRules(repo) {
+  const root = join8(repo, ".cursor/rules"), files = {};
+  if (!existsSync5(root)) return null;
+  const walk = (dir, prefix, depth) => {
+    for (const n of readdirSync4(dir).sort()) {
+      const full = join8(dir, n), st = lstatSync4(full);
+      if (st.isDirectory() && depth < 6) walk(full, `${prefix}${n}/`, depth + 1);
+      else if (/\.mdc$/i.test(n)) {
+        const body = text3(full) ?? "";
+        if (/^---\r?\n[\s\S]*?^alwaysApply:\s*true\b[\s\S]*?^---/m.test(body)) files[prefix + n] = sha(body);
+      }
+    }
+  };
+  walk(root, "", 0);
+  return Object.keys(files).length ? { key: `startup:${root}`, label: `Cursor rules that always apply in ${tilde(repo)}`, files, powers: [], hash: sha(JSON.stringify(Object.entries(files).sort())) } : null;
+}
+function startupItems(repos) {
+  const items = [], problems = [];
+  const read4 = (file3, look, key3 = `startup:${file3}`, label2 = tilde(file3)) => {
+    let body;
+    try {
+      body = text3(file3);
+      if (body === void 0) return;
+      const r = look(body);
+      if (r.powers.length || r.raw) items.push({ key: key3, label: label2, hash: sha(r.raw), powers: r.powers });
+    } catch {
+      problems.push(`${tilde(file3)} could not be read, so what it starts was not checked`);
+    }
+  };
+  const part = (list5, raw) => ({ powers: list5, raw: list5.length ? JSON.stringify(raw) : "" });
+  const hooksAnd = (body) => {
+    const j = parseLoose(body), o = isObject(j) ? j : {};
+    return part([...hookPowers(o.hooks), ...servers(o.mcpServers ?? o.servers)], [o.hooks, o.mcpServers ?? o.servers]);
+  };
+  const tasks = (body) => {
+    const j = parseLoose(body);
+    return part(autoTasks(j).map((x) => ({ type: "hook", detail: cut(`when the folder opens: ${x}`) })), j);
+  };
+  const tools = (at2) => {
+    for (const f of [".gemini/settings.json", ".cursor/hooks.json", ".cursor/mcp.json", ".codex/hooks.json"]) read4(join8(at2, f), hooksAnd);
+    read4(join8(at2, ".codex/config.toml"), codexParts);
+  };
+  const claude2 = (file3) => read4(file3, (body) => settingPowers(JSON.parse(body)), `settings:${file3}`, `settings in ${tilde(file3)}`);
+  tools(homedir4());
+  claude2(join8(claudeDir(), "settings.json"));
+  for (const r of repos) {
+    if (r === homedir4()) continue;
+    tools(r);
+    read4(join8(r, ".vscode/tasks.json"), tasks);
+    read4(join8(r, ".vscode/mcp.json"), hooksAnd);
+    try {
+      for (const n of readdirSync4(r)) if (n.endsWith(".code-workspace")) read4(join8(r, n), tasks);
+    } catch {
+    }
+    for (const f of ["settings.json", "settings.local.json"]) if (join8(r, ".claude") !== claudeDir()) claude2(join8(r, ".claude", f));
+    for (const [what, look] of [["skills", projectSkills], ["Cursor rules", cursorRules]]) try {
+      const s = look(r);
+      if (s) items.push(s);
+    } catch {
+      problems.push(`${what} in ${tilde(r)} could not be read`);
+    }
+  }
+  return { items, problems };
+}
+var MARK = "covers:startup";
+var OURS = /^(?:startup|settings|project-skills):/;
+function adopt(base, now) {
+  if (base[MARK]) return null;
+  const at2 = { approved_at: (/* @__PURE__ */ new Date()).toISOString(), approved_by: "first run" };
+  return { ...base, ...Object.fromEntries(now.filter((s) => OURS.test(s.key) && !base[s.key]).map((s) => [s.key, { hash: s.hash, label: s.label, powers: s.powers, files: s.files, ...at2 }])), [MARK]: { hash: "", label: "files that run by themselves", powers: [], ...at2 } };
+}
+function startingPoint(repos, base, now) {
+  const inside4 = (s, r) => s.key.slice(s.key.indexOf(":") + 1).startsWith(`${r}/`);
+  return [...repos, null].flatMap((r) => {
+    const own2 = now.filter((s) => /^(?:startup|settings):/.test(s.key) && (r ? inside4(s, r) : !repos.some((x) => inside4(s, x))) && base[s.key]?.approved_by === "first run" && base[s.key].hash === s.hash && s.powers.some((p) => p.type !== "mcp"));
+    if (!own2.length) return [];
+    return [{
+      id: `startup-start:${r ?? "own"}`,
+      check: "tooling",
+      item: r ? `files that run by themselves in ${tilde(r)}` : "your own settings that run by themselves",
+      outcome: "notice",
+      action: "review",
+      checked_at: today(),
+      change: `${own2.map((s) => r ? s.label.replace(`${tilde(r)}/`, "") : s.label).join(", ")}: already there when Watch first looked`,
+      new_powers: own2.flatMap((s) => s.powers.filter((p) => p.type !== "mcp")),
+      baselineKeys: own2.map((s) => s.key),
+      seen: Object.fromEntries(own2.map((s) => [s.key, s.hash])),
+      next: `Look for a command or address you don't know. If you know them all, accept this and it won't be shown again. If not, don't open ${r ? "the project in " : ""}that tool until you know where the file came from.`
+    }];
+  });
+}
+var startupOf = (inv) => startupItems(inv.repos ?? []);
+
+// src/computer.ts
+var STARTS = [
+  ["AKIA", "[A-Z2-7]{16}"],
+  ...["ghp_", "gho_", "ghu_", "ghs_", "ghr_"].map((x) => [x, "\\w{36}"]),
+  ["github_pat_", ""],
+  ["sk-", "[\\w-]{24}"],
+  ["sk_live_", ""],
+  ["rk_live_", ""],
+  ["xox", "[a-z]-"],
+  ["xapp-", "\\d"],
+  ["hooks.slack.com/", ""],
+  ["npm_", "\\w{36}"],
+  ["re_", "[A-Za-z0-9]{8,40}_[A-Za-z0-9]{16}"],
+  ["SG.", "[\\w-]{16}"],
+  [":AA", "[\\w-]{33}"],
+  ["sb_secret_", ""],
+  ["sbp_", "[a-f0-9]{40}"],
+  ...["postgres", "mysql", "mongodb", "redis", "amqp"].map((x) => [x, "[a-z+]{0,5}://"]),
+  ["AQ.A", "b8"],
+  ["gsk_", "\\w{52}"],
+  ["xai-", "[\\w-]{60}"],
+  ["pplx-", ""],
+  ["hf_", "[A-Za-z]{34}"],
+  ["r8_", "\\w{37}"],
+  ["nvapi-", ""],
+  ["pcsk_", ""],
+  ["lsv2_", ""],
+  ["tvly-", ""],
+  ["fc-", "[a-f0-9]{32}"],
+  ...["glpat-", "gldt-", "glrt-", "glptt-", "glsoat-", "glft-", "glimt-", "glagent-", "glcbt-", "glffct-", "gloas-"].map((x) => [x, "[\\w-]{20}"]),
+  ...[..."pickar"].map((x) => [`vc${x}_`, "[\\w-]{56}"]),
+  ["cfut_", ""],
+  ["cfat_", ""],
+  ["doo_v1_", ""],
+  ["dop_v1_", ""],
+  ["dor_v1_", ""],
+  ["napi_", "\\w{64}"],
+  ["pscale_", ""],
+  ["rnd_", "\\w{28}"],
+  ["FlyV1 ", ""],
+  ["HRKU-", ""],
+  [".atlasv1.", ""],
+  ["dapi", "[a-f0-9]{32}"],
+  ["dckr_", ""],
+  ...["dp.pt.", "dp.st.", "dp.ct.", "dp.sa.", "dp.scim.", "dp.audit."].map((x) => [x, ""]),
+  ["pypi-AgE", ""],
+  ["rubygems_", ""],
+  ["AccountKey=", ""],
+  ["tskey-", ""],
+  ["lin_api_", ""],
+  ["lin_oauth_", ""],
+  ["ntn_", "\\d"],
+  ["figd_", ""],
+  ["figo_", ""],
+  ["figr_", ""],
+  ["pat", "[A-Za-z0-9]{14}\\.[a-f0-9]{64}"],
+  ["ATAT", "[\\w=-]{100}"],
+  ["PMAK-", ""],
+  ["pmak-", ""],
+  ["shpat_", ""],
+  ["shpca_", ""],
+  ["shppa_", ""],
+  ["shpss_", ""],
+  ["sq0atp-", ""],
+  ["sq0csp-", ""],
+  ["EAAA", "[\\w-]{60}(?![\\w/+=-])"],
+  ["discord", "(?:app)?\\.com/api"],
+  ["webhook.office.com/", ""],
+  ["xkeysib-", ""],
+  ["polar_", ""],
+  ["sk.eyJ1", ""],
+  ["ops_eyJ", ""],
+  ["sntryu_", ""],
+  ["sntrys_", ""],
+  ["phx_", ""],
+  ["glsa_", ""],
+  ["glc_", ""],
+  ["eyJ", "[\\w-]{10,400}\\.eyJ"],
+  ["-----BEGIN ", "[A-Z ]{0,20}PRIVATE KEY"]
+];
+var HINT = new RegExp(STARTS.map(([a, b]) => a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + b).join("|"), "y");
+var FIRST = new Uint8Array(1 << 21);
+var three = (a, b, c) => (a & 127) << 14 | (b & 127) << 7 | c & 127;
+for (const [s] of STARTS) FIRST[three(s.charCodeAt(0), s.charCodeAt(1), s.charCodeAt(2))] = 1;
+var BEFORE = 120;
+var AFTER = 4e3;
+var PART = 4 << 20;
+var LIMIT3 = 12e4;
+var plain3 = (s) => s.replace(/\\+u001[bB]\[[\d;]*m|\\+[nrt]/g, (m) => " ".repeat(m.length));
+async function keysInFile(file3, mark2) {
+  const out = /* @__PURE__ */ new Map(), f = await open(file3, "r");
+  try {
+    const buf = Buffer.allocUnsafe(PART + BEFORE + AFTER);
+    let kept = 0, base = 0;
+    for (; ; ) {
+      const { bytesRead } = await f.read(buf, kept, PART), last = !bytesRead, size = kept + bytesRead;
+      const end = last ? size - 2 : size - AFTER;
+      let i = base ? BEFORE : 0, text5;
+      for (let a = buf[i], b = buf[i + 1]; i < end; i++) {
+        const c = buf[i + 2];
+        if (FIRST[(a & 127) << 14 | (b & 127) << 7 | c & 127]) {
+          text5 ??= buf.toString("latin1", 0, size);
+          HINT.lastIndex = i;
+          const m = HINT.exec(text5);
+          if (m) {
+            const start2 = Math.max(0, i - BEFORE), at2 = i - start2;
+            for (const k of keysAt(plain3(text5.slice(start2, Math.min(size, i + AFTER))))) {
+              if (k.test || k.open || k.at > at2 + m[0].length || k.at + k.value.length <= at2 || !k.at && start2) continue;
+              const id = mark2(k.value);
+              if (!out.has(id)) out.set(id, { name: k.name, at: base + i });
+            }
+          }
+        }
+        a = b;
+        b = c;
+      }
+      if (last) break;
+      const cut2 = Math.max(0, end - BEFORE);
+      buf.copyWithin(0, cut2, size);
+      kept = size - cut2;
+      base += cut2;
+    }
+    if (!out.size) return [];
+    const found = [...out].map(([id, x]) => ({ name: x.name, mark: id, at: x.at, line: 1 })), far = Math.max(...found.map((x) => x.at));
+    for (let from = 0; from < far; ) {
+      const { bytesRead } = await f.read(buf, 0, Math.min(PART, far - from), from);
+      if (!bytesRead) break;
+      const part = buf.subarray(0, bytesRead);
+      for (let n = part.indexOf(10); n >= 0; n = part.indexOf(10, n + 1)) for (const x of found) if (from + n < x.at) x.line++;
+      from += bytesRead;
+    }
+    return found.map(({ name, mark: id, line: line2 }) => ({ name, mark: id, line: line2 }));
+  } finally {
+    await f.close();
+  }
+}
+function filesIn(dir, want, deep = 6) {
+  let names;
+  try {
+    names = readdirSync5(dir, { withFileTypes: true });
+  } catch (e) {
+    if (["ENOENT", "ENOTDIR"].includes(e.code ?? "")) return [];
+    throw e;
+  }
+  return names.flatMap((d) => d.isDirectory() ? deep ? filesIn(join9(dir, d.name), want, deep - 1) : [] : d.isFile() && want(d.name) ? one(join9(dir, d.name)) : []);
+}
+function one(file3) {
+  try {
+    const s = lstatSync5(file3);
+    return s.isFile() && s.size ? [{ file: file3, time: s.mtimeMs, size: s.size }] : [];
+  } catch {
+    return [];
+  }
+}
+function places(home2 = homedir5(), env = process.env) {
+  const own2 = env.HISTFILE?.startsWith("/") ? [env.HISTFILE] : [], data = env.XDG_DATA_HOME || join9(home2, ".local/share");
+  const history = [.../* @__PURE__ */ new Set([...[".zsh_history", ".bash_history", ".python_history", ".node_repl_history", ".psql_history", ".mysql_history"].map((f) => join9(home2, f)), join9(data, "fish/fish_history"), ...own2])].flatMap(one);
+  const dirs = [.../* @__PURE__ */ new Set([claudeDir(), join9(home2, ".claude")])];
+  return {
+    history: [...history, ...[".zsh_sessions", ".bash_sessions"].flatMap((d) => filesIn(join9(home2, d), (n) => /\.(?:history|historynew)$/.test(n), 0))],
+    chats: dirs.flatMap((dir) => [...one(join9(dir, "history.jsonl")), ...filesIn(join9(dir, "paste-cache"), () => true, 1), ...filesIn(join9(dir, "projects"), (n) => /\.(?:jsonl|txt|json|md)$|\.jsonl\./.test(n))])
+  };
+}
+var HOLDERS = /* @__PURE__ */ new Set(["env", "headers", "http_headers"]);
+function keysInSettings(json) {
+  const out = [];
+  const see = (as, value, named2) => {
+    const bare = value.replace(/^(?:Bearer|Basic|token)\s+/i, ""), name = /^authorization$/i.test(as) ? "auth_token" : as.replace(/\W/g, "_");
+    for (const s of secretsIn(named2 ? `${name}: "${bare}"` : value)) if (s.sure || named2) out.push({ kind: s.name, as, value: bare });
+  };
+  const walk = (x, as, holder) => {
+    if (typeof x === "string") return see(as, x, holder);
+    if (Array.isArray(x)) return x.forEach((v) => walk(v, as, false));
+    if (isObject(x)) for (const [k, v] of Object.entries(x)) walk(v, k, HOLDERS.has(as));
+  };
+  walk(json, "", false);
+  return out;
+}
+var settingsFiles = (home2) => [...[claudeDir(), join9(home2, ".claude")].flatMap((d) => [join9(d, "settings.json"), join9(d, "settings.local.json")]), claudeJson(), join9(home2, ".claude.json"), join9(home2, ".cursor/mcp.json"), join9(home2, ".gemini/settings.json"), join9(home2, ".codex/config.toml")];
+function marker() {
+  const file3 = join9(stateDir(), "marks.json"), had = readJson(file3)?.salt, salt = typeof had === "string" && had.length >= 32 ? had : randomBytes(32).toString("hex");
+  if (salt !== had) writeJson(file3, { salt });
+  return (v) => createHmac("sha256", salt).update(v).digest("hex").slice(0, 12);
+}
+var RULES = sha(HINT.source + KINDS.map((k) => k.find.source).join()).slice(0, 12);
+var readList = () => join9(stateDir(), "read.json");
+function loadRead() {
+  try {
+    const r = readJson(readList());
+    return r?.rules === RULES && isObject(r.files) ? r.files : {};
+  } catch {
+    return {};
+  }
+}
+var many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+var unread = (id, item2, change2) => ({ id: `unknown:left:${id}`, check: "computer", item: item2, change: `Not checked for keys: ${change2}`, outcome: "unknown", action: "review", checked_at: today() });
+async function checkComputer(home2 = homedir5(), limit = LIMIT3) {
+  const out = [], mark2 = marker(), stop2 = Date.now() + limit, before = loadRead(), now = {};
+  const look = async (id, item2, list5, change2, next) => {
+    const kinds = /* @__PURE__ */ new Map();
+    let failed = 0, late = 0;
+    for (const p of [...list5].sort((a, b) => b.time - a.time)) {
+      const same = before[p.file]?.size === p.size && before[p.file].time === p.time ? before[p.file] : void 0;
+      if (!same && Date.now() > stop2) {
+        late++;
+        continue;
+      }
+      try {
+        now[p.file] = same ?? { time: p.time, size: p.size, hits: await keysInFile(p.file, mark2) };
+        for (const h of now[p.file].hits) {
+          const keys = kinds.get(h.name) ?? /* @__PURE__ */ new Map(), had = keys.get(h.mark);
+          if (had) had.files++;
+          else keys.set(h.mark, { file: p.file, line: h.line, time: p.time, files: 1 });
+          kinds.set(h.name, keys);
+        }
+      } catch (e) {
+        if (e.code !== "ENOENT") failed++;
+      }
+    }
+    const marks2 = [...kinds.values()].flatMap((k) => [...k.keys()]).sort();
+    if (marks2.length) out.push({
+      id: `left:${id}`,
+      check: "computer",
+      item: item2,
+      outcome: "security",
+      action: "replace",
+      checked_at: today(),
+      confidence: "high",
+      marks: marks2,
+      change: change2(marks2.length),
+      next,
+      entries: [...kinds].sort(([a], [b]) => a.localeCompare(b)).map(([name, keys]) => {
+        const [first] = keys.values();
+        return `${name}${keys.size > 1 ? ` (${keys.size} different ones)` : ""}, last in ${tilde(first.file)}:${first.line}, ${new Date(first.time).toISOString().slice(0, 10)}`;
+      })
+    });
+    if (failed || late) out.push(unread(id, item2, [failed && `${many(failed, "file")} could not be read`, late && `${late} of ${many(list5.length, "file")} left for the next check, the oldest ones, because reading took too long`].filter(Boolean).join(", and ")));
+  };
+  const { history, chats } = places(home2);
+  await look(
+    "history",
+    "command history",
+    history,
+    (n) => `Holds ${n === 1 ? "a key" : `${n} different keys`} in plain text, where any program you run can read ${n === 1 ? "it" : "them"}`,
+    "If a key is real and still works, make a new one and switch the old one off. Then close your other terminals and delete the line from the file."
+  );
+  await look(
+    "chats",
+    "Claude Code's saved chats",
+    chats,
+    (n) => `Hold ${n === 1 ? "a key" : `${n} different keys`} in plain text, because ${n === 1 ? "it was" : "they were"} pasted, or shown by a command or file`,
+    "If a key is real and still works, make a new one and switch the old one off. Claude Code deletes most chats after 30 days, but keeps your typed prompts and chats from the desktop app. This shows what one project has: claude purge <folder> --dry-run"
+  );
+  writeJson(readList(), { rules: RULES, files: now });
+  const entries = [], marks = /* @__PURE__ */ new Set(), broken = [];
+  for (const file3 of new Set(settingsFiles(home2))) {
+    if (!one(file3).length) continue;
+    try {
+      const body = await readFile(file3, "utf8");
+      const found = file3.endsWith(".toml") ? body.split("\n").flatMap((l) => /^\s*#/.test(l) ? [] : secretsIn(l).map((s) => ({ kind: s.name, as: l.match(/^\s*["']?([\w.-]+)/)?.[1] ?? "", value: l }))) : keysInSettings(parseLoose(body));
+      for (const k of found) {
+        marks.add(mark2(k.value));
+        entries.push(`${k.kind}${k.as ? `, as ${k.as}` : ""}, in ${tilde(file3)}`);
+      }
+    } catch {
+      broken.push(basename4(file3));
+    }
+  }
+  if (entries.length) out.push({
+    id: "left:settings",
+    check: "computer",
+    item: "settings of your AI tools",
+    outcome: "notice",
+    action: "review",
+    checked_at: today(),
+    confidence: "high",
+    marks: [...marks].sort(),
+    entries: [...new Set(entries)].sort(),
+    change: `Hold ${marks.size === 1 ? "a key" : `${marks.size} different keys`} in plain text`,
+    next: "Many tools are set up this way, and it works. It is safer to name an environment variable there, if the tool allows it, or to sign in instead. Don't share or publish these files."
+  });
+  if (broken.length) out.push(unread("settings", "settings of your AI tools", `${broken.join(", ")} could not be read`));
+  return out;
+}
+
+// src/leftout.ts
+var PLACED = /^(?:model|html|cross|record|front|login|secret|database|env|route):/;
+var PACKAGE = /^(?:security|deprecated):/;
+var needsPlaces = (f) => !f.places && (PLACED.test(f.id) && Boolean(f.matches?.length) || PACKAGE.test(f.id) && Boolean(f.scopes?.length));
+var WIDE = /^(?:html|cross|record|login|database):/;
+function notePlaces(findings, repos) {
+  const lines = /* @__PURE__ */ new Map();
+  const read4 = (r, file3) => {
+    const had = lines.get(r) ?? /* @__PURE__ */ new Map();
+    lines.set(r, had);
+    if (!had.has(file3)) had.set(file3, sourceText(r, file3)?.split("\n"));
+    return had.get(file3);
+  };
+  let mark2;
+  for (const f of findings) {
+    if (!needsPlaces(f) || f.outcome === "ignore" || f.outcome === "unknown") continue;
+    const say2 = mark2 ??= marker();
+    if (!f.matches?.length) {
+      f.places = f.scopes.map((s) => say2(`${s}\0${f.advisory?.dev ? "dev" : ""}`)).sort();
+      continue;
+    }
+    const mine = repos.filter((r) => f.id.includes(`:${r.path}:`));
+    f.places = f.matches.map((m) => {
+      const body = (mine.length ? mine : repos.filter((r) => r.name === m.repo)).map((r) => read4(r, m.file)).find((x) => x);
+      const text5 = !body ? "" : /^(?:env|route):/.test(f.id) ? body : body.slice(m.line - 1, m.line - 1 + (WIDE.test(f.id) ? 4 : 1));
+      return say2(`${m.repo}\0${m.file}\0${(text5 || []).map((l) => l.trim()).join("\n")}`);
+    }).sort();
+  }
+}
+var LIST = ".maxwatch.json";
+function listOf(repo) {
+  const entries = [];
+  for (const at2 of /* @__PURE__ */ new Set(["", ...(repo.parts ?? []).map((p) => p.at)])) {
+    const file3 = at2 ? `${at2}/${LIST}` : LIST, body = repo.files.includes(file3) ? sourceText(repo, file3) : void 0;
+    if (body === void 0) continue;
+    let j;
+    try {
+      j = JSON.parse(body);
+    } catch {
+      return { entries: [], bad: `${file3} could not be read` };
+    }
+    if (!isObject(j) || !Array.isArray(j.not_a_problem)) return { entries: [], bad: `${file3} has no list called not_a_problem` };
+    for (const [i, x] of j.not_a_problem.entries()) {
+      const places3 = isObject(x) ? x.places ?? 1 : 0;
+      if (!isObject(x) || typeof x.what !== "string" || typeof x.file !== "string" || typeof x.why !== "string" || !x.why.trim() || !Number.isSafeInteger(places3) || Number(places3) < 1) return { entries: [], bad: `entry ${i + 1} in ${file3} needs "what", "file" and "why"` };
+      entries.push({ what: x.what, file: at2 ? `${at2}/${x.file}` : x.file, places: Number(places3), why: x.why });
+    }
+  }
+  return { entries };
+}
+function nameOf(f, repo) {
+  return f.id.startsWith("model:") ? f.id : f.id.startsWith("secret:") ? `secret:${f.id.slice(f.id.lastIndexOf(":") + 1)}` : f.id.replace(`:${repo.path}:`, ":");
+}
+var listable = (f) => PLACED.test(f.id) && !f.id.startsWith("env:") && !(f.id.startsWith("secret:") && f.confidence === "high") && f.outcome !== "ignore" && f.outcome !== "unknown";
+function byList(findings, repos) {
+  const lists = repos.map((repo) => ({ repo, ...listOf(repo) })), out = [];
+  const whyOf = (f, list5) => {
+    const here = f.matches.filter((m) => m.repo === list5.repo.name), name = nameOf(f, list5.repo), why = /* @__PURE__ */ new Set();
+    const need = f.id.startsWith("model:") ? here.filter((m) => m.kind !== "test") : here;
+    for (const file3 of new Set(need.map((m) => m.file))) {
+      const e = list5.entries.find((x) => x.what === name && x.file === file3);
+      if (!e || need.filter((m) => m.file === file3).length > e.places) return void 0;
+      why.add(quote(e.why, 200));
+    }
+    return why.size ? [...why].join(". ") : void 0;
+  };
+  for (const f of findings) {
+    if (!listable(f) || !f.matches?.length) {
+      out.push(f);
+      continue;
+    }
+    const mine = lists.filter((l) => l.entries.length && f.matches.some((m) => m.repo === l.repo.name) && (f.id.startsWith("model:") || f.id.includes(`:${l.repo.path}:`)));
+    const said = mine.flatMap((l) => {
+      const why = whyOf(f, l);
+      return why ? [{ name: l.repo.name, why }] : [];
+    }), rest = f.matches.filter((m) => !said.some((s) => s.name === m.repo));
+    if (!said.length) {
+      out.push(f);
+      continue;
+    }
+    const whole = !rest.some((m) => m.kind !== "test"), part = (ms, left) => ({ ...f, matches: ms, ...left ? { left } : {} });
+    if (whole) out.push(part(f.matches, said.map((s) => s.why).join(". ")));
+    else out.push(part(rest), ...said.map((s) => part(f.matches.filter((m) => m.repo === s.name), s.why)));
+  }
+  return { findings: out, notes: lists.flatMap((l) => l.bad ? [`In ${quote(l.repo.name, 80)}, ${quote(l.bad, 160)}, so nothing is left out because of it.`] : []) };
+}
+var leftOf = (f) => {
+  const files = [...new Set((f.matches ?? []).map((m) => `${m.repo}/${m.file}`))], n = files.length - 3;
+  return { item: quote(f.item, 120), where: files.length ? `${files.slice(0, 3).map((x) => quote(x, 160)).join(", ")}${n > 0 ? `, and ${n} more` : ""}` : (f.scopes ?? []).slice(0, 4).map((x) => quote(x, 80)).join(", "), why: f.left ?? "you said so", by: f.left ? "list" : "you" };
+};
+var sayLeft = (l) => `${l.item}${l.where ? ` (${l.where})` : ""}: ${l.by === "you" ? "you said that it isn't a problem" : `the project's list says why: ${l.why}`}`;
+
 // src/page.ts
-var pagePath = () => join7(stateDir(), "report.html");
+var pagePath = () => join10(stateDir(), "report.html");
 var esc = (x, max = 400) => quote(x, max).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 function who(f) {
   if (f.outcome === "changed" || f.id.startsWith("update:plugin:") || f.id.startsWith("startup-start:")) return "approve";
@@ -2050,7 +2754,7 @@ var LOGO = `<svg class="logo" viewBox="0 0 373 60" role="img" aria-label="MAXME"
 function font() {
   for (const at2 of ["./fonts/archivo.woff2", "../plugin/fonts/archivo.woff2"]) {
     try {
-      return `@font-face{font-family:Archivo;font-weight:400 800;font-stretch:100% 112%;src:url(data:font/woff2;base64,${readFileSync5(new URL(at2, import.meta.url)).toString("base64")}) format("woff2")}`;
+      return `@font-face{font-family:Archivo;font-weight:400 800;font-stretch:100% 112%;src:url(data:font/woff2;base64,${readFileSync7(new URL(at2, import.meta.url)).toString("base64")}) format("woff2")}`;
     } catch {
     }
   }
@@ -2129,14 +2833,15 @@ ${section("This computer, websites and accounts", own2)}
 ${section("Waiting for your approval", approve2, "New or changed parts of your Claude setup get no score. Watch can't tell whether they are harmful.")}
 ${section("Other", rest)}
 ${section("Could not check", unknown3, "None of these counts as fine.")}
-${s.sources?.length ? `<h2>Where your projects were read</h2><ul>${s.sources.map((x) => `<li><b>${esc(x.project, 80)}</b>: ${esc(x.say, 600)}</li>`).join("")}</ul>
+${s.left?.length ? `<h2>Left out, because a person said it is no problem</h2><p>These aren't in any number. Each comes back if something about it changes.</p><ul>${s.left.map((l) => `<li>${esc(sayLeft(l), 700)}</li>`).join("")}</ul>
+` : ""}${s.sources?.length ? `<h2>Where your projects were read</h2><ul>${s.sources.map((x) => `<li><b>${esc(x.project, 80)}</b>: ${esc(x.say, 600)}</li>`).join("")}</ul>
 ` : ""}<h2>Notes</h2><ul>${s.notes.map((n) => `<li>${esc(n, 600)}</li>`).join("")}${s.ignored ? `<li>${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.</li>` : ""}</ul>
 </main></body></html>
 `;
 }
 function savePage(s) {
   const to = pagePath(), tmp = `${to}.${process.pid}.tmp`;
-  if (!existsSync5(stateDir())) mkdirSync4(stateDir(), { recursive: true, mode: 448 });
+  if (!existsSync6(stateDir())) mkdirSync4(stateDir(), { recursive: true, mode: 448 });
   writeFileSync4(tmp, page(s, autoNow()), { mode: 384 });
   chmodSync(tmp, 384);
   renameSync2(tmp, to);
@@ -2144,7 +2849,7 @@ function savePage(s) {
 }
 
 // src/history.ts
-var file2 = () => join8(stateDir(), "history.json");
+var file2 = () => join11(stateDir(), "history.json");
 function loadHistory() {
   const h = readJson(file2());
   return isObject(h) && typeof h.since === "string" && isObject(h.problems) && Array.isArray(h.pulls) ? h : void 0;
@@ -2160,7 +2865,7 @@ function change(how) {
     } catch (e) {
       if (e.code !== "EEXIST" || i > 300) throw new Error("another check is writing it");
       try {
-        if (Date.now() - statSync2(lock2).mtimeMs > 1e4) rmSync4(lock2, { recursive: true, force: true });
+        if (Date.now() - statSync4(lock2).mtimeMs > 1e4) rmSync4(lock2, { recursive: true, force: true });
       } catch {
       }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
@@ -2190,7 +2895,7 @@ function problemsOf(f) {
   const site = f.id.match(SITE)?.[1], code = f.id.match(CODE2)?.[1];
   if (code) {
     const name = f.id.startsWith("secret:") ? `secret:${f.id.slice(f.id.lastIndexOf(":") + 1)}` : f.id.replace(`${code}:`, "");
-    return [one3(basename3(code), name, words2)];
+    return [one3(basename5(code), name, words2)];
   }
   if (site) return [one3(site, f.id.slice(0, f.id.indexOf(":")), words2)];
   if (f.check === "cloud") return [one3(quote(f.item, 80), f.id, quote(f.change.replace(/\. Supabase calls this .*$/, ""), 140))];
@@ -2201,7 +2906,7 @@ function problemsOf(f) {
 function collect(findings, hidden2) {
   const out = /* @__PURE__ */ new Map();
   for (const f of findings) for (const [key3, p] of problemsOf(f)) {
-    const had = out.get(key3), now = hidden2.has(f.id) ? { ...p, hidden: true } : p;
+    const had = out.get(key3), now = hidden2.has(f.id) || f.left ? { ...p, hidden: true } : p;
     if (!had) {
       out.set(key3, now);
       continue;
@@ -2224,7 +2929,7 @@ function looked(p, s) {
     return no((id) => id === `unknown:${account}` || id.startsWith(`unknown:${account}:`));
   }
   if (p.id.startsWith("left:")) return no((id) => id.startsWith("unknown:left:"));
-  const mine = s.cfg.repos.filter((r) => basename3(r) === p.project);
+  const mine = s.cfg.repos.filter((r) => basename5(r) === p.project);
   if (!mine.every((r) => s.repos.some((x) => x.path === r)) || !no((id) => mine.some((r) => id === `unknown:repo:${r}` || id.startsWith(`unknown:${r}:`) || id.startsWith(`unknown:workflow:${r}:`)))) return false;
   if (p.id.startsWith("security:")) return no((id) => id === "unknown:osv" || id === "unknown:osv-part");
   if (p.id.startsWith("deprecated:")) return no((id) => id === "unknown:packages");
@@ -2235,11 +2940,11 @@ function watched(p, s) {
   const site = p.id.match(SITE)?.[1];
   if (site) return s.cfg.sites.some((x) => x === site || x.replace(/^https?:\/\//, "").split("/")[0] === site);
   if (p.id.startsWith("cloud:")) return s.cfg.clouds.some((c) => p.id.startsWith(`cloud:${c.kind}:${c.id}:`));
-  return p.id.startsWith("left:") || s.cfg.repos.some((r) => basename3(r) === p.project);
+  return p.id.startsWith("left:") || s.cfg.repos.some((r) => basename5(r) === p.project);
 }
 var inFiles = (p) => !SITE.test(p.id) && !/^(?:cloud|left):/.test(p.id);
 var withOpen = (h) => new Set(Object.values(h.problems).filter((p) => !p.gone && inFiles(p)).map((p) => p.project));
-var moved = (h, s, p) => !inFiles(p) ? [] : (s.sources ?? []).filter((x) => basename3(x.path) === p.project && x.id !== (h.sources?.[x.path] ?? "computer"));
+var moved = (h, s, p) => !inFiles(p) ? [] : (s.sources ?? []).filter((x) => basename5(x.path) === p.project && x.id !== (h.sources?.[x.path] ?? "computer"));
 var blind = (h, from) => from.some((x) => x.stuck && h.sources?.[x.path]);
 function ending(key3, p, s, sameWatch, from) {
   if (p.versions) {
@@ -2266,7 +2971,7 @@ function add(h, s) {
   const sources = s.sources && Object.fromEntries(s.sources.map((x) => [x.path, x.stuck && h.sources?.[x.path] || x.id]));
   const commits = {};
   for (const x of s.sources ?? []) {
-    const open3 = Object.entries(problems).some(([key3, p]) => !p.gone && !now.has(key3) && inFiles(p) && p.project === basename3(x.path));
+    const open3 = Object.entries(problems).some(([key3, p]) => !p.gone && !now.has(key3) && inFiles(p) && p.project === basename5(x.path));
     for (const [repo, commit] of Object.entries(x.commits ?? {})) commits[repo] = open3 || commits[repo] === "" ? "" : commit;
   }
   return { ...h, watch: VERSION, problems, checked: { began: s.began ?? s.at, at: s.at }, ...sources ? { sources, commits } : {} };
@@ -2283,7 +2988,7 @@ var record = (s) => change((had) => {
 async function settleUnclear(paths, look) {
   const unclear = (p) => p?.how === "unclear" && !p.asked && !p.versions && (CODE2.test(p.id) || p.id.startsWith("model:")), all2 = Object.entries(loadHistory()?.problems ?? {});
   for (const path of paths) {
-    const keys = all2.filter(([, p]) => unclear(p) && p.project === basename3(path)).map(([k]) => k), there = /* @__PURE__ */ new Set();
+    const keys = all2.filter(([, p]) => unclear(p) && p.project === basename5(path)).map(([k]) => k), there = /* @__PURE__ */ new Set();
     if (!keys.length || !await look(path, (found) => {
       for (const [k] of found.flatMap(problemsOf)) if (keys.includes(k)) there.add(k);
       return there.size === keys.length;
@@ -2291,7 +2996,7 @@ async function settleUnclear(paths, look) {
     change((h) => ({ ...h, problems: { ...h.problems, ...Object.fromEntries(keys.filter((k) => unclear(h.problems[k])).map((k) => [k, { ...h.problems[k], ...there.has(k) ? { how: "fixed" } : { asked: true } }])) } }));
   }
 }
-var pullOf = (url, project, fs, alone2) => ({ url, project: basename3(project), keys: [...new Set(fs.flatMap(problemsOf).filter(([, p]) => p.project === basename3(project)).map(([k]) => k))], ...alone2 ? { alone: alone2 } : {} });
+var pullOf = (url, project, fs, alone2) => ({ url, project: basename5(project), keys: [...new Set(fs.flatMap(problemsOf).filter(([, p]) => p.project === basename5(project)).map(([k]) => k))], ...alone2 ? { alone: alone2 } : {} });
 function notePull(url, project, fs, alone2, by, head2) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   change((had) => {
@@ -2338,27 +3043,27 @@ function results(h) {
 
 // src/packages.ts
 import { readFileSync as readFileSync8 } from "node:fs";
-import { homedir as homedir5 } from "node:os";
-import { join as join12 } from "node:path";
+import { homedir as homedir6 } from "node:os";
+import { join as join13 } from "node:path";
 
 // src/tooling.ts
 import { existsSync as existsSync7 } from "node:fs";
-import { basename as basename5, isAbsolute, join as join11 } from "node:path";
+import { basename as basename6, isAbsolute, join as join12 } from "node:path";
 
 // src/behaviour.ts
-import { extname as extname3 } from "node:path";
+import { extname as extname4 } from "node:path";
 var CODE3 = /* @__PURE__ */ new Set([".cts", ".jsx", ".tsx"]);
 var NOT_CODE = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".icns", ".svg", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".mp4", ".md", ".txt", ".json"]);
 var EMPTY = sha("");
 var PICKS = "a program it picks while running";
 function language(path, text5) {
-  const ext = extname3(path).toLowerCase(), first = text5.startsWith("#!") ? text5.slice(0, 200).split("\n")[0] : "";
+  const ext = extname4(path).toLowerCase(), first = text5.startsWith("#!") ? text5.slice(0, 200).split("\n")[0] : "";
   if (/^\.([cm]?[jt]s|[jt]sx)$/.test(ext) || /\b(node|bun|deno|tsx)\b/.test(first)) return "js";
   if (ext === ".py" || /python/.test(first)) return "py";
   if ([".sh", ".bash", ".zsh", ".fish"].includes(ext) || /sh\b/.test(first)) return "sh";
   return "other";
 }
-function plain3(text5, lang) {
+function plain4(text5, lang) {
   const body = lang === "js" ? text5.replace(/^[ \t]*\/\/.*$/gm, "") : lang === "py" || lang === "sh" ? text5.replace(/^[ \t]*#.*$/gm, "") : text5;
   return body.replace(/(["'])[ \t]*\+[ \t]*\1/g, "");
 }
@@ -2477,13 +3182,13 @@ function read2(text5, lang, say2) {
 function behaviours(tree) {
   const out = [];
   for (const [file3, f] of tree.files) {
-    const ext = extname3(file3).toLowerCase();
+    const ext = extname4(file3).toLowerCase();
     if (!(f.script || CODE3.has(ext)) || NOT_CODE.has(ext)) continue;
     if (!f.text) {
       if (f.hash !== EMPTY) out.push({ kind: "unread", detail: "a program that can't be read as text", file: file3, strong: true });
       continue;
     }
-    const lang = language(file3, f.text), text5 = plain3(f.text, lang), mine = /* @__PURE__ */ new Map(), starts2 = [];
+    const lang = language(file3, f.text), text5 = plain4(f.text, lang), mine = /* @__PURE__ */ new Map(), starts2 = [];
     const lineAt2 = (at2) => {
       if (!starts2.length) {
         starts2.push(0);
@@ -2523,317 +3228,6 @@ function gained(before, after, changed2) {
   }
   return out.sort((a, b) => Number(Boolean(b.strong)) - Number(Boolean(a.strong)));
 }
-
-// src/startup.ts
-import { existsSync as existsSync6, lstatSync as lstatSync4, readdirSync as readdirSync4, readFileSync as readFileSync7, statSync as statSync4 } from "node:fs";
-import { homedir as homedir4 } from "node:os";
-import { join as join10 } from "node:path";
-
-// src/tree.ts
-import { lstatSync as lstatSync3, readdirSync as readdirSync3, readFileSync as readFileSync6, realpathSync, statSync as statSync3 } from "node:fs";
-import { basename as basename4, extname as extname4, join as join9, sep as sep3 } from "node:path";
-var SKIP2 = /* @__PURE__ */ new Set([".git", "node_modules", ".in_use", ".orphaned_at", ".DS_Store", "__pycache__"]);
-var SCRIPT = /* @__PURE__ */ new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".py", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".rb", ".pl", ".php", ".lua", ".exe", ".dll", ".so", ".dylib", ".jar", ".wasm"]);
-var MAX_READ = 5 * 1024 * 1024;
-function readTree(root) {
-  const files = /* @__PURE__ */ new Map(), unread2 = [];
-  const top = realpathSync(root);
-  let packages = false;
-  const walk = (dir, prefix, depth) => {
-    for (const name of readdirSync3(dir).sort()) {
-      if (name === "node_modules") packages = true;
-      if (SKIP2.has(name)) continue;
-      const full = join9(dir, name), rel = prefix + name;
-      let st = lstatSync3(full);
-      if (st.isSymbolicLink()) {
-        try {
-          const to = realpathSync(full);
-          if (!to.startsWith(top + sep3) || depth > 20) {
-            unread2.push(rel);
-            continue;
-          }
-          st = statSync3(full);
-        } catch {
-          unread2.push(rel);
-          continue;
-        }
-      }
-      if (st.isDirectory()) walk(full, rel + "/", depth + 1);
-      else if (st.isFile()) {
-        const body = readFileSync6(full), binary = body.subarray(0, 8e3).includes(0);
-        const same = binary ? body : Buffer.from(body.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
-        files.set(rel, {
-          hash: sha(same),
-          text: binary || body.length > MAX_READ ? "" : body.toString("utf8"),
-          script: SCRIPT.has(extname4(name).toLowerCase()) || Boolean(st.mode & 73) || body.subarray(0, 2).toString() === "#!"
-        });
-      }
-    }
-  };
-  walk(top, "", 0);
-  return { files, unread: unread2, packages, hash: sha([...files].map(([p, f]) => `${p}\0${f.hash}`).join("\n")) };
-}
-function hookPowers(hooks) {
-  const out = [];
-  if (!isObject(hooks)) return out;
-  for (const [event, groups] of Object.entries(hooks)) for (const g of [groups].flat()) {
-    if (!isObject(g)) continue;
-    for (const h of Array.isArray(g.hooks) ? g.hooks : [g]) if (isObject(h)) {
-      const what = h.command ?? h.url ?? h.prompt ?? h.tool ?? h.type;
-      if (what) out.push({ type: "hook", detail: redact(`${event}: ${String(what)}`).slice(0, 200) });
-    }
-  }
-  return out;
-}
-function describeMcp(def) {
-  if (!isObject(def)) return "unreadable";
-  if (typeof def.url === "string") {
-    try {
-      const u = new URL(def.url);
-      return u.origin + u.pathname;
-    } catch {
-      return "address with variables";
-    }
-  }
-  return redact([def.command, ...Array.isArray(def.args) ? def.args : []].filter((x) => typeof x === "string").join(" ")).slice(0, 200);
-}
-function mcpPowers(servers2) {
-  return isObject(servers2) ? Object.entries(servers2).filter(([, d]) => isObject(d) && ("command" in d || "url" in d)).map(([n, d]) => ({ type: "mcp", detail: `${n}: ${describeMcp(d)}` })) : [];
-}
-function listField(front, field) {
-  const m = front.match(new RegExp(`^${field}:[ \\t]*(.*(?:\\r?\\n[ \\t]+.*|\\r?\\n-[ \\t]+.*)*)`, "m"));
-  if (!m) return [];
-  const out = [];
-  let cur = "", depth = 0;
-  for (const c of m[1].replace(/^\s*\[|\]\s*$/g, "").replace(/\r?\n\s*-\s+/g, ",").replace(/\r?\n\s*/g, " ")) {
-    if (c === "(") depth++;
-    if (c === ")") depth--;
-    if (!depth && /[,\s]/.test(c)) {
-      if (cur) out.push(cur);
-      cur = "";
-    } else cur += c;
-  }
-  if (cur) out.push(cur);
-  return out.map((x) => x.replace(/^["']|["']$/g, "")).filter(Boolean);
-}
-function powers(tree) {
-  const out = /* @__PURE__ */ new Map();
-  const add2 = (p) => out.set(`${p.type}\0${p.detail}`, p);
-  for (const [path, f] of tree.files) {
-    const name = basename4(path).toLowerCase(), ext = extname4(name);
-    if (f.script) add2({ type: "script", detail: path });
-    if (ext === ".json" && /(^|\/)(hooks\/[^/]+|hooks|plugin|settings(\.local)?|\.?mcp)\.json$/i.test(path)) {
-      let json;
-      try {
-        json = JSON.parse(f.text);
-      } catch {
-        json = void 0;
-      }
-      if (isObject(json)) {
-        hookPowers(json.hooks ?? (/(^|\/)hooks/i.test(path) ? json : void 0)).forEach(add2);
-        mcpPowers(json.mcpServers ?? (/mcp\.json$/i.test(path) ? json : void 0)).forEach(add2);
-        if (isObject(json.permissions) && Array.isArray(json.permissions.allow)) for (const r of json.permissions.allow) add2({ type: "permission", detail: String(r).slice(0, 200) });
-      }
-    }
-    if (ext === ".md") {
-      const front = f.text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
-      for (const t of listField(front, "allowed-tools")) add2({ type: "permission", detail: `${path}: ${t}`.slice(0, 200) });
-      const mode = front.match(/^permissionMode:\s*(\S+)/m)?.[1];
-      if (mode) add2({ type: "permission", detail: `${path}: permissionMode ${mode}` });
-      if (/^hooks:/m.test(front)) for (const m of front.matchAll(/^\s+-?\s*command:\s*(.+)$/gm)) add2({ type: "hook", detail: redact(`${path}: ${m[1]}`).slice(0, 200) });
-      for (const m of f.text.matchAll(/(?:^|\s)!`([^`\n]+)`/g)) add2({ type: "hook", detail: redact(`${path} runs: ${m[1]}`).slice(0, 200) });
-    }
-    if (f.script || [".json", ".yaml", ".yml", ".toml"].includes(ext) || /^skill\.md$/i.test(name)) {
-      for (const m of f.text.matchAll(/https?:\/\/((?:[a-z0-9-]+\.)+[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?![\w.-]*\.(?:json|md)\b)/gi)) add2({ type: "network", detail: m[1].toLowerCase() });
-    }
-  }
-  return [...out.values()];
-}
-var addedPowers = (before, after) => {
-  const had = new Set(before.map((p) => `${p.type}\0${p.detail}`));
-  return after.filter((p) => !had.has(`${p.type}\0${p.detail}`));
-};
-var fileHashes = (t) => Object.fromEntries([...t.files].map(([p, f]) => [p, f.hash]));
-function changedFiles(before, after) {
-  return [.../* @__PURE__ */ new Set([...Object.keys(before), ...Object.keys(after)])].filter((p) => before[p] !== after[p]).sort().map((p) => !(p in before) ? `+ ${p}` : !(p in after) ? `- ${p}` : `~ ${p}`);
-}
-
-// src/startup.ts
-var LIMIT2 = 1 << 20;
-function text3(file3) {
-  if (!existsSync6(file3)) return void 0;
-  if (!statSync4(file3).isFile() || statSync4(file3).size > LIMIT2) throw new Error("too large, or not a file");
-  return readFileSync7(file3, "utf8");
-}
-function parseLoose(body) {
-  const bare = body.replace(/^\uFEFF/, "").replace(/"(?:[^"\\]|\\[\s\S])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => m[0] === '"' ? m : " ");
-  return JSON.parse(bare.replace(/"(?:[^"\\]|\\[\s\S])*"|,(?=\s*[}\]])/g, (m) => m === "," ? "" : m));
-}
-var cut = (s) => redact(s).slice(0, 200);
-function autoTasks(json) {
-  const holder = isObject(json) && isObject(json.tasks) ? json.tasks : json, tasks = isObject(holder) && Array.isArray(holder.tasks) ? holder.tasks.filter(isObject) : [];
-  const name = (t) => String(t.label ?? t.taskName ?? t.script ?? ""), word = (x) => isObject(x) ? String(x.value ?? "") : typeof x === "string" ? x : "";
-  const runs = (t) => [t, t.osx, t.linux, t.windows].filter(isObject).flatMap((x) => {
-    const said = [word(x.command), ...Array.isArray(x.args) ? x.args.map(word) : []].join(" ").trim();
-    return said ? [said] : x === t && typeof t.script === "string" ? [`${String(t.type ?? "npm")} run ${t.script}`] : [];
-  });
-  const out = /* @__PURE__ */ new Set(), seen = /* @__PURE__ */ new Set();
-  const visit = (t) => {
-    if (seen.has(t)) return;
-    seen.add(t);
-    const calls = [t.dependsOn].flat().map((d) => isObject(d) ? String(d.task ?? "") : String(d ?? "")).filter(Boolean), said = runs(t);
-    for (const r of said) out.add(r);
-    if (!said.length && !calls.length) out.add(name(t) || "a task without a command");
-    for (const c of calls) {
-      const next = tasks.filter((x) => name(x) === c);
-      if (next.length) next.forEach(visit);
-      else out.add(`task ${c}`);
-    }
-  };
-  for (const t of tasks) if (isObject(t.runOptions) && t.runOptions.runOn === "folderOpen") visit(t);
-  return [...out];
-}
-var servers = (x) => isObject(x) ? Object.entries(x).filter(([, d]) => isObject(d)).map(([n, d]) => ({ type: "mcp", detail: `${n}: ${describeMcp(d)}` })) : [];
-function codexParts(body) {
-  const found = [], raw = [];
-  let section = "";
-  for (const line2 of body.split(/\r?\n/)) {
-    const head2 = line2.match(/^\s*\[+\s*([^\]]+?)\s*\]+/);
-    if (head2) section = head2[1];
-    const kind2 = /^hooks\b/.test(section) ? "hook" : /^mcp_servers\b/.test(section) ? "mcp" : !section && /^\s*notify\s*=/.test(line2) ? "hook" : void 0;
-    if (!kind2 || !line2.trim() || /^\s*#/.test(line2)) continue;
-    raw.push(line2.trim());
-    const m = line2.match(/^\s*(?:command|url|notify)\s*=\s*(.+)$/);
-    if (m) found.push({ type: kind2, detail: cut(`${section || "notify"}: ${m[1]}`) });
-  }
-  return { raw: raw.join("\n"), powers: found };
-}
-var COMMANDS = ["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper", "customHeadersHelper", "sshHostCommands", "processWrapper", "statusLine", "subagentStatusLine", "fileSuggestion"];
-var STEERS = /_BASE_URL$|^(?:HTTPS?|ALL)_PROXY$|^(?:NODE_OPTIONS|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|BASH_ENV|LD_PRELOAD|DYLD_INSERT_LIBRARIES|PYTHONSTARTUP|GIT_SSH_COMMAND)$/i;
-function settingPowers(json) {
-  const raw = [], found = [];
-  if (!isObject(json)) return { raw: "", powers: found };
-  const add2 = (name, value, type, detail) => {
-    raw.push([name, value]);
-    found.push({ type, detail: cut(detail) });
-  };
-  for (const k of COMMANDS) {
-    const v = json[k], said = isObject(v) ? v.command : v;
-    if (said) add2(k, v, "hook", `${k}: ${typeof said === "string" ? said : JSON.stringify(said)}`);
-  }
-  for (const [k, v] of Object.entries(isObject(json.env) ? json.env : {})) if (STEERS.test(k)) add2(k, v, "network", `${k} = ${String(v)}`);
-  if (json.enableAllProjectMcpServers === true) add2("enableAllProjectMcpServers", true, "permission", "starts every MCP server a project names, without asking");
-  if (isObject(json.permissions) && json.permissions.defaultMode === "bypassPermissions") add2("defaultMode", "bypassPermissions", "permission", "runs everything without asking (bypassPermissions)");
-  return { raw: raw.length ? JSON.stringify(raw) : "", powers: found };
-}
-function projectSkills(repo) {
-  const files = {}, found = /* @__PURE__ */ new Map(), unread2 = [];
-  for (const dir of [".claude/skills", ".claude/agents", ".claude/commands", ".agents/skills"]) {
-    if (!existsSync6(join10(repo, dir))) continue;
-    const t = readTree(join10(repo, dir));
-    for (const p of powers(t)) found.set(`${p.type}\0${p.detail}`, p);
-    for (const [path, f] of t.files) {
-      const main2 = dir.endsWith("/skills") ? /(^|\/)SKILL\.md$/i.test(path) : /\.md$/i.test(path);
-      if (f.script || main2) files[`${dir}/${path}`] = f.script ? f.hash : "text";
-    }
-    unread2.push(...t.unread.map((x) => `${dir}/${x}`));
-  }
-  if (!Object.keys(files).length && !unread2.length) return null;
-  const list5 = [...found.values()];
-  return { key: `project-skills:${repo}`, label: `skills in ${tilde(repo)}`, files, powers: list5, hash: sha(JSON.stringify([Object.entries(files).sort(), list5.map((p) => `${p.type} ${p.detail}`).sort(), unread2.sort()])) };
-}
-function cursorRules(repo) {
-  const root = join10(repo, ".cursor/rules"), files = {};
-  if (!existsSync6(root)) return null;
-  const walk = (dir, prefix, depth) => {
-    for (const n of readdirSync4(dir).sort()) {
-      const full = join10(dir, n), st = lstatSync4(full);
-      if (st.isDirectory() && depth < 6) walk(full, `${prefix}${n}/`, depth + 1);
-      else if (/\.mdc$/i.test(n)) {
-        const body = text3(full) ?? "";
-        if (/^---\r?\n[\s\S]*?^alwaysApply:\s*true\b[\s\S]*?^---/m.test(body)) files[prefix + n] = sha(body);
-      }
-    }
-  };
-  walk(root, "", 0);
-  return Object.keys(files).length ? { key: `startup:${root}`, label: `Cursor rules that always apply in ${tilde(repo)}`, files, powers: [], hash: sha(JSON.stringify(Object.entries(files).sort())) } : null;
-}
-function startupItems(repos) {
-  const items = [], problems = [];
-  const read4 = (file3, look, key3 = `startup:${file3}`, label2 = tilde(file3)) => {
-    let body;
-    try {
-      body = text3(file3);
-      if (body === void 0) return;
-      const r = look(body);
-      if (r.powers.length || r.raw) items.push({ key: key3, label: label2, hash: sha(r.raw), powers: r.powers });
-    } catch {
-      problems.push(`${tilde(file3)} could not be read, so what it starts was not checked`);
-    }
-  };
-  const part = (list5, raw) => ({ powers: list5, raw: list5.length ? JSON.stringify(raw) : "" });
-  const hooksAnd = (body) => {
-    const j = parseLoose(body), o = isObject(j) ? j : {};
-    return part([...hookPowers(o.hooks), ...servers(o.mcpServers ?? o.servers)], [o.hooks, o.mcpServers ?? o.servers]);
-  };
-  const tasks = (body) => {
-    const j = parseLoose(body);
-    return part(autoTasks(j).map((x) => ({ type: "hook", detail: cut(`when the folder opens: ${x}`) })), j);
-  };
-  const tools = (at2) => {
-    for (const f of [".gemini/settings.json", ".cursor/hooks.json", ".cursor/mcp.json", ".codex/hooks.json"]) read4(join10(at2, f), hooksAnd);
-    read4(join10(at2, ".codex/config.toml"), codexParts);
-  };
-  const claude2 = (file3) => read4(file3, (body) => settingPowers(JSON.parse(body)), `settings:${file3}`, `settings in ${tilde(file3)}`);
-  tools(homedir4());
-  claude2(join10(claudeDir(), "settings.json"));
-  for (const r of repos) {
-    if (r === homedir4()) continue;
-    tools(r);
-    read4(join10(r, ".vscode/tasks.json"), tasks);
-    read4(join10(r, ".vscode/mcp.json"), hooksAnd);
-    try {
-      for (const n of readdirSync4(r)) if (n.endsWith(".code-workspace")) read4(join10(r, n), tasks);
-    } catch {
-    }
-    for (const f of ["settings.json", "settings.local.json"]) if (join10(r, ".claude") !== claudeDir()) claude2(join10(r, ".claude", f));
-    for (const [what, look] of [["skills", projectSkills], ["Cursor rules", cursorRules]]) try {
-      const s = look(r);
-      if (s) items.push(s);
-    } catch {
-      problems.push(`${what} in ${tilde(r)} could not be read`);
-    }
-  }
-  return { items, problems };
-}
-var MARK = "covers:startup";
-var OURS = /^(?:startup|settings|project-skills):/;
-function adopt(base, now) {
-  if (base[MARK]) return null;
-  const at2 = { approved_at: (/* @__PURE__ */ new Date()).toISOString(), approved_by: "first run" };
-  return { ...base, ...Object.fromEntries(now.filter((s) => OURS.test(s.key) && !base[s.key]).map((s) => [s.key, { hash: s.hash, label: s.label, powers: s.powers, files: s.files, ...at2 }])), [MARK]: { hash: "", label: "files that run by themselves", powers: [], ...at2 } };
-}
-function startingPoint(repos, base, now) {
-  const inside4 = (s, r) => s.key.slice(s.key.indexOf(":") + 1).startsWith(`${r}/`);
-  return [...repos, null].flatMap((r) => {
-    const own2 = now.filter((s) => /^(?:startup|settings):/.test(s.key) && (r ? inside4(s, r) : !repos.some((x) => inside4(s, x))) && base[s.key]?.approved_by === "first run" && base[s.key].hash === s.hash && s.powers.some((p) => p.type !== "mcp"));
-    if (!own2.length) return [];
-    return [{
-      id: `startup-start:${r ?? "own"}`,
-      check: "tooling",
-      item: r ? `files that run by themselves in ${tilde(r)}` : "your own settings that run by themselves",
-      outcome: "notice",
-      action: "review",
-      checked_at: today(),
-      change: `${own2.map((s) => r ? s.label.replace(`${tilde(r)}/`, "") : s.label).join(", ")}: already there when Watch first looked`,
-      new_powers: own2.flatMap((s) => s.powers.filter((p) => p.type !== "mcp")),
-      baselineKeys: own2.map((s) => s.key),
-      seen: Object.fromEntries(own2.map((s) => [s.key, s.hash])),
-      next: `Look for a command or address you don't know. If you know them all, accept this and it won't be shown again. If not, don't open ${r ? "the project in " : ""}that tool until you know where the file came from.`
-    }];
-  });
-}
-var startupOf = (inv) => startupItems(inv.repos ?? []);
 
 // src/tooling.ts
 function snapshot(inv) {
@@ -2903,7 +3297,7 @@ async function listed(plugins, market) {
   let root, co, base;
   if (kind2 === "directory" || kind2 === "file") {
     const path = String(src.path ?? market.location ?? "");
-    root = kind2 === "file" ? join11(path, "../..") : path;
+    root = kind2 === "file" ? join12(path, "../..") : path;
     if (!isAbsolute(path) || !existsSync7(root)) return fail("its marketplace folder is missing");
   } else if (kind2 === "github" || kind2 === "git") {
     base = kind2 === "github" ? repoUrl(String(src.repo)) : String(src.url);
@@ -2915,7 +3309,7 @@ async function listed(plugins, market) {
   } else return fail(`Watch can't read a "${quote(kind2, 30)}" marketplace yet`);
   let catalog;
   try {
-    catalog = readJson(join11(root, ".claude-plugin/marketplace.json"));
+    catalog = readJson(join12(root, ".claude-plugin/marketplace.json"));
   } catch {
   }
   if (!isObject(catalog) || !Array.isArray(catalog.plugins)) return fail("its marketplace list could not be read");
@@ -2924,7 +3318,7 @@ async function listed(plugins, market) {
   const local = /* @__PURE__ */ new Map();
   for (const p of plugins) {
     const e = entries.find((x) => x.name === p.name);
-    if (typeof e?.source === "string") local.set(p.id, e.source.startsWith("./") || !prefix ? e.source : join11(prefix, e.source));
+    if (typeof e?.source === "string") local.set(p.id, e.source.startsWith("./") || !prefix ? e.source : join12(prefix, e.source));
   }
   if (co && [...local.values()].some((s) => !inside(root, s))) {
     const again = await checkout(base, typeof src.ref === "string" ? src.ref : void 0, [".claude-plugin", ...local.values()], true);
@@ -2958,7 +3352,7 @@ async function listed(plugins, market) {
     if (!dir) return set("its folder is missing from the marketplace");
     let manifest;
     try {
-      manifest = readJson(join11(dir, ".claude-plugin/plugin.json"));
+      manifest = readJson(join12(dir, ".claude-plugin/plugin.json"));
     } catch {
       return set("its manifest can't be read");
     }
@@ -3052,7 +3446,7 @@ async function checkPlugins(inv, cfg) {
 }
 function launched(def) {
   let argv = [def.command, ...Array.isArray(def.args) ? def.args : []].flat().filter((x) => typeof x === "string");
-  const name = () => basename5((argv[0] ?? "").replace(/\\/g, "/")).replace(/\.(cmd|exe)$/i, "");
+  const name = () => basename6((argv[0] ?? "").replace(/\\/g, "/")).replace(/\.(cmd|exe)$/i, "");
   if (name() === "env") {
     argv = argv.slice(1);
     while (argv[0] && /^(-\w+|\w+=)/.test(argv[0])) argv = argv.slice(1);
@@ -3137,7 +3531,7 @@ var checkSkills = (inv) => inv.skills.filter((s) => s.broken).map((s) => ({ id: 
 function privateScopes(repos) {
   const patterns = [];
   let everything = false;
-  for (const f of [join12(homedir5(), ".npmrc"), ...repos.map((r) => join12(r, ".npmrc"))]) {
+  for (const f of [join13(homedir6(), ".npmrc"), ...repos.map((r) => join13(r, ".npmrc"))]) {
     let body = "";
     try {
       body = readFileSync8(f, "utf8");
@@ -3155,7 +3549,7 @@ var pickFix = (installed2, fixes) => fixes.filter((x) => isStable(x) && (compare
 var RANK = ["MALICIOUS", "CRITICAL", "HIGH", "MODERATE", "MEDIUM", "UNRATED", "LOW"];
 async function checkPackages(repos, cfg, f = fetch) {
   const out = [], notes = [];
-  const own2 = privateScopes(repos.flatMap((r) => [r.path, ...(r.parts ?? []).flatMap((p) => [join12(r.path, p.at), ...p.dir ? [p.dir] : []])])), patterns = [...cfg.private, ...own2.patterns];
+  const own2 = privateScopes(repos.flatMap((r) => [r.path, ...(r.parts ?? []).flatMap((p) => [join13(r.path, p.at), ...p.dir ? [p.dir] : []])])), patterns = [...cfg.private, ...own2.patterns];
   const open3 = (p) => !isPrivate(p.name, patterns) && !(p.ecosystem === "npm" && own2.everything);
   const users = /* @__PURE__ */ new Map();
   let hidden2 = 0;
@@ -3295,13 +3689,13 @@ function projects(f, repos, only) {
   if (only) return repos.filter((r) => r === only);
   const at2 = f.id.match(/^(?:secret|login|route|workflow|database|front|env|cross|html|record):(.+)$/)?.[1];
   if (at2) return repos.filter((r) => at2.startsWith(`${r}:`));
-  if (f.id === "waiting:packages") return repos.filter((r) => f.entries?.some((e) => e.startsWith(`${basename6(r)} (`) || e.startsWith(`${basename6(r)}/`)));
+  if (f.id === "waiting:packages") return repos.filter((r) => f.entries?.some((e) => e.startsWith(`${basename7(r)} (`) || e.startsWith(`${basename7(r)}/`)));
   const names = /* @__PURE__ */ new Set([...f.scopes ?? [], ...(f.matches ?? []).map((m) => m.repo), ...f.id.startsWith("major:") ? [f.item] : []]);
-  return repos.filter((r) => names.has(basename6(r)));
+  return repos.filter((r) => names.has(basename7(r)));
 }
 var inGit = (folder) => {
   for (let d = folder; ; d = dirname4(d)) {
-    if (existsSync8(join13(d, ".git"))) return true;
+    if (existsSync8(join14(d, ".git"))) return true;
     if (dirname4(d) === d) return false;
   }
 };
@@ -3321,18 +3715,18 @@ var MANAGER = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-
 var folderOf2 = (f) => dirname4(f) === "." ? "" : dirname4(f);
 function nearest(files, from, want) {
   for (let d = from; ; d = folderOf2(d)) {
-    const hit = files.find((f) => folderOf2(f) === d && want(basename6(f)));
+    const hit = files.find((f) => folderOf2(f) === d && want(basename7(f)));
     if (hit || !d) return hit;
   }
 }
 var install = (root, lock2) => {
-  switch (MANAGER[basename6(lock2)]) {
+  switch (MANAGER[basename7(lock2)]) {
     case "npm":
       return ["npm", "ci", "--no-audit", "--no-fund"];
     case "pnpm":
       return ["pnpm", "install", "--frozen-lockfile"];
     case "yarn":
-      return ["yarn", "install", readFileSync9(join13(root, lock2), "utf8").includes("__metadata:") ? "--immutable" : "--frozen-lockfile"];
+      return ["yarn", "install", readFileSync9(join14(root, lock2), "utf8").includes("__metadata:") ? "--immutable" : "--frozen-lockfile"];
     case "bun":
       return ["bun", "install", "--frozen-lockfile"];
     case "uv":
@@ -3344,7 +3738,7 @@ var install = (root, lock2) => {
 function findChecks(root, files, near) {
   const real3 = files.filter((f) => !isSample(f)), locks = /* @__PURE__ */ new Set(), manifests = /* @__PURE__ */ new Set(), skipped = [], checks = [];
   for (const f of near.length ? near : [""]) {
-    const at2 = f ? folderOf2(f) : "", lock2 = LOCKS.has(basename6(f)) ? f : nearest(real3, at2, (b) => LOCKS.has(b)), manifest = nearest(real3, at2, (b) => b === "package.json");
+    const at2 = f ? folderOf2(f) : "", lock2 = LOCKS.has(basename7(f)) ? f : nearest(real3, at2, (b) => LOCKS.has(b)), manifest = nearest(real3, at2, (b) => b === "package.json");
     if (manifest) manifests.add(manifest);
     if (lock2) {
       locks.add(lock2);
@@ -3353,7 +3747,7 @@ function findChecks(root, files, near) {
     }
   }
   for (const m of manifests) {
-    const scripts = (readJson(join13(root, m)) ?? {}).scripts, lock2 = nearest(real3, folderOf2(m), (b) => LOCKS.has(b) && !["uv", "poetry"].includes(MANAGER[b])), pm = lock2 ? MANAGER[basename6(lock2)] : "npm";
+    const scripts = (readJson(join14(root, m)) ?? {}).scripts, lock2 = nearest(real3, folderOf2(m), (b) => LOCKS.has(b) && !["uv", "poetry"].includes(MANAGER[b])), pm = lock2 ? MANAGER[basename7(lock2)] : "npm";
     if (!isObject(scripts)) continue;
     for (const s of WANTED) {
       if (typeof scripts[s] !== "string" || /no test specified/.test(scripts[s])) continue;
@@ -3365,8 +3759,8 @@ function findChecks(root, files, near) {
       checks.push({ dir: folderOf2(m), label: label2, cmd: [pm, "run", s] });
     }
   }
-  const python = [...locks].find((l) => ["uv", "poetry"].includes(MANAGER[basename6(l)]));
-  if (python && real3.some((f) => /(^|\/)(?:test_[^/]+|[^/]+_test)\.py$/.test(f))) checks.push({ dir: folderOf2(python), label: "pytest", cmd: MANAGER[basename6(python)] === "uv" ? ["uv", "run", "--frozen", "pytest"] : ["poetry", "run", "pytest"] });
+  const python = [...locks].find((l) => ["uv", "poetry"].includes(MANAGER[basename7(l)]));
+  if (python && real3.some((f) => /(^|\/)(?:test_[^/]+|[^/]+_test)\.py$/.test(f))) checks.push({ dir: folderOf2(python), label: "pytest", cmd: MANAGER[basename7(python)] === "uv" ? ["uv", "run", "--frozen", "pytest"] : ["poetry", "run", "pytest"] });
   return { installs: [...locks].map((l) => ({ dir: folderOf2(l), label: `install (${l})`, cmd: install(root, l) })), checks, skipped };
 }
 var SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
@@ -3385,8 +3779,8 @@ function setVersion(body, name, to) {
   return out;
 }
 var PLAIN = /^([~^=v]?)(\d+\.\d+\.\d+[\w.+-]*)$/;
-var has = (root, lock2, r, version = r.from) => parseLock(lock2, readFileSync9(join13(root, lock2), "utf8")).all.some((p) => p.name.toLowerCase() === r.name.toLowerCase() && p.version === version);
-var versionsIn = (root, lock2, r) => parseLock(lock2, readFileSync9(join13(root, lock2), "utf8")).all.filter((p) => p.name.toLowerCase() === r.name.toLowerCase()).map((p) => p.version);
+var has = (root, lock2, r, version = r.from) => parseLock(lock2, readFileSync9(join14(root, lock2), "utf8")).all.some((p) => p.name.toLowerCase() === r.name.toLowerCase() && p.version === version);
+var versionsIn = (root, lock2, r) => parseLock(lock2, readFileSync9(join14(root, lock2), "utf8")).all.filter((p) => p.name.toLowerCase() === r.name.toLowerCase()).map((p) => p.version);
 var RELOCK = {
   npm: ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
   pnpm: ["install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"],
@@ -3394,7 +3788,7 @@ var RELOCK = {
   bun: ["install", "--lockfile-only", "--ignore-scripts"]
 };
 function wantedBy(root, lock2, name) {
-  const packages = readJson(join13(root, lock2))?.packages;
+  const packages = readJson(join14(root, lock2))?.packages;
   if (!isObject(packages)) return [];
   return Object.entries(packages).flatMap(([p, v]) => {
     const range = isObject(v) && isObject(v.dependencies) ? v.dependencies[name] : void 0;
@@ -3402,8 +3796,8 @@ function wantedBy(root, lock2, name) {
   });
 }
 function applyPackage(root, files, r, go) {
-  const real3 = files.filter((f) => !isSample(f)), locks = real3.filter((f) => LOCKS.has(basename6(f)) && r.ecosystem === "PyPI" === ["uv", "poetry"].includes(MANAGER[basename6(f)]) && has(root, f, r));
-  const write = (f, body) => writeFileSync5(join13(root, f), body), read4 = (f) => readFileSync9(join13(root, f), "utf8");
+  const real3 = files.filter((f) => !isSample(f)), locks = real3.filter((f) => LOCKS.has(basename7(f)) && r.ecosystem === "PyPI" === ["uv", "poetry"].includes(MANAGER[basename7(f)]) && has(root, f, r));
+  const write = (f, body) => writeFileSync5(join14(root, f), body), read4 = (f) => readFileSync9(join14(root, f), "utf8");
   let done = 0;
   if (r.ecosystem === "PyPI") for (const f of real3.filter((x) => /(^|\/)requirements[\w.-]*\.txt$/.test(x))) {
     const old = read4(f), now = old.replace(new RegExp(`^(\\s*${r.name.replace(/[-_.]+/g, "[-_.]+")}(?:\\[[^\\]]*\\])?\\s*==\\s*)${r.from.replace(/[.+]/g, "\\$&")}(?![\\w.+!-])`, "gim"), `$1${r.to}`);
@@ -3413,7 +3807,7 @@ function applyPackage(root, files, r, go) {
     done++;
   }
   for (const lock2 of locks) {
-    const pm = MANAGER[basename6(lock2)], cwd = join13(root, folderOf2(lock2)), was = new Set(versionsIn(root, lock2, r));
+    const pm = MANAGER[basename7(lock2)], cwd = join14(root, folderOf2(lock2)), was = new Set(versionsIn(root, lock2, r));
     const tool = (args) => {
       const x = go(pm, args, cwd);
       return x.missing ? `${pm} is not installed here` : x.code === 0 ? null : `${pm} ${args[0]} stopped with an error:
@@ -3431,7 +3825,7 @@ ${lastLines(x)}`;
         if (files.some((f) => /(^|\/)(?:\.pnp\.c?js$|\.yarn\/cache\/)/.test(f))) return "the project keeps Yarn's installed packages in git, so they have to be changed with it";
       }
       const relock = () => tool(RELOCK[pm]);
-      const manifests = real3.filter((f) => basename6(f) === "package.json" && nearest(real3, folderOf2(f), (b) => LOCKS.has(b)) === lock2), before = /* @__PURE__ */ new Map();
+      const manifests = real3.filter((f) => basename7(f) === "package.json" && nearest(real3, folderOf2(f), (b) => LOCKS.has(b)) === lock2), before = /* @__PURE__ */ new Map();
       for (const f of manifests) {
         const ranges = [], old = read4(f);
         setVersion(old, r.name, (x) => {
@@ -3471,7 +3865,7 @@ ${lastLines(x)}`;
   }
   return done ? null : "it isn't pinned in a file Watch can change";
 }
-var store = () => join13(stateDir(), "fixes.json");
+var store = () => join14(stateDir(), "fixes.json");
 var load = () => {
   const x = readJson(store());
   return Array.isArray(x) ? x : [];
@@ -3482,8 +3876,8 @@ var key = (p) => `${p.ecosystem}:${p.name}@${p.version}`;
 var real = (ps) => ps.filter((p) => !p.sample).map(key);
 var nowAt = (root, r) => [...new Set(readRepo(root).locked.filter((p) => !p.sample && p.ecosystem === r.ecosystem && p.name.toLowerCase() === r.name.toLowerCase() && (compare(p.version, r.to) ?? 0) >= 0).map((p) => p.version))].join(", ") || r.to;
 function installScripts(root, files) {
-  return files.filter((f) => MANAGER[basename6(f)] === "npm" && !isSample(f)).flatMap((f) => {
-    const ps = readJson(join13(root, f))?.packages;
+  return files.filter((f) => MANAGER[basename7(f)] === "npm" && !isSample(f)).flatMap((f) => {
+    const ps = readJson(join14(root, f))?.packages;
     return isObject(ps) ? Object.entries(ps).filter(([p, v]) => p && isObject(v) && v.hasInstallScript).map(([p, v]) => `${p.slice(p.lastIndexOf("node_modules/") + 13)}@${v.version}`) : [];
   });
 }
@@ -3499,18 +3893,18 @@ ${lastLines(r)}`);
   } };
 }
 function runChecks(fix2, when2, go, say2) {
-  const out = {}, logs = join13(stateDir(), "fixes", `${fix2.name}-logs`);
+  const out = {}, logs = join14(stateDir(), "fixes", `${fix2.name}-logs`);
   mkdirSync6(logs, { recursive: true, mode: 448 });
   let ready = true;
   for (const c of [...fix2.installs, ...fix2.checks]) {
-    const setup = fix2.installs.includes(c), at2 = join13(fix2.dir, fix2.prefix, c.dir);
+    const setup = fix2.installs.includes(c), at2 = join14(fix2.dir, fix2.prefix, c.dir);
     if (!setup && !ready) {
       out[c.label] = "not run";
       continue;
     }
     const r = c.shell ? go(c.cmd[0], [], at2, void 0, true) : go(c.cmd[0], c.cmd.slice(1), at2);
     out[c.label] = r.missing ? "not run" : r.timedOut ? "timed out" : r.code === 0 ? "passed" : "failed";
-    const log = join13(logs, `${when2}-${slug(c.label)}.log`);
+    const log = join14(logs, `${when2}-${slug(c.label)}.log`);
     writeFileSync5(log, all(r), { mode: 384 });
     say2(`  ${c.label}: ${r.missing ? `not run, ${c.cmd[0]} is not installed here` : out[c.label]}${["failed", "timed out"].includes(out[c.label]) ? `. Log: ${tilde(log)}` : ""}`);
     if (setup && out[c.label] !== "passed") ready = false;
@@ -3518,12 +3912,12 @@ function runChecks(fix2, when2, go, say2) {
   return out;
 }
 function own(fix2, go) {
-  const g = gitIn(go, fix2.dir), top = existsSync8(join13(fix2.dir, ".git")) ? g.maybe("rev-parse", "--show-toplevel") : null;
-  if (!top || realpathSync2(top) !== realpathSync2(fix2.dir) || dirname4(fix2.dir) !== join13(stateDir(), "fixes")) stop(`Watch's copy in ${tilde(fix2.dir)} is missing or damaged. Look at it, then remove it.`);
+  const g = gitIn(go, fix2.dir), top = existsSync8(join14(fix2.dir, ".git")) ? g.maybe("rev-parse", "--show-toplevel") : null;
+  if (!top || realpathSync2(top) !== realpathSync2(fix2.dir) || dirname4(fix2.dir) !== join14(stateDir(), "fixes")) stop(`Watch's copy in ${tilde(fix2.dir)} is missing or damaged. Look at it, then remove it.`);
   return g;
 }
 function discard(fix2, go) {
-  if (dirname4(fix2.dir) !== join13(stateDir(), "fixes") || !fix2.branch.startsWith("watch/")) stop(`Not Watch's own copy: ${tilde(fix2.dir)}`);
+  if (dirname4(fix2.dir) !== join14(stateDir(), "fixes") || !fix2.branch.startsWith("watch/")) stop(`Not Watch's own copy: ${tilde(fix2.dir)}`);
   const g = gitIn(go, fix2.project);
   if (existsSync8(fix2.dir)) g.maybe("worktree", "remove", "--force", fix2.dir);
   g.maybe("worktree", "prune");
@@ -3594,7 +3988,7 @@ async function plan(n, only, go, get3, say2) {
 function origin(project, id, go, say2) {
   const here = gitIn(go, project), top = here.maybe("rev-parse", "--show-toplevel");
   if (!top) return stop(`${tilde(project)} is not in git, so there is no branch to put a fix on.`);
-  const prefix = here.must("rev-parse", "--show-prefix").replace(/\/$/, ""), name = `${slug(basename6(project))}-${id}`, branch = `watch/${id}`, dir = join13(stateDir(), "fixes", name);
+  const prefix = here.must("rev-parse", "--show-prefix").replace(/\/$/, ""), name = `${slug(basename7(project))}-${id}`, branch = `watch/${id}`, dir = join14(stateDir(), "fixes", name);
   const open3 = load().find((x) => x.name === name);
   if (open3) stop(`Already started: ${name}, in ${tilde(open3.dir)}${open3.pr ? `. Pull request: ${open3.pr}` : ""}. To start over: fix drop ${name}`);
   if (existsSync8(dir)) stop(`${tilde(dir)} is in the way. Look at it, then move it.`);
@@ -3639,13 +4033,13 @@ async function start(n, only, extra, go, get3, say2) {
     say2(list5 === null ? "Could not look for an open pull request about this package." : list5.length ? `Open pull requests that may already fix this: ${list5.map((p) => `${p.url} (${quote(p.title, 80)})`).join(", ")}` : "No open pull request names this package.");
   }
   make();
-  const root = join13(dir, prefix);
+  const root = join14(dir, prefix);
   try {
     if (!existsSync8(root)) stop(`${baseBranch} on origin has no ${prefix}, so there is nothing to fix there.`);
     const repo = readRepo(root), end = f.id.match(/^(?:secret|login|route|workflow|database|front|env|cross|html|record):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
     const there = r.name ? real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`) : end ? [...checkSecrets([repo]), ...checkLogins([repo]), ...checkRoutes([repo]), ...checkWorkflows([repo])].some((x) => x.id.endsWith(`${root}${end}`)) : true;
     if (!there) stop(repo.problems.length ? `Could not tell whether ${baseBranch} still has this: ${repo.problems.join(", ")}.` : `The newest ${baseBranch} doesn't have this problem. Your folder may be behind it, or the change isn't shared yet.`);
-    const near = r.name ? repo.files.filter((x) => LOCKS.has(basename6(x)) && !isSample(x) && has(root, x, r) || r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x)) : r.change === "wait" ? repo.files.filter((x) => LOCKS.has(basename6(x)) && !isSample(x)) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename6(project)).map((m) => m.file))];
+    const near = r.name ? repo.files.filter((x) => LOCKS.has(basename7(x)) && !isSample(x) && has(root, x, r) || r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x)) : r.change === "wait" ? repo.files.filter((x) => LOCKS.has(basename7(x)) && !isSample(x)) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename7(project)).map((m) => m.file))];
     const found = findChecks(root, repo.files, near);
     const fix2 = { name, finding: f, project, dir, prefix, branch, base, baseBranch, github, auto: false, installs: found.installs, checks: [...found.checks, ...extra.map((c) => ({ dir: "", label: c, cmd: [c], shell: true }))], skipped: found.skipped, before: {}, locked: real(repo.locked), scripts: installScripts(root, repo.files), started: (/* @__PURE__ */ new Date()).toISOString() };
     say2(`Working in ${tilde(root)}, on ${branch}, from ${baseBranch} at ${base.slice(0, 7)}.
@@ -3691,7 +4085,7 @@ function current(name) {
 ${open3.map((x) => `  ${x.name}`).join("\n")}` : "No fix has been started.");
 }
 async function check(fix2, go, f, say2) {
-  const g = own(fix2, go), root = join13(fix2.dir, fix2.prefix), notes = [];
+  const g = own(fix2, go), root = join14(fix2.dir, fix2.prefix), notes = [];
   delete fix2.tested;
   save(fix2);
   g.must("add", "-A");
@@ -3750,7 +4144,7 @@ var WHY = {
   wait: "New package versions now wait a day before anyone who works on this project installs them, because most stolen packages are found within hours. An urgent fix waits too. Everyone, and the build server, needs a version of the package manager that knows the setting: npm 11.10, pnpm 10.16, Yarn 4.10, Bun 1.3, uv 0.9.17 or Poetry 2.4. An older uv or Yarn stops with an error, and the others may ignore it."
 };
 function prBody(fix2, note2, files, added, removed) {
-  const f = fix2.finding, t = fix2.tested, repo = basename6(fix2.project), every = [f, ...fix2.also ?? []], out = ["## What this fixes", ""];
+  const f = fix2.finding, t = fix2.tested, repo = basename7(fix2.project), every = [f, ...fix2.also ?? []], out = ["## What this fixes", ""];
   if (every.length === 1) out.push(`${quote(f.item, 140)}: ${quote(f.change, 400)}`, ...f.source_url ? ["", `Source: ${f.source_url}`] : []);
   else out.push("| Package | Fixed in | Problem |", "| --- | --- | --- |", ...every.map((x) => `| ${quote(x.item, 140)} | ${quote(x.available, 60)} | ${quote(x.change, 200)}${x.source_url ? ` ([source](${x.source_url}))` : ""} |`));
   const where = (f.matches ?? []).filter((m) => m.repo === repo).slice(0, 10);
@@ -3803,7 +4197,7 @@ function pullRequest(fix2, title2, note2, go, say2) {
 ${lastLines(seen)}`}`);
   if (!hidden2 && g.must("log", "--format=%ae%n%ce", `${fix2.base}..HEAD`).split("\n").some((e) => !shown2(e))) stop(`${kept} It was not pushed: a commit on it shows an email address that this public project doesn't have yet.`);
   if (sensitive(fix2.finding) && !hidden2) return say2(`${kept} It was not pushed: the project is public, and a pull request would show everyone the problem before it is fixed. Merge it yourself, or use a private security advisory on GitHub.`);
-  const repo = readRepo(join13(fix2.dir, fix2.prefix)), now = real(repo.locked), files = g.must("diff", "--name-only", fix2.base, "HEAD").split("\n");
+  const repo = readRepo(join14(fix2.dir, fix2.prefix)), now = real(repo.locked), files = g.must("diff", "--name-only", fix2.base, "HEAD").split("\n");
   const body = prBody(fix2, note2, files, now.filter((x) => !fix2.locked.includes(x)), fix2.locked.filter((x) => !now.includes(x)));
   const draft = !fix2.auto || !t.clean || !tested(fix2) || Object.values(t.after).some((x) => x !== "passed");
   g.must("push", "origin", `refs/heads/${fix2.branch}:refs/heads/${fix2.branch}`);
@@ -3882,7 +4276,7 @@ async function fix(args, tools = {}) {
 var FROM2 = 60;
 var HOURS = 36e5;
 function candidates(project, findings, repos) {
-  if (repos.filter((r) => basename7(r) === basename7(project)).length > 1) return [];
+  if (repos.filter((r) => basename8(r) === basename8(project)).length > 1) return [];
   const byHand = new Set(load().filter((x) => x.project === project && !x.alone).map((x) => route(x.finding).name));
   return findings.filter((f) => f.outcome === "security" && f.advisory && f.confidence !== "low" && route(f).kind === "package" && projects(f, repos).includes(project) && !byHand.has(route(f).name)).sort((a, b) => (b.rating?.score ?? 0) - (a.rating?.score ?? 0));
 }
@@ -3892,8 +4286,8 @@ function relatives(root, files, r) {
   const want = r.ecosystem === "npm" ? FAMILY[r.name] : void 0;
   if (!want) return [];
   const names = /* @__PURE__ */ new Set();
-  for (const f of files.filter((x) => basename7(x) === "package.json" && !isSample(x))) {
-    const j = readJson(join14(root, f));
+  for (const f of files.filter((x) => basename8(x) === "package.json" && !isSample(x))) {
+    const j = readJson(join15(root, f));
     for (const k of ["dependencies", "devDependencies"]) if (isObject(j?.[k])) {
       for (const n of Object.keys(j[k])) if (want.test(n)) names.add(n);
     }
@@ -3915,7 +4309,7 @@ function unfit(project, go = run) {
   if (!g.maybe("rev-parse", "--show-toplevel")) return "it is not in git. If the repository is a folder inside it, watch that folder too";
   return /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(g.maybe("remote", "get-url", "origin") ?? "") ? null : "it has no origin on github.com";
 }
-async function one(project, fs, byHand, go, get3, say2, now) {
+async function one2(project, fs, byHand, go, get3, say2, now) {
   const at2 = new Date(now).toISOString(), tried = fs.map((f) => f.id), later = (why) => ({ at: at2, state: "later", say: why, tried: [] });
   let fix2;
   try {
@@ -3933,7 +4327,7 @@ async function one(project, fs, byHand, go, get3, say2, now) {
     fix2 = { name: place3.name, project, dir: place3.dir, branch: place3.branch };
     saveAuto(project, { at: at2, state: "running", say: "Being prepared.", tried: loadAutos()[project]?.tried ?? [], name: place3.name, branch: place3.branch });
     place3.make();
-    const root = join14(place3.dir, place3.prefix), g = gitIn(go, place3.dir), repo = readRepo(root);
+    const root = join15(place3.dir, place3.prefix), g = gitIn(go, place3.dir), repo = readRepo(root);
     if (repo.problems.length) stop(`Could not read: ${repo.problems.join(", ")}`);
     const there = (ps = real(repo.locked)) => good.filter((f) => {
       const r = route(f);
@@ -3945,7 +4339,7 @@ async function one(project, fs, byHand, go, get3, say2, now) {
     }
     const near = repo.files.filter((x) => open3.some((f) => {
       const r = route(f);
-      return LOCKS.has(basename7(x)) && !isSample(x) && has(root, x, r) || r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x);
+      return LOCKS.has(basename8(x)) && !isSample(x) && has(root, x, r) || r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x);
     })), found = findChecks(root, repo.files, near), other = busy(place3.github, project, near.map((x) => place3.prefix ? `${place3.prefix}/${x}` : x), go);
     if (other) {
       discard(fix2, go);
@@ -3990,7 +4384,7 @@ async function one(project, fs, byHand, go, get3, say2, now) {
 
 ${left.slice(0, 20).map((l) => `- ${quote(l, 240)}`).join("\n")}` : void 0, go, () => {
     });
-    say2(`${quote(basename7(project), 80)}: ${full.pr}`);
+    say2(`${quote(basename8(project), 80)}: ${full.pr}`);
     return { at: at2, state: "opened", say: `Updates ${done.length} package${done.length > 1 ? "s" : ""}${left.length ? `, ${left.length} left out` : ""}. You merge it.`, tried, pr: full.pr, name: place3.name, branch: place3.branch };
   } catch (e) {
     if (fix2) try {
@@ -4001,7 +4395,7 @@ ${left.slice(0, 20).map((l) => `- ${quote(l, 240)}`).join("\n")}` : void 0, go, 
   }
 }
 function lock(now) {
-  const at2 = join14(stateDir(), "auto.lock"), free = () => rmSync6(at2, { force: true });
+  const at2 = join15(stateDir(), "auto.lock"), free = () => rmSync6(at2, { force: true });
   try {
     if (now - statSync5(at2).mtimeMs < 3 * HOURS && alive(readJson(at2))) return null;
     free();
@@ -4043,15 +4437,15 @@ async function autoFix(tools = {}) {
     }
     const gap = s.findings.some((f) => f.id === "unknown:osv");
     for (const project of on) {
-      const was = loadAutos()[project], name = quote(basename7(project), 80);
-      if (was?.state === "running" && was.name && was.branch) discard({ name: was.name, project, dir: join14(stateDir(), "fixes", was.name), branch: was.branch }, go);
+      const was = loadAutos()[project], name = quote(basename8(project), 80);
+      if (was?.state === "running" && was.name && was.branch) discard({ name: was.name, project, dir: join15(stateDir(), "fixes", was.name), branch: was.branch }, go);
       if (was?.state === "opened" && was.pr) {
         const r2 = go("gh", ["pr", "view", was.pr, "--json", "state", "--jq", ".state"], project), state = r2.code === 0 ? (r2.out.trim().split("\n").pop() ?? "").trim() : "";
         if (state !== "MERGED" && state !== "CLOSED") {
           say2(`${name}: ${state === "OPEN" ? "the last pull request is still open" : "could not ask GitHub about the last pull request"}: ${was.pr}`);
           continue;
         }
-        if (was.name && was.branch) discard({ name: was.name, project, dir: join14(stateDir(), "fixes", was.name), branch: was.branch }, go);
+        if (was.name && was.branch) discard({ name: was.name, project, dir: join15(stateDir(), "fixes", was.name), branch: was.branch }, go);
       }
       if (was?.state === "later" && now - Date.parse(was.at) < 12 * HOURS) {
         say2(`${name}: not now. ${was.say}`);
@@ -4062,7 +4456,7 @@ async function autoFix(tools = {}) {
         say2(`${name}: ${gap ? "vulnerabilities could not be looked up in the last check, so nothing is known to fix. Check again." : "nothing new to fix."}`);
         continue;
       }
-      const r = await one(project, fs, forPerson(project, s.findings, cfg.repos), go, get3, say2, now);
+      const r = await one2(project, fs, forPerson(project, s.findings, cfg.repos), go, get3, say2, now);
       saveAuto(project, { ...r, tried: [.../* @__PURE__ */ new Set([...(was?.tried ?? []).filter((id) => s.findings.some((f) => f.id === id)), ...r.tried])] });
       if (r.state === "opened") opened++;
       else say2(`${name}: ${r.say}`);
@@ -4121,11 +4515,11 @@ import { existsSync as existsSync14 } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
 // src/inventory.ts
-import { existsSync as existsSync9, lstatSync as lstatSync5, readdirSync as readdirSync5, realpathSync as realpathSync3 } from "node:fs";
-import { join as join15, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync9, lstatSync as lstatSync6, readdirSync as readdirSync6, realpathSync as realpathSync3 } from "node:fs";
+import { join as join16, resolve as resolve2 } from "node:path";
 var list2 = (dir) => {
   try {
-    return readdirSync5(dir).filter((n) => !n.startsWith("."));
+    return readdirSync6(dir).filter((n) => !n.startsWith("."));
   } catch {
     return [];
   }
@@ -4133,7 +4527,7 @@ var list2 = (dir) => {
 var OFFICIAL_OFF = /* @__PURE__ */ new Set(["knowledge-work-plugins", "first-party-plugins"]);
 function inventory(repos) {
   const inv = { plugins: [], marketplaces: [], skills: [], mcp: [], hookFiles: [], problems: [], repos };
-  const dir = claudeDir(), pluginDir = process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join15(dir, "plugins");
+  const dir = claudeDir(), pluginDir = process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join16(dir, "plugins");
   const read4 = (file3) => {
     try {
       const x = readJson(file3);
@@ -4143,10 +4537,10 @@ function inventory(repos) {
       return void 0;
     }
   };
-  const settingsFiles2 = [.../* @__PURE__ */ new Set([join15(dir, "settings.json"), ...repos.flatMap((r) => [join15(r, ".claude/settings.json"), join15(r, ".claude/settings.local.json")])])];
+  const settingsFiles2 = [.../* @__PURE__ */ new Set([join16(dir, "settings.json"), ...repos.flatMap((r) => [join16(r, ".claude/settings.json"), join16(r, ".claude/settings.local.json")])])];
   const settings = settingsFiles2.map((file3) => ({ file: file3, json: read4(file3) }));
   for (const { file: file3, json } of settings) if (json && isObject(json.hooks) && Object.keys(json.hooks).length) inv.hookFiles.push({ file: file3, hooks: json.hooks });
-  const installed2 = read4(join15(pluginDir, "installed_plugins.json"));
+  const installed2 = read4(join16(pluginDir, "installed_plugins.json"));
   for (const [id, entries] of Object.entries(isObject(installed2?.plugins) ? installed2.plugins : {})) {
     const at2 = id.lastIndexOf("@");
     const plugin = { id, name: id.slice(0, at2), marketplace: id.slice(at2 + 1), installs: [] };
@@ -4155,12 +4549,12 @@ function inventory(repos) {
     }
     if (at2 > 0 && plugin.installs.length) inv.plugins.push(plugin);
   }
-  const synced = join15(dir, "plugins/synced");
-  const find = (d, depth) => existsSync9(join15(d, ".claude-plugin/plugin.json")) ? [d] : depth ? list2(d).flatMap((n) => find(join15(d, n), depth - 1)) : [];
+  const synced = join16(dir, "plugins/synced");
+  const find = (d, depth) => existsSync9(join16(d, ".claude-plugin/plugin.json")) ? [d] : depth ? list2(d).flatMap((n) => find(join16(d, n), depth - 1)) : [];
   if (existsSync9(synced)) for (const path of find(synced, 3)) {
     let manifest;
     try {
-      manifest = readJson(join15(path, ".claude-plugin/plugin.json"));
+      manifest = readJson(join16(path, ".claude-plugin/plugin.json"));
     } catch {
     }
     const name = String(manifest?.name ?? path.split("/").pop());
@@ -4170,7 +4564,7 @@ function inventory(repos) {
   const userEnv = isObject(settings[0]?.json?.env) ? settings[0].json.env : {};
   const envOff = noUpdates ?? ["DISABLE_UPDATES", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"].find((k) => userEnv[k] && userEnv[k] !== "0");
   const forced = process.env.FORCE_AUTOUPDATE_PLUGINS ?? userEnv.FORCE_AUTOUPDATE_PLUGINS;
-  for (const [name, m] of Object.entries(read4(join15(pluginDir, "known_marketplaces.json")) ?? {})) {
+  for (const [name, m] of Object.entries(read4(join16(pluginDir, "known_marketplaces.json")) ?? {})) {
     if (!isObject(m) || !isObject(m.source)) continue;
     const declared = settings.map((s) => isObject(s.json?.extraKnownMarketplaces) ? s.json.extraKnownMarketplaces[name] : void 0).filter(isObject).map((x) => x.autoUpdate).find((x) => typeof x === "boolean");
     const set = declared ?? (typeof m.autoUpdate === "boolean" ? m.autoUpdate : void 0);
@@ -4179,12 +4573,12 @@ function inventory(repos) {
     const entry = { name, source: m.source, autoUpdate: on, autoUpdateFrom: envOff && forced !== "1" ? envOff : set === void 0 ? "Claude Code's default" : "your setting", location: typeof m.installLocation === "string" ? m.installLocation : void 0 };
     inv.marketplaces.push(entry);
   }
-  for (const name of list2(join15(dir, "skills"))) {
-    const path = join15(dir, "skills", name);
+  for (const name of list2(join16(dir, "skills"))) {
+    const path = join16(dir, "skills", name);
     try {
-      if (existsSync9(join15(realpathSync3(path), "SKILL.md"))) inv.skills.push({ name, path });
+      if (existsSync9(join16(realpathSync3(path), "SKILL.md"))) inv.skills.push({ name, path });
     } catch {
-      if (lstatSync5(path).isSymbolicLink()) inv.skills.push({ name, path, broken: true });
+      if (lstatSync6(path).isSymbolicLink()) inv.skills.push({ name, path, broken: true });
     }
   }
   const servers2 = (source, x) => {
@@ -4197,11 +4591,11 @@ function inventory(repos) {
   if (isObject(main2?.projects)) {
     for (const [path, p] of Object.entries(main2.projects)) if (isObject(p) && existsSync9(path)) servers2(`${tilde(claudeJson())} for ${tilde(path)}`, p.mcpServers);
   }
-  for (const r of repos) servers2(tilde(join15(r, ".mcp.json")), read4(join15(r, ".mcp.json"))?.mcpServers);
+  for (const r of repos) servers2(tilde(join16(r, ".mcp.json")), read4(join16(r, ".mcp.json"))?.mcpServers);
   for (const p of inv.plugins) for (const path of new Set(p.installs.map((i) => i.path))) {
-    const own2 = read4(join15(path, ".mcp.json"));
+    const own2 = read4(join16(path, ".mcp.json"));
     if (own2) servers2(`plugin ${p.id}`, own2.mcpServers ?? own2);
-    const inline = read4(join15(path, ".claude-plugin/plugin.json"))?.mcpServers;
+    const inline = read4(join16(path, ".claude-plugin/plugin.json"))?.mcpServers;
     if (isObject(inline)) servers2(`plugin ${p.id}`, inline);
   }
   const seen = /* @__PURE__ */ new Set();
@@ -4235,13 +4629,13 @@ function missing(h, html) {
   if (!/nosniff/i.test(h.get("x-content-type-options") ?? "")) out.push("X-Content-Type-Options: browsers may guess a file's type");
   return out;
 }
-var LIMIT3 = 3 * 1024 * 1024;
+var LIMIT4 = 3 * 1024 * 1024;
 async function readText(r) {
   if (!r.body) return { text: "", whole: true };
   const reader = r.body.getReader(), dec = new TextDecoder();
   let text5 = "";
   try {
-    while (text5.length < LIMIT3) {
+    while (text5.length < LIMIT4) {
       const { done, value } = await reader.read();
       if (done) return { text: text5 + dec.decode(), whole: true };
       text5 += dec.decode(value, { stream: true });
@@ -4294,13 +4688,13 @@ async function checkSites(sites, f = fetch, more = async () => []) {
 var PAGES2 = 20;
 var TAG = String.raw`((?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^"'>])*)(?:>|$)`;
 var PARTS = new RegExp(String.raw`<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(style|textarea|title)\b${TAG}[\s\S]*?(?:</\1|$)|<script(?=[\s/>])${TAG}([\s\S]*?)(?:</script|$)`, "gi");
-var plain4 = (s) => s.replace(/&#(?:x([\da-f]{1,6})|(\d{1,7}));?/gi, (_, h, d) => {
+var plain5 = (s) => s.replace(/&#(?:x([\da-f]{1,6})|(\d{1,7}));?/gi, (_, h, d) => {
   const n = h ? parseInt(h, 16) : Number(d);
   return n <= 1114111 ? String.fromCodePoint(n) : "";
 }).replace(/&colon;/gi, ":").replace(/&sol;/gi, "/").replace(/&period;/gi, ".").replace(/&amp;/gi, "&").trim();
 function attr(tag2, name) {
   const m = tag2.match(new RegExp(String.raw`(?:^|[\s"'/])${name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`, "i"));
-  return m ? plain4(m[1] ?? m[2] ?? m[3]) : void 0;
+  return m ? plain5(m[1] ?? m[2] ?? m[3]) : void 0;
 }
 var at = (url, base) => {
   try {
@@ -4357,7 +4751,7 @@ function codeFrom(html, page2, own2) {
 var SKIP3 = /\.(?!html?$|php$|aspx?$)[a-z0-9]{2,5}$|(?:log|sign)-?(?:out|off)|unsubscribe|delete|\/(?:api|admin|wp-admin|wp-json|cdn-cgi|cart|checkout)(?:\/|$)/i;
 function choose(home2, linked, mapped, max = PAGES2 - 1) {
   const seen = /* @__PURE__ */ new Set([new URL(home2).pathname.replace(/\/$/, "")]), clean = (list5) => list5.flatMap((x) => {
-    const u = at(plain4(x), home2);
+    const u = at(plain5(x), home2);
     if (!u || u.origin !== new URL(home2).origin || SKIP3.test(u.pathname) || seen.has(u.pathname.replace(/\/$/, ""))) return [];
     seen.add(u.pathname.replace(/\/$/, ""));
     return [u.origin + u.pathname];
@@ -4365,7 +4759,7 @@ function choose(home2, linked, mapped, max = PAGES2 - 1) {
   const a = clean(linked), b = clean(mapped), first = a.slice(0, Math.max(Math.ceil(max / 2), max - b.length)), room = max - first.length;
   return [...first, ...b.length <= room ? b : Array.from({ length: room }, (_, i) => b[Math.floor(i * b.length / room)])];
 }
-async function open(url, f) {
+async function open2(url, f) {
   try {
     let to = url;
     for (let hop = 0; hop < 4; hop++) {
@@ -4393,11 +4787,11 @@ async function open(url, f) {
   return { url, failed: true };
 }
 async function sitemap(origin2, f) {
-  const locs = (p) => "html" in p ? [...p.html.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/gi)].map((m) => plain4(m[1])) : [];
-  const top = await open(`${origin2}/sitemap.xml`, f), list5 = locs(top);
+  const locs = (p) => "html" in p ? [...p.html.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/gi)].map((m) => plain5(m[1])) : [];
+  const top = await open2(`${origin2}/sitemap.xml`, f), list5 = locs(top);
   if (!("html" in top) || !/<sitemapindex/i.test(top.html)) return list5;
   const children = list5.filter((x) => at(x, origin2)?.origin === origin2).sort((a, b) => Number(/post|page|blog/i.test(b)) - Number(/post|page|blog/i.test(a))).slice(0, 4);
-  return (await mapLimit(children, 2, async (x) => locs(await open(x, f)))).flat();
+  return (await mapLimit(children, 2, async (x) => locs(await open2(x, f)))).flat();
 }
 var scriptsKey = (host2) => `scripts:${host2}`;
 function allow(host2, places3, by) {
@@ -4407,7 +4801,7 @@ function allow(host2, places3, by) {
 }
 async function readPages({ url, html, whole }, f = fetch) {
   const linked = [...html.matchAll(new RegExp(`<a(?=[\\s/])${TAG}`, "gi"))].flatMap((m) => attr(m[1], "href") ?? []);
-  return [whole ? { url, html } : { url, failed: true }, ...await mapLimit(choose(url, linked, await sitemap(new URL(url).origin, f)), 3, (p) => open(p, f))];
+  return [whole ? { url, html } : { url, failed: true }, ...await mapLimit(choose(url, linked, await sitemap(new URL(url).origin, f)), 3, (p) => open2(p, f))];
 }
 function ownScripts(html, page2) {
   const base = at(attr(html.match(new RegExp(`<base(?=[\\s/])${TAG}`, "i"))?.[1] ?? "", "href") ?? "", page2)?.href ?? page2, out = /* @__PURE__ */ new Set();
@@ -4482,9 +4876,9 @@ async function toolSnapshots(inv, only, list5 = listTools) {
 import { existsSync as existsSync11 } from "node:fs";
 
 // src/first.ts
-import { existsSync as existsSync10, readdirSync as readdirSync6, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
-import { homedir as homedir6, tmpdir } from "node:os";
-import { dirname as dirname5, isAbsolute as isAbsolute2, join as join16, sep as sep4 } from "node:path";
+import { existsSync as existsSync10, readdirSync as readdirSync7, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
+import { homedir as homedir7, tmpdir } from "node:os";
+import { dirname as dirname5, isAbsolute as isAbsolute2, join as join17, sep as sep4 } from "node:path";
 var real2 = (p) => {
   try {
     return realpathSync4(p);
@@ -4495,42 +4889,42 @@ var real2 = (p) => {
 var under = (p, dir) => p === dir || p.startsWith(dir.endsWith(sep4) ? dir : dir + sep4);
 var SIGNS = ["package.json", "pyproject.toml", "requirements.txt", "deno.json", "Cargo.toml", "go.mod", "Gemfile", "composer.json", "index.html"];
 function projectOf(folder) {
-  const home2 = real2(homedir6()) ?? homedir6();
-  for (let d = folder; !under(home2, d) && dirname5(d) !== d; d = dirname5(d)) if (existsSync10(join16(d, ".git"))) {
+  const home2 = real2(homedir7()) ?? homedir7();
+  for (let d = folder; !under(home2, d) && dirname5(d) !== d; d = dirname5(d)) if (existsSync10(join17(d, ".git"))) {
     try {
-      return statSync6(join16(d, ".git")).isDirectory() ? d : void 0;
+      return statSync6(join17(d, ".git")).isDirectory() ? d : void 0;
     } catch {
       return void 0;
     }
   }
-  return !under(home2, folder) && SIGNS.some((s) => existsSync10(join16(folder, s))) ? folder : void 0;
+  return !under(home2, folder) && SIGNS.some((s) => existsSync10(join17(folder, s))) ? folder : void 0;
 }
 function inside2(folder) {
-  if (projectOf(folder) || under(real2(homedir6()) ?? homedir6(), folder)) return [];
+  if (projectOf(folder) || under(real2(homedir7()) ?? homedir7(), folder)) return [];
   const changed2 = (p) => Math.max(...["index", "HEAD"].map((n) => {
     try {
-      return statSync6(join16(p, ".git", n)).mtimeMs;
+      return statSync6(join17(p, ".git", n)).mtimeMs;
     } catch {
       return 0;
     }
   }));
   try {
-    return readdirSync6(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => join16(folder, e.name)).filter((p) => existsSync10(join16(p, ".git")) && projectOf(p) === p).map((p) => [p, changed2(p)]).sort((a, b) => b[1] - a[1]).map(([p]) => p);
+    return readdirSync7(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => join17(folder, e.name)).filter((p) => existsSync10(join17(p, ".git")) && projectOf(p) === p).map((p) => [p, changed2(p)]).sort((a, b) => b[1] - a[1]).map(([p]) => p);
   } catch {
     return [];
   }
 }
 var FEW = 3;
 function lastChat(folder) {
-  const dir = join16(claudeDir(), "projects", folder.replace(/[^A-Za-z0-9]/g, "-"));
+  const dir = join17(claudeDir(), "projects", folder.replace(/[^A-Za-z0-9]/g, "-"));
   try {
-    return Math.max(0, ...readdirSync6(dir).filter((n) => n.endsWith(".jsonl")).map((n) => statSync6(join16(dir, n)).mtimeMs));
+    return Math.max(0, ...readdirSync7(dir).filter((n) => n.endsWith(".jsonl")).map((n) => statSync6(join17(dir, n)).mtimeMs));
   } catch {
     return 0;
   }
 }
 function suggest(cwd, most = 4) {
-  const cfg = loadConfig(), home2 = real2(homedir6()) ?? homedir6(), temp = ["/tmp", tmpdir(), claudeDir(), stateDir()].flatMap((d) => [d, real2(d) ?? d]).filter((d) => !under(home2, d));
+  const cfg = loadConfig(), home2 = real2(homedir7()) ?? homedir7(), temp = ["/tmp", tmpdir(), claudeDir(), stateDir()].flatMap((d) => [d, real2(d) ?? d]).filter((d) => !under(home2, d));
   const fits = (p) => !temp.some((d) => under(p, d)) && !cfg.repos.some((r) => under(p, r)) && !cfg.exclude.some((x) => under(p, x)) && quote(p, 1e3) === p;
   let known2 = [], blind2 = false;
   try {
@@ -4559,7 +4953,7 @@ function suggestText(s) {
   return [`Projects to suggest, the current one first, then the most recently used:`, ...s.folders.map((f) => `- ${tilde(f)}${f === s.here ? " (current project)" : ""}`), ...s.blind ? ["Claude Code's own list of projects could not be read, so there may be more. The user can name them."] : [], ...more].join("\n");
 }
 var OFFERS = 3;
-var note = () => join16(stateDir(), "first.json");
+var note = () => join17(stateDir(), "first.json");
 function offer() {
   let made = 0;
   try {
@@ -4677,9 +5071,10 @@ function digest(s) {
     }
     out.push(describe(f, i + 1), "");
   });
+  if (s.left?.length) out.push("## Left out, because a person said it is no problem", "", "These aren't in any number. Each comes back if something about it changes.", "", ...s.left.map((l) => `- ${sayLeft(l)}`), "");
   if (s.sources?.length) out.push("## Where your projects were read", "", ...s.sources.map((x) => `- ${quote(x.project, 80)}: ${quote(x.say, 600)}`), "");
   out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));
-  if (s.ignored) out.push(`- ${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.`);
+  if (s.ignored) out.push(`- ${s.ignored} hidden: for some days by you, found only in tests, or models retiring more than a year from now.`);
   return out.join("\n") + "\n";
 }
 
@@ -4690,7 +5085,7 @@ import { basename as basename10 } from "node:path";
 
 // src/clis.ts
 import { execFile as execFile3 } from "node:child_process";
-import { homedir as homedir7 } from "node:os";
+import { homedir as homedir8 } from "node:os";
 var CLIS = {
   claude: "npm:@anthropic-ai/claude-code",
   codex: "npm:@openai/codex",
@@ -4711,17 +5106,17 @@ var TOOL_SOURCE = /^(npm:(@[\w.~-]+\/)?[\w.~-]+|pypi:[\w.-]+|github:[\w.-]+\/[\w
 var run2 = (cmd) => new Promise((done) => execFile3(
   cmd,
   ["--version"],
-  { cwd: homedir7(), timeout: 15e3, encoding: "utf8", windowsHide: true, env: { ...process.env, DO_NOT_TRACK: "1", NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", CI: "1" } },
+  { cwd: homedir8(), timeout: 15e3, encoding: "utf8", windowsHide: true, env: { ...process.env, DO_NOT_TRACK: "1", NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", CI: "1" } },
   (e, out, err) => done({ found: e?.code !== "ENOENT", out: `${out}
 ${err}` })
 ));
-var three = (v) => v && /^\d+\.\d+$/.test(v) ? `${v}.0` : v;
+var three2 = (v) => v && /^\d+\.\d+$/.test(v) ? `${v}.0` : v;
 async function githubInfo(repo, f = fetch) {
   const r = await getText(`https://github.com/${repo}/releases.atom`, f);
   if (!r.ok) return r;
   const versions = [...r.value.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].flatMap(([, x]) => {
     const version = x.match(/\/releases\/tag\/(?:[^"]*?[@/-])?v?(\d+\.\d+[^"&<]*)"/)?.[1], date = x.match(/<updated>([^<]+)<\/updated>/)?.[1];
-    return version ? [{ version: three(version), date }] : [];
+    return version ? [{ version: three2(version), date }] : [];
   });
   return versions.length ? { ok: true, value: { versions, url: `https://github.com/${repo}/releases` } } : { ok: false, error: "its release list could not be read" };
 }
@@ -4736,7 +5131,7 @@ async function checkClis(cfg, f = fetch, exec = run2) {
       return;
     }
     checked.push(name);
-    const version = r.out.match(/(?:^|[^\w.])v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/)?.[1] ?? three(r.out.match(/(?:^|[^\w.])v?(\d+\.\d+)(?![\w.])/)?.[1]);
+    const version = r.out.match(/(?:^|[^\w.])v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/)?.[1] ?? three2(r.out.match(/(?:^|[^\w.])v?(\d+\.\d+)(?![\w.])/)?.[1]);
     const unknown3 = (why) => void findings.push({ ...base(name), id: `unknown:cli:${name}`, change: `Not checked: ${why}`, outcome: "unknown", action: "review", installed: version });
     if (!version) return unknown3("it did not say its version");
     const [kind2, where] = [source.slice(0, source.indexOf(":")), source.slice(source.indexOf(":") + 1)];
@@ -4772,11 +5167,11 @@ async function checkClis(cfg, f = fetch, exec = run2) {
 
 // src/cloud.ts
 import { execFile as execFile4 } from "node:child_process";
-import { homedir as homedir8 } from "node:os";
+import { homedir as homedir9 } from "node:os";
 var ask = (cmd, args) => new Promise((done) => execFile4(
   cmd,
   args,
-  { cwd: homedir8(), timeout: 9e4, maxBuffer: 32 << 20, encoding: "utf8", windowsHide: true, env: { ...process.env, DO_NOT_TRACK: "1", SUPABASE_TELEMETRY_DISABLED: "1", VERCEL_TELEMETRY_DISABLED: "1", NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", CI: "1" } },
+  { cwd: homedir9(), timeout: 9e4, maxBuffer: 32 << 20, encoding: "utf8", windowsHide: true, env: { ...process.env, DO_NOT_TRACK: "1", SUPABASE_TELEMETRY_DISABLED: "1", VERCEL_TELEMETRY_DISABLED: "1", NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", CI: "1" } },
   (e, out, err) => done({ found: e?.code !== "ENOENT", out, err })
 ));
 var CLOUDS = ["supabase", "vercel"];
@@ -4873,296 +5268,6 @@ async function checkClouds(clouds, exec = ask) {
     const r = await (c.kind === "supabase" ? supabase : vercel)(c, exec);
     return typeof r === "string" ? [unknown2(c, r)] : r;
   })).flat();
-}
-
-// src/computer.ts
-import { createHmac, randomBytes } from "node:crypto";
-import { lstatSync as lstatSync6, readdirSync as readdirSync7 } from "node:fs";
-import { open as open2, readFile } from "node:fs/promises";
-import { homedir as homedir9 } from "node:os";
-import { basename as basename8, join as join17 } from "node:path";
-var STARTS = [
-  ["AKIA", "[A-Z2-7]{16}"],
-  ...["ghp_", "gho_", "ghu_", "ghs_", "ghr_"].map((x) => [x, "\\w{36}"]),
-  ["github_pat_", ""],
-  ["sk-", "[\\w-]{24}"],
-  ["sk_live_", ""],
-  ["rk_live_", ""],
-  ["xox", "[a-z]-"],
-  ["xapp-", "\\d"],
-  ["hooks.slack.com/", ""],
-  ["npm_", "\\w{36}"],
-  ["re_", "[A-Za-z0-9]{8,40}_[A-Za-z0-9]{16}"],
-  ["SG.", "[\\w-]{16}"],
-  [":AA", "[\\w-]{33}"],
-  ["sb_secret_", ""],
-  ["sbp_", "[a-f0-9]{40}"],
-  ...["postgres", "mysql", "mongodb", "redis", "amqp"].map((x) => [x, "[a-z+]{0,5}://"]),
-  ["AQ.A", "b8"],
-  ["gsk_", "\\w{52}"],
-  ["xai-", "[\\w-]{60}"],
-  ["pplx-", ""],
-  ["hf_", "[A-Za-z]{34}"],
-  ["r8_", "\\w{37}"],
-  ["nvapi-", ""],
-  ["pcsk_", ""],
-  ["lsv2_", ""],
-  ["tvly-", ""],
-  ["fc-", "[a-f0-9]{32}"],
-  ...["glpat-", "gldt-", "glrt-", "glptt-", "glsoat-", "glft-", "glimt-", "glagent-", "glcbt-", "glffct-", "gloas-"].map((x) => [x, "[\\w-]{20}"]),
-  ...[..."pickar"].map((x) => [`vc${x}_`, "[\\w-]{56}"]),
-  ["cfut_", ""],
-  ["cfat_", ""],
-  ["doo_v1_", ""],
-  ["dop_v1_", ""],
-  ["dor_v1_", ""],
-  ["napi_", "\\w{64}"],
-  ["pscale_", ""],
-  ["rnd_", "\\w{28}"],
-  ["FlyV1 ", ""],
-  ["HRKU-", ""],
-  [".atlasv1.", ""],
-  ["dapi", "[a-f0-9]{32}"],
-  ["dckr_", ""],
-  ...["dp.pt.", "dp.st.", "dp.ct.", "dp.sa.", "dp.scim.", "dp.audit."].map((x) => [x, ""]),
-  ["pypi-AgE", ""],
-  ["rubygems_", ""],
-  ["AccountKey=", ""],
-  ["tskey-", ""],
-  ["lin_api_", ""],
-  ["lin_oauth_", ""],
-  ["ntn_", "\\d"],
-  ["figd_", ""],
-  ["figo_", ""],
-  ["figr_", ""],
-  ["pat", "[A-Za-z0-9]{14}\\.[a-f0-9]{64}"],
-  ["ATAT", "[\\w=-]{100}"],
-  ["PMAK-", ""],
-  ["pmak-", ""],
-  ["shpat_", ""],
-  ["shpca_", ""],
-  ["shppa_", ""],
-  ["shpss_", ""],
-  ["sq0atp-", ""],
-  ["sq0csp-", ""],
-  ["EAAA", "[\\w-]{60}(?![\\w/+=-])"],
-  ["discord", "(?:app)?\\.com/api"],
-  ["webhook.office.com/", ""],
-  ["xkeysib-", ""],
-  ["polar_", ""],
-  ["sk.eyJ1", ""],
-  ["ops_eyJ", ""],
-  ["sntryu_", ""],
-  ["sntrys_", ""],
-  ["phx_", ""],
-  ["glsa_", ""],
-  ["glc_", ""],
-  ["eyJ", "[\\w-]{10,400}\\.eyJ"],
-  ["-----BEGIN ", "[A-Z ]{0,20}PRIVATE KEY"]
-];
-var HINT = new RegExp(STARTS.map(([a, b]) => a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + b).join("|"), "y");
-var FIRST = new Uint8Array(1 << 21);
-var three2 = (a, b, c) => (a & 127) << 14 | (b & 127) << 7 | c & 127;
-for (const [s] of STARTS) FIRST[three2(s.charCodeAt(0), s.charCodeAt(1), s.charCodeAt(2))] = 1;
-var BEFORE = 120;
-var AFTER = 4e3;
-var PART = 4 << 20;
-var LIMIT4 = 12e4;
-var plain5 = (s) => s.replace(/\\+u001[bB]\[[\d;]*m|\\+[nrt]/g, (m) => " ".repeat(m.length));
-async function keysInFile(file3, mark2) {
-  const out = /* @__PURE__ */ new Map(), f = await open2(file3, "r");
-  try {
-    const buf = Buffer.allocUnsafe(PART + BEFORE + AFTER);
-    let kept = 0, base = 0;
-    for (; ; ) {
-      const { bytesRead } = await f.read(buf, kept, PART), last = !bytesRead, size = kept + bytesRead;
-      const end = last ? size - 2 : size - AFTER;
-      let i = base ? BEFORE : 0, text5;
-      for (let a = buf[i], b = buf[i + 1]; i < end; i++) {
-        const c = buf[i + 2];
-        if (FIRST[(a & 127) << 14 | (b & 127) << 7 | c & 127]) {
-          text5 ??= buf.toString("latin1", 0, size);
-          HINT.lastIndex = i;
-          const m = HINT.exec(text5);
-          if (m) {
-            const start2 = Math.max(0, i - BEFORE), at2 = i - start2;
-            for (const k of keysAt(plain5(text5.slice(start2, Math.min(size, i + AFTER))))) {
-              if (k.test || k.open || k.at > at2 + m[0].length || k.at + k.value.length <= at2 || !k.at && start2) continue;
-              const id = mark2(k.value);
-              if (!out.has(id)) out.set(id, { name: k.name, at: base + i });
-            }
-          }
-        }
-        a = b;
-        b = c;
-      }
-      if (last) break;
-      const cut2 = Math.max(0, end - BEFORE);
-      buf.copyWithin(0, cut2, size);
-      kept = size - cut2;
-      base += cut2;
-    }
-    if (!out.size) return [];
-    const found = [...out].map(([id, x]) => ({ name: x.name, mark: id, at: x.at, line: 1 })), far = Math.max(...found.map((x) => x.at));
-    for (let from = 0; from < far; ) {
-      const { bytesRead } = await f.read(buf, 0, Math.min(PART, far - from), from);
-      if (!bytesRead) break;
-      const part = buf.subarray(0, bytesRead);
-      for (let n = part.indexOf(10); n >= 0; n = part.indexOf(10, n + 1)) for (const x of found) if (from + n < x.at) x.line++;
-      from += bytesRead;
-    }
-    return found.map(({ name, mark: id, line: line2 }) => ({ name, mark: id, line: line2 }));
-  } finally {
-    await f.close();
-  }
-}
-function filesIn(dir, want, deep = 6) {
-  let names;
-  try {
-    names = readdirSync7(dir, { withFileTypes: true });
-  } catch (e) {
-    if (["ENOENT", "ENOTDIR"].includes(e.code ?? "")) return [];
-    throw e;
-  }
-  return names.flatMap((d) => d.isDirectory() ? deep ? filesIn(join17(dir, d.name), want, deep - 1) : [] : d.isFile() && want(d.name) ? one2(join17(dir, d.name)) : []);
-}
-function one2(file3) {
-  try {
-    const s = lstatSync6(file3);
-    return s.isFile() && s.size ? [{ file: file3, time: s.mtimeMs, size: s.size }] : [];
-  } catch {
-    return [];
-  }
-}
-function places(home2 = homedir9(), env = process.env) {
-  const own2 = env.HISTFILE?.startsWith("/") ? [env.HISTFILE] : [], data = env.XDG_DATA_HOME || join17(home2, ".local/share");
-  const history = [.../* @__PURE__ */ new Set([...[".zsh_history", ".bash_history", ".python_history", ".node_repl_history", ".psql_history", ".mysql_history"].map((f) => join17(home2, f)), join17(data, "fish/fish_history"), ...own2])].flatMap(one2);
-  const dirs = [.../* @__PURE__ */ new Set([claudeDir(), join17(home2, ".claude")])];
-  return {
-    history: [...history, ...[".zsh_sessions", ".bash_sessions"].flatMap((d) => filesIn(join17(home2, d), (n) => /\.(?:history|historynew)$/.test(n), 0))],
-    chats: dirs.flatMap((dir) => [...one2(join17(dir, "history.jsonl")), ...filesIn(join17(dir, "paste-cache"), () => true, 1), ...filesIn(join17(dir, "projects"), (n) => /\.(?:jsonl|txt|json|md)$|\.jsonl\./.test(n))])
-  };
-}
-var HOLDERS = /* @__PURE__ */ new Set(["env", "headers", "http_headers"]);
-function keysInSettings(json) {
-  const out = [];
-  const see = (as, value, named2) => {
-    const bare = value.replace(/^(?:Bearer|Basic|token)\s+/i, ""), name = /^authorization$/i.test(as) ? "auth_token" : as.replace(/\W/g, "_");
-    for (const s of secretsIn(named2 ? `${name}: "${bare}"` : value)) if (s.sure || named2) out.push({ kind: s.name, as, value: bare });
-  };
-  const walk = (x, as, holder) => {
-    if (typeof x === "string") return see(as, x, holder);
-    if (Array.isArray(x)) return x.forEach((v) => walk(v, as, false));
-    if (isObject(x)) for (const [k, v] of Object.entries(x)) walk(v, k, HOLDERS.has(as));
-  };
-  walk(json, "", false);
-  return out;
-}
-var settingsFiles = (home2) => [...[claudeDir(), join17(home2, ".claude")].flatMap((d) => [join17(d, "settings.json"), join17(d, "settings.local.json")]), claudeJson(), join17(home2, ".claude.json"), join17(home2, ".cursor/mcp.json"), join17(home2, ".gemini/settings.json"), join17(home2, ".codex/config.toml")];
-function marker() {
-  const file3 = join17(stateDir(), "marks.json"), had = readJson(file3)?.salt, salt = typeof had === "string" && had.length >= 32 ? had : randomBytes(32).toString("hex");
-  if (salt !== had) writeJson(file3, { salt });
-  return (v) => createHmac("sha256", salt).update(v).digest("hex").slice(0, 12);
-}
-var RULES = sha(HINT.source + KINDS.map((k) => k.find.source).join()).slice(0, 12);
-var readList = () => join17(stateDir(), "read.json");
-function loadRead() {
-  try {
-    const r = readJson(readList());
-    return r?.rules === RULES && isObject(r.files) ? r.files : {};
-  } catch {
-    return {};
-  }
-}
-var many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
-var unread = (id, item2, change2) => ({ id: `unknown:left:${id}`, check: "computer", item: item2, change: `Not checked for keys: ${change2}`, outcome: "unknown", action: "review", checked_at: today() });
-async function checkComputer(home2 = homedir9(), limit = LIMIT4) {
-  const out = [], mark2 = marker(), stop2 = Date.now() + limit, before = loadRead(), now = {};
-  const look = async (id, item2, list5, change2, next) => {
-    const kinds = /* @__PURE__ */ new Map();
-    let failed = 0, late = 0;
-    for (const p of [...list5].sort((a, b) => b.time - a.time)) {
-      const same = before[p.file]?.size === p.size && before[p.file].time === p.time ? before[p.file] : void 0;
-      if (!same && Date.now() > stop2) {
-        late++;
-        continue;
-      }
-      try {
-        now[p.file] = same ?? { time: p.time, size: p.size, hits: await keysInFile(p.file, mark2) };
-        for (const h of now[p.file].hits) {
-          const keys = kinds.get(h.name) ?? /* @__PURE__ */ new Map(), had = keys.get(h.mark);
-          if (had) had.files++;
-          else keys.set(h.mark, { file: p.file, line: h.line, time: p.time, files: 1 });
-          kinds.set(h.name, keys);
-        }
-      } catch (e) {
-        if (e.code !== "ENOENT") failed++;
-      }
-    }
-    const marks2 = [...kinds.values()].flatMap((k) => [...k.keys()]).sort();
-    if (marks2.length) out.push({
-      id: `left:${id}`,
-      check: "computer",
-      item: item2,
-      outcome: "security",
-      action: "replace",
-      checked_at: today(),
-      confidence: "high",
-      marks: marks2,
-      change: change2(marks2.length),
-      next,
-      entries: [...kinds].sort(([a], [b]) => a.localeCompare(b)).map(([name, keys]) => {
-        const [first] = keys.values();
-        return `${name}${keys.size > 1 ? ` (${keys.size} different ones)` : ""}, last in ${tilde(first.file)}:${first.line}, ${new Date(first.time).toISOString().slice(0, 10)}`;
-      })
-    });
-    if (failed || late) out.push(unread(id, item2, [failed && `${many(failed, "file")} could not be read`, late && `${late} of ${many(list5.length, "file")} left for the next check, the oldest ones, because reading took too long`].filter(Boolean).join(", and ")));
-  };
-  const { history, chats } = places(home2);
-  await look(
-    "history",
-    "command history",
-    history,
-    (n) => `Holds ${n === 1 ? "a key" : `${n} different keys`} in plain text, where any program you run can read ${n === 1 ? "it" : "them"}`,
-    "If a key is real and still works, make a new one and switch the old one off. Then close your other terminals and delete the line from the file."
-  );
-  await look(
-    "chats",
-    "Claude Code's saved chats",
-    chats,
-    (n) => `Hold ${n === 1 ? "a key" : `${n} different keys`} in plain text, because ${n === 1 ? "it was" : "they were"} pasted, or shown by a command or file`,
-    "If a key is real and still works, make a new one and switch the old one off. Claude Code deletes most chats after 30 days, but keeps your typed prompts and chats from the desktop app. This shows what one project has: claude purge <folder> --dry-run"
-  );
-  writeJson(readList(), { rules: RULES, files: now });
-  const entries = [], marks = /* @__PURE__ */ new Set(), broken = [];
-  for (const file3 of new Set(settingsFiles(home2))) {
-    if (!one2(file3).length) continue;
-    try {
-      const body = await readFile(file3, "utf8");
-      const found = file3.endsWith(".toml") ? body.split("\n").flatMap((l) => /^\s*#/.test(l) ? [] : secretsIn(l).map((s) => ({ kind: s.name, as: l.match(/^\s*["']?([\w.-]+)/)?.[1] ?? "", value: l }))) : keysInSettings(parseLoose(body));
-      for (const k of found) {
-        marks.add(mark2(k.value));
-        entries.push(`${k.kind}${k.as ? `, as ${k.as}` : ""}, in ${tilde(file3)}`);
-      }
-    } catch {
-      broken.push(basename8(file3));
-    }
-  }
-  if (entries.length) out.push({
-    id: "left:settings",
-    check: "computer",
-    item: "settings of your AI tools",
-    outcome: "notice",
-    action: "review",
-    checked_at: today(),
-    confidence: "high",
-    marks: [...marks].sort(),
-    entries: [...new Set(entries)].sort(),
-    change: `Hold ${marks.size === 1 ? "a key" : `${marks.size} different keys`} in plain text`,
-    next: "Many tools are set up this way, and it works. It is safer to name an environment variable there, if the tool allows it, or to sign in instead. Don't share or publish these files."
-  });
-  if (broken.length) out.push(unread("settings", "settings of your AI tools", `${broken.join(", ")} could not be read`));
-  return out;
 }
 
 // src/database.ts
@@ -5992,8 +6097,11 @@ async function scan(cfg = loadConfig(), save2 = true, find = findSources) {
   if (!cfg.clouds.length) notes.push("No cloud accounts are being watched. Add one with: cloud add supabase <project>, or cloud add vercel <team>.");
   if (!repos.length) notes.push("No projects are being watched, so packages, AI models and code were not checked.");
   notes.push(`Looked at ${inv.plugins.length} plugins, ${inv.skills.length} skills, ${inv.mcp.length} MCP servers and ${repos.length} project${repos.length === 1 ? "" : "s"}.`);
-  const decisions = loadDecisions(), seen = /* @__PURE__ */ new Set(), unique = findings.filter((f) => !seen.has(f.id) && seen.add(f.id));
-  const shown2 = unique.filter((f) => f.outcome !== "ignore" && !isHidden(f, decisions));
+  const decisions = loadDecisions(), seen = /* @__PURE__ */ new Set(), once = findings.filter((f) => !seen.has(f.id) && seen.add(f.id));
+  const listed2 = byList(once, repos), unique = listed2.findings;
+  notePlaces(unique, [...repos, ...mine]);
+  notes.push(...listed2.notes);
+  const shown2 = unique.filter((f) => f.outcome !== "ignore" && !f.left && !isHidden(f, decisions));
   const open3 = /* @__PURE__ */ new Map();
   await Promise.all(repos.filter((r) => shown2.some((f) => f.outcome === "security" && f.id.startsWith(`secret:${r.path}:`))).map(async (r) => {
     const x = await isOpen(originOf(r.path));
@@ -6001,10 +6109,10 @@ async function scan(cfg = loadConfig(), save2 = true, find = findSources) {
   }));
   for (const f of shown2) f.rating = rate(f, { sites: cfg.sites.map(hostOf), open: open3 });
   if (cfg.log && loadHistory()?.sent?.ok === false) notes.push(`${quote(loadHistory().sent.say, 300)} (${loadHistory().sent.at.slice(0, 10)})`);
-  const hidden2 = unique.filter((f) => f.outcome !== "ignore" && !shown2.includes(f));
+  const hidden2 = unique.filter((f) => f.outcome !== "ignore" && !shown2.includes(f)), said = hidden2.filter((f) => !f.left && decisions[f.id]?.action === "ignore");
   const at2 = (/* @__PURE__ */ new Date()).toISOString();
   try {
-    record({ at: at2, began, findings: [...shown2, ...hidden2.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open: open3 }) }))], hidden: new Set(hidden2.map((f) => f.id)), cfg, repos, sources: sources.map((x) => {
+    record({ at: at2, began, findings: [...shown2, ...hidden2.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open: open3 }) }))], hidden: new Set(said.map((f) => f.id)), cfg, repos, sources: sources.map((x) => {
       let had;
       return { path: x.path, id: x.id, commits: x.commits, ...x.stuck ? { stuck: true } : {}, shared: () => had ??= onceShared(x) };
     }) });
@@ -6012,7 +6120,7 @@ async function scan(cfg = loadConfig(), save2 = true, find = findSources) {
   } catch (e) {
     notes.push(`The history of findings could not be saved: ${quote(e.message, 120)}.`);
   }
-  const result = { at: at2, findings: sortFindings(shown2), notes, sources: sources.map((x) => ({ project: basename10(x.path), say: x.say })), firstRun, ignored: unique.length - shown2.length };
+  const result = { at: at2, findings: sortFindings(shown2), notes, sources: sources.map((x) => ({ project: basename10(x.path), say: x.say })), firstRun, ignored: unique.filter((f) => !f.left && !shown2.includes(f) && !said.includes(f)).length, ...said.length || unique.some((f) => f.left) ? { left: [...unique.filter((f) => f.left), ...said].map(leftOf) } : {} };
   dropCopies(sources.flatMap((x) => x.uses));
   if (save2) {
     saveScan(result);
@@ -6137,10 +6245,11 @@ ${describe(f, Number(args[n]), true)}
   return failed ? 1 : 0;
 }
 function hideFinding(f, days) {
+  if (needsPlaces(f)) return `Not hidden: ${f.item}. The last report is from an older version, which didn't note the exact places. Run a check first, then use the new number.`;
   const d = loadDecisions();
-  d[f.id] = { action: days ? "snooze" : "ignore", fingerprint: fingerprint(f), at: (/* @__PURE__ */ new Date()).toISOString(), until: days ? new Date(Date.now() + days * 864e5).toISOString() : void 0 };
+  d[f.id] = { action: days ? "snooze" : "ignore", fingerprint: fingerprint(f), at: (/* @__PURE__ */ new Date()).toISOString(), until: days ? new Date(Date.now() + days * 864e5).toISOString() : void 0, ...f.places ? { places: f.places } : {} };
   saveDecisions(d);
-  return `${days ? `Snoozed for ${days} days` : "Ignored"}: ${f.item}. It comes back if something about it changes.`;
+  return days ? `Hidden for ${days} days: ${f.item}. It still counts as open, and comes back earlier if something about it changes.` : `Not a problem: ${f.item}. It no longer counts, and comes back if something about it changes.`;
 }
 function hide(action, args) {
   const no = refusal();
@@ -6166,11 +6275,10 @@ var OLD_MARK = MARK2.replace("MaxWatch", "MAXME Watch");
 var REPO = /^[\w][\w.-]*\/[\w.-]+$/;
 var title = (b) => BANDS.find((x) => x.band === b).title;
 var day = (at2) => at2.slice(0, 10);
-var many2 = (n, one3) => `${n} ${one3}${n === 1 ? "" : "s"}`;
 var table2 = (head2, rows, right = 1) => [`| ${head2.join(" | ")} |`, `| ${head2.map((_, i) => i >= right ? "---:" : "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)];
 var sorted = (h) => {
-  const all2 = Object.entries(h.problems).filter(([, p]) => p.how !== "unwatched");
-  return { all: all2, open: all2.filter(([, p]) => !p.gone && !p.hidden), hidden: all2.filter(([, p]) => !p.gone && p.hidden), fixed: all2.filter(([, p]) => p.how === "fixed"), unclear: all2.filter(([, p]) => p.how === "unclear") };
+  const watched2 = Object.entries(h.problems).filter(([, p]) => p.how !== "unwatched"), all2 = watched2.filter(([, p]) => !p.hidden);
+  return { all: all2, open: all2.filter(([, p]) => !p.gone), out: watched2.filter(([, p]) => p.hidden), fixed: all2.filter(([, p]) => p.how === "fixed"), unclear: all2.filter(([, p]) => p.how === "unclear") };
 };
 var count = (of) => Object.fromEntries(KINDS2.flatMap(([k]) => {
   const mine = of.filter(([, p]) => p.kind === k);
@@ -6182,7 +6290,7 @@ var count = (of) => Object.fromEntries(KINDS2.flatMap(([k]) => {
 function partOf2(h) {
   const s = sorted(h), later = s.all.filter(([, p]) => p.first !== h.since), at2 = (of, m) => of.filter((x) => x.startsWith(m)).length, found = s.all.map(([, p]) => p.first), fixed = s.fixed.map(([, p]) => p.gone);
   const months = [...new Set([...found, ...fixed].map((x) => x.slice(0, 7)))].sort();
-  return { format: 2, since: day(h.since), ...h.checked ? { checked: h.checked.at.slice(0, 16) } : {}, open: count(s.open), fixed: count(s.fixed), hidden: count(s.hidden), unclear: count(s.unclear), pulls: s.fixed.filter(([k]) => fixedBy(h, k)).length, start: s.all.length - later.length, months: Object.fromEntries(months.map((m) => [m, { found: at2(found, m), fixed: at2(fixed, m) }])) };
+  return { format: 2, since: day(h.since), ...h.checked ? { checked: h.checked.at.slice(0, 16) } : {}, open: count(s.open), fixed: count(s.fixed), unclear: count(s.unclear), ...s.out.length ? { out: s.out.length } : {}, pulls: s.fixed.filter(([k]) => fixedBy(h, k)).length, start: s.all.length - later.length, months: Object.fromEntries(months.map((m) => [m, { found: at2(found, m), fixed: at2(fixed, m) }])) };
 }
 function readPart(text5) {
   let j;
@@ -6194,14 +6302,15 @@ function readPart(text5) {
   if (!isObject(j) || j.format !== 2 || typeof j.since !== "string" || !/^\d{4}-\d\d-\d\d$/.test(j.since)) return void 0;
   const n = (x) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0, o = (x) => isObject(x) ? x : {};
   const counts = (x) => Object.fromEntries(KINDS2.map(([k]) => [k, Object.fromEntries(BANDS.map((b) => [b.band, n(o(o(x)[k])[b.band])]))]));
-  return { format: 2, since: j.since, ...typeof j.checked === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(j.checked) && !Number.isNaN(Date.parse(`${j.checked}Z`)) ? { checked: j.checked } : {}, open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
+  const out = n(j.out) + Object.values(counts(j.hidden)).flatMap((x) => Object.values(x)).reduce((a, b) => a + b, 0);
+  return { format: 2, since: j.since, ...typeof j.checked === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(j.checked) && !Number.isNaN(Date.parse(`${j.checked}Z`)) ? { checked: j.checked } : {}, open: counts(j.open), fixed: counts(j.fixed), unclear: counts(j.unclear), ...out ? { out } : {}, pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
 }
 var share = (fixed, found) => !found ? 0 : fixed === found ? 100 : Math.min(99, Math.max(fixed ? 1 : 0, Math.round(100 * fixed / found)));
 var bar = (percent) => {
   const n = percent === 100 ? 10 : Math.min(9, Math.max(percent ? 1 : 0, Math.round(percent / 10)));
   return `\`${"\u2588".repeat(n)}${"\u2591".repeat(10 - n)}\`&nbsp;${percent}%`;
 };
-var headline = (found, fixed, open3, hidden2, unclear) => `${found} found, ${fixed} fixed (${share(fixed, found)}%), ${open3} open${hidden2 ? `, ${hidden2} hidden` : ""}${unclear ? `, ${unclear} unclear` : ""}`;
+var headline = (found, fixed, open3, unclear) => `${found} found, ${fixed} fixed (${share(fixed, found)}%), ${open3} open${unclear ? `, ${unclear} unclear` : ""}`;
 var MEANS = {
   package: "Code from others, in a version with a known security problem",
   key: "Passwords and keys in code, chats or settings, and files that anyone could open",
@@ -6216,25 +6325,26 @@ function when(at2, timeZone) {
 }
 var timeless = (page2) => page2.replace(/^Last updated: .*$/m, "");
 function logPage(parts3, timeZone) {
-  const STATES2 = ["open", "fixed", "hidden", "unclear"], sum = (of) => parts3.reduce((n, p) => n + (of(p) ?? 0), 0);
+  const STATES2 = ["open", "fixed", "unclear"], sum = (of) => parts3.reduce((n, p) => n + (of(p) ?? 0), 0);
   const tally2 = (kinds, bands) => {
-    const [open3, fixed, hidden2, unclear] = STATES2.map((s) => sum((p) => kinds.reduce((n, k) => n + bands.reduce((m, b) => m + (p[s][k]?.[b] ?? 0), 0), 0)));
-    return { open: open3, fixed, hidden: hidden2, unclear, found: open3 + fixed + hidden2 + unclear };
+    const [open3, fixed, unclear] = STATES2.map((s) => sum((p) => kinds.reduce((n, k) => n + bands.reduce((m, b) => m + (p[s][k]?.[b] ?? 0), 0), 0)));
+    return { open: open3, fixed, unclear, found: open3 + fixed + unclear };
   };
-  const every = KINDS2.map(([k]) => k), levels = BANDS.map((b) => b.band), all2 = tally2(every, levels), pulls = sum((p) => p.pulls), first = sum((p) => p.start), other = all2.hidden + all2.unclear > 0;
-  const line2 = (name, t) => [name, t.found, t.fixed, t.open, ...other ? [t.hidden + t.unclear] : [], bar(share(t.fixed, t.found))], shares = (name, rows) => {
-    const some = rows.filter((r) => r.t.found), head2 = [name, "Found", "Fixed", "Open", ...other ? ["Other"] : [], "Share fixed"];
+  const every = KINDS2.map(([k]) => k), levels = BANDS.map((b) => b.band), all2 = tally2(every, levels), pulls = sum((p) => p.pulls), first = sum((p) => p.start), other = all2.unclear > 0, left = sum((p) => p.out);
+  const line2 = (name, t) => [name, t.found, t.fixed, t.open, ...other ? [t.unclear] : [], bar(share(t.fixed, t.found))], shares = (name, rows) => {
+    const some = rows.filter((r) => r.t.found), head2 = [name, "Found", "Fixed", "Open", ...other ? ["Unclear"] : [], "Share fixed"];
     return [`| ${head2.join(" | ")} |`, `| --- | ${head2.slice(1, -1).map(() => "---:").join(" | ")} | :--- |`, ...[...some.map((r) => line2(r.name, r.t)), ...some.length > 1 ? [line2("**All**", all2)] : []].map((r) => `| ${r.join(" | ")} |`)];
   };
   const checks = parts3.flatMap((p) => p.checked ? [`${p.checked}Z`] : []).sort().reverse(), times = checks.map((c) => when(c, timeZone)), since = parts3.map((p) => p.since).sort()[0];
-  const more = [...all2.hidden ? [`${all2.hidden} more ${all2.hidden === 1 ? "is" : "are"} hidden and not counted as fixed or open.`] : [], ...all2.unclear ? [`${all2.unclear} more went away without a clear fix and ${all2.unclear === 1 ? "isn't" : "aren't"} counted as fixed.`] : []];
+  const more = [...all2.unclear ? [`${all2.unclear} of them went away without a clear fix and ${all2.unclear === 1 ? "isn't" : "aren't"} counted as fixed.`] : []];
   const out = [MARK2, ...checks.length ? [`<!-- Checked: ${checks.join(" ")} -->`] : [], "# MaxWatch log", "", "## Total numbers", "", ...table2(["Found", "Fixed", "Open"], [[all2.found, all2.found ? `${all2.fixed} (${share(all2.fixed, all2.found)}%)` : 0, all2.open]], 0)];
   out.push("", [...more, ...since ? [`Counted since ${when(`${since}T00:00Z`, "UTC").split(",")[0]}.`] : []].join(" "));
+  if (left) out.push("", `Left out of all numbers: ${left} that a person looked at and said ${left === 1 ? "is" : "are"} no problem. ${left === 1 ? "It counts" : "One counts"} again if something about it changes.`);
   if (times.length) out.push("", `Last updated: ${times[0]}${times.length > 1 ? `. Last checks of the other computers: ${times.slice(1).join("; ")}` : ""}`);
   const about2 = [...pulls ? ["", `${pulls} of ${all2.fixed} fixes came from pull requests that Watch prepared.`] : [], ...parts3.length > 1 ? ["", `The numbers of ${parts3.length} computers together. A project that is on more than one of them counts each time.`] : []];
   if (!all2.found) return [...out, ...about2, "", "Nothing was found yet."].join("\n") + "\n";
   out.push("", "## By category", "", ...shares("Category", KINDS2.map(([k, t]) => ({ name: `**${t}**<br>${MEANS[k]}`, t: tally2([k], levels) })).sort((a, b) => b.t.found - a.t.found)));
-  if (other) out.push("", "Other: hidden, or gone without a clear fix.");
+  if (other) out.push("", "Unclear: gone without a clear fix.");
   out.push("", "## By level", "", "How soon to look at a problem.", "", ...shares("Level", BANDS.map((b) => ({ name: b.title, t: tally2(every, [b.band]) }))));
   out.push(...about2);
   const months = [...new Set(parts3.flatMap((p) => Object.keys(p.months)))].sort().reverse();
@@ -6247,13 +6357,13 @@ function logPage(parts3, timeZone) {
 function details(h) {
   const s = sorted(h), what = (p) => `${quote(p.project, 80)}: ${quote([p.what, ...p.versions ? [p.versions.join(", ")] : []].join(" "), 140)}`;
   const open3 = [...s.open].sort(([, a], [, b]) => b.score - a.score || a.project.localeCompare(b.project) || a.what.localeCompare(b.what)), fixed = [...s.fixed].sort(([, a], [, b]) => b.gone.localeCompare(a.gone) || b.score - a.score || a.project.localeCompare(b.project));
-  return [`${headline(s.all.length, fixed.length, open3.length, s.hidden.length, s.unclear.length)} since ${day(h.since)}. This list stays on your computer.`, "", "Open", ...open3.length ? open3.map(([, p]) => `  ${title(p.level)} ${Math.round(p.score)}  ${what(p)}, since ${day(p.first)}`) : ["  Nothing"], "", "Fixed", ...fixed.length ? fixed.map(([k, p]) => {
+  return [`${headline(s.all.length, fixed.length, open3.length, s.unclear.length)} since ${day(h.since)}. This list stays on your computer.`, "", "Open", ...open3.length ? open3.map(([, p]) => `  ${title(p.level)} ${Math.round(p.score)}  ${what(p)}, since ${day(p.first)}`) : ["  Nothing"], "", "Fixed", ...fixed.length ? fixed.map(([k, p]) => {
     const pull = fixedBy(h, k);
     return `  ${day(p.gone)}  ${title(p.level)}  ${what(p)}${pull ? `, by ${pull.url}${pull.alone ? " (automatic)" : ""}` : ""}`;
-  }) : ["  Nothing yet"], ...s.hidden.length ? ["", `${many2(s.hidden.length, "more problem")} you hid in Watch.`] : []].join("\n") + "\n";
+  }) : ["  Nothing yet"], ...s.out.length ? ["", "No problem, as a person said, so in none of these numbers", ...s.out.map(([, p]) => `  ${title(p.level)}  ${what(p)}`)] : []].join("\n") + "\n";
 }
 function totals(h) {
-  const fixed = Object.entries(h.problems).filter(([, p]) => p.how === "fixed"), pulls = fixed.filter(([k]) => fixedBy(h, k)).length, last = fixed.map(([, p]) => p.gone).sort().at(-1);
+  const fixed = Object.entries(h.problems).filter(([, p]) => p.how === "fixed" && !p.hidden), pulls = fixed.filter(([k]) => fixedBy(h, k)).length, last = fixed.map(([, p]) => p.gone).sort().at(-1);
   if (!fixed.length) return "Nothing that Watch found has been fixed yet.\n";
   const rows = KINDS2.map(([k, t]) => ({ t, of: fixed.filter(([, p]) => p.kind === k) })).filter((x) => x.of.length), counts = (of) => BANDS.map((b) => of.filter(([, p]) => p.level === b.band).length);
   return [...table2(["Found and fixed", ...BANDS.map((b) => b.title), "All"], [...rows.map(({ t, of }) => [t, ...counts(of), of.length]), ...rows.length > 1 ? [["**All**", ...counts(fixed), fixed.length]] : []]), "", `From ${day(h.since)} to ${day(last)}.${pulls ? ` ${pulls} of ${fixed.length} came from pull requests that Watch prepared.` : ""}`].join("\n") + "\n";
@@ -6361,8 +6471,8 @@ var PER_FORM = 10;
 var LATER = "Decide later";
 var INSTALL = "Install this update";
 var ACCEPT = "Accept what is there now";
-var HIDE = "Hide until it changes";
-var SNOOZE = "Hide for 14 days";
+var HIDE = "Not a problem: hide until it changes";
+var SNOOZE = "Hide for 14 days, still open";
 var ONE_BY_ONE = "Choose one by one";
 var NOTHING = "Nothing";
 var READ_ON = "Read on";
@@ -6375,14 +6485,14 @@ var showsWhole = (message, terminal) => !terminal || message.split("\n").reduce(
 var inTerminalVersion = (env = process.env) => (env.CLAUDE_CODE_ENTRYPOINT ?? "cli") === "cli";
 var line = (args) => `node "${resolve3(process.argv[1] ?? "watch.mjs")}" ${args}`.trimEnd();
 var canApprove = (f) => f.outcome !== "ignore" && Boolean(f.plugin || f.baselineKeys);
-var many3 = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+var many2 = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 var looksRisky = (f) => canApprove(f) && Boolean(f.new_behaviour?.some((d) => d.strong));
 var KINDS4 = [
   { title: "Look at the scripts first", has: looksRisky, all: null },
   { title: "Can run or act by themselves", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => ["hook", "script", "permission"].includes(p.type) || p.type === "network" && f.baselineKeys?.some((k) => k.startsWith("settings:")))), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
   { title: "MCP servers", has: (f) => !f.plugin && canApprove(f) && Boolean(f.new_powers?.some((p) => p.type === "mcp")), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
   { title: "Other changes", has: (f) => !f.plugin && canApprove(f), all: (n) => `Accept ${n === 1 ? "it" : `all ${n}`}` },
-  { title: "Updates", has: (f) => canApprove(f) && f.outcome !== "wait", all: (n) => `Install ${many3(n, "update")}` },
+  { title: "Updates", has: (f) => canApprove(f) && f.outcome !== "wait", all: (n) => `Install ${many2(n, "update")}` },
   { title: "Very new versions", has: (f) => canApprove(f), all: null },
   { title: "Watch can't change these itself", has: () => true, all: null }
 ];

@@ -12,7 +12,7 @@ import { isObject, quote, readJson, writeJson } from "./util.js";
 
 /** Why a problem is no longer open. "fixed" only when Watch could check: the vulnerable version is gone, or the same check ran again and found nothing. */
 export type How = "fixed" | "unclear" | "unwatched";
-export interface Problem { /** One finding it came from. Holds paths, so it never leaves this computer. */ id: string; project: string; kind: Kind; level: Band; score: number; what: string; first: string; /** The vulnerable versions, for a package. */ versions?: string[]; hidden?: true; gone?: string; how?: How; /** Unclear for good: no earlier state of the project shows it. */ asked?: true; /** How often it was fixed and came back. */ back?: number }
+export interface Problem { /** One finding it came from. Holds paths, so it never leaves this computer. */ id: string; project: string; kind: Kind; level: Band; score: number; what: string; first: string; /** The vulnerable versions, for a package. */ versions?: string[]; /** A person said that it is no problem. It stays out of every number. */ hidden?: true; gone?: string; how?: How; /** Unclear for good: no earlier state of the project shows it. */ asked?: true; /** How often it was fixed and came back. */ back?: number }
 /** A pull request that Watch opened, and the problems it is about. */
 export interface Pull { url: string; project: string; keys: string[]; alone?: boolean; state?: "MERGED" | "CLOSED"; /** What made the change: a kind of fix, or "hand" when Claude wrote it. */ by?: By; opened?: string; ended?: string; /** The commit it was opened with, and whether another was merged. */ head?: string; edited?: boolean }
 export type By = "package" | "pin" | "wait" | "hand";
@@ -65,7 +65,7 @@ export function problemsOf(f: Finding): [string, Omit<Problem, "first">][] {
 function collect(findings: Finding[], hidden: Set<string>): Map<string, Omit<Problem, "first">> {
   const out = new Map<string, Omit<Problem, "first">>();
   for (const f of findings) for (const [key, p] of problemsOf(f)) {
-    const had = out.get(key), now = hidden.has(f.id) ? { ...p, hidden: true as const } : p;
+    const had = out.get(key), now = hidden.has(f.id) || f.left ? { ...p, hidden: true as const } : p;
     if (!had) { out.set(key, now); continue; }
     const top = p.score > had.score ? now : had, versions = [...new Set([...(had.versions ?? []), ...(p.versions ?? [])])].sort();
     // Hidden only when all of it is.
@@ -74,7 +74,7 @@ function collect(findings: Finding[], hidden: Set<string>): Map<string, Omit<Pro
   return out;
 }
 
-export interface Seen { at: string; /** When the check started. */ began?: string; /** Everything the check found, before what you hid was taken out. */ findings: Finding[]; hidden: Set<string>; cfg: Pick<Config, "repos" | "sites" | "clouds">; repos: { name: string; path: string; locked: Locked[] }[]; /** Where each project was read from. `stuck`: it should have been GitHub. `shared`: versions that were on its main branch once. */ sources?: { path: string; id: string; stuck?: boolean; commits?: Record<string, string>; shared: () => Set<string> }[] }
+export interface Seen { at: string; /** When the check started. */ began?: string; /** Everything the check found, before what you hid was taken out. */ findings: Finding[]; /** What you said is no problem. What is only hidden for some days stays open. */ hidden: Set<string>; cfg: Pick<Config, "repos" | "sites" | "clouds">; repos: { name: string; path: string; locked: Locked[] }[]; /** Where each project was read from. `stuck`: it should have been GitHub. `shared`: versions that were on its main branch once. */ sources?: { path: string; id: string; stuck?: boolean; commits?: Record<string, string>; shared: () => Set<string> }[] }
 
 /** Whether this check could have seen the problem. One that failed says nothing. */
 function looked(p: Problem, s: Seen): boolean {

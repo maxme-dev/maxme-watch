@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { noStart, route } from "./fix.js";
 import { bandOf, BANDS } from "./score.js";
 import { loadAutos, loadConfig, stateDir, type Auto, type Scan } from "./state.js";
+import { sayLeft } from "./leftout.js";
 import type { Finding } from "./types.js";
 import { quote } from "./util.js";
 
@@ -160,7 +161,7 @@ ${section("This computer, websites and accounts", own)}
 ${section("Waiting for your approval", approve, "New or changed parts of your Claude setup get no score. Watch can't tell whether they are harmful.")}
 ${section("Other", rest)}
 ${section("Could not check", unknown, "None of these counts as fine.")}
-${s.sources?.length ? `<h2>Where your projects were read</h2><ul>${s.sources.map((x) => `<li><b>${esc(x.project, 80)}</b>: ${esc(x.say, 600)}</li>`).join("")}</ul>\n` : ""}<h2>Notes</h2><ul>${s.notes.map((n) => `<li>${esc(n, 600)}</li>`).join("")}${s.ignored ? `<li>${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.</li>` : ""}</ul>
+${s.left?.length ? `<h2>Left out, because a person said it is no problem</h2><p>These aren't in any number. Each comes back if something about it changes.</p><ul>${s.left.map((l) => `<li>${esc(sayLeft(l), 700)}</li>`).join("")}</ul>\n` : ""}${s.sources?.length ? `<h2>Where your projects were read</h2><ul>${s.sources.map((x) => `<li><b>${esc(x.project, 80)}</b>: ${esc(x.say, 600)}</li>`).join("")}</ul>\n` : ""}<h2>Notes</h2><ul>${s.notes.map((n) => `<li>${esc(n, 600)}</li>`).join("")}${s.ignored ? `<li>${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.</li>` : ""}</ul>
 </main></body></html>
 `;
 }

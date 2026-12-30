@@ -19,6 +19,19 @@ The two sample apps are made to be vulnerable: the one in [vibepheus](https://gi
 
 `npm test` runs the same cases, so a check that gets worse stops the release.
 
+## What is left out as no problem (0.22.0)
+
+`leftout.mts` has 40 small projects. In each, a finding was hidden by a person or is on the project's own list, and then something happens. The goals and 34 of the cases were written before the feature. A trial on real projects then showed two gaps, and the other six cases are from that.
+
+| Question | Measure | Goal | 0.21.0 | 0.22.0 |
+| --- | --- | --- | --- | --- |
+| Is a new problem still shown after hiding an old one? | New places, changed code, new keys, earlier dates | All | 2 of 14 | 18 of 18 |
+| Does it stay hidden when nothing real changed? | Moved lines, other files, one place less | All | 7 of 7 | 9 of 9 |
+| Does the project's list leave out only what it names? | Other files, one place more, no reason, a broken list | All | no list yet | 8 of 8 |
+| Does it leave out what it names? | | All | no list yet | 5 of 5 |
+
+We wrote the cases ourselves, so they show that hiding does what we meant. After release we look at how many hidden findings come back without a real change: at most 1 in 10.
+
 ## The fixes that Watch makes by itself (0.16.0)
 
 ### Before release: made-up projects

@@ -1,0 +1,11 @@
+{
+  "not_a_problem": [
+    {"what": "front:EXPO_PUBLIC_STRIPE_SECRET_KEY", "file": "evals/checks.mts", "why": "A made-up case that tests this check. Nothing uses it"},
+    {"what": "front:NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY", "file": "evals/checks.mts", "why": "A made-up case that tests this check. Nothing uses it"},
+    {"what": "front:REACT_APP_GOOGLE_CLIENT_SECRET", "file": "evals/checks.mts", "why": "A made-up case that tests this check. Nothing uses it"},
+    {"what": "front:VITE_OPENAI_API_KEY", "file": "evals/checks.mts", "why": "A made-up case that tests this check. Nothing uses it"},
+    {"what": "cross:open", "file": "evals/checks.mts", "places": 2, "why": "Two made-up cases that test this check. Nothing uses them"},
+    {"what": "model:gpt-4o", "file": "src/repos.ts", "why": "An example of a model name in an explanation. MaxWatch doesn't use the model"},
+    {"what": "html:note", "file": "evals/leftout.mts", "why": "A made-up case that tests this check. Nothing uses it"}
+  ]
+}

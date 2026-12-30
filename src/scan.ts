@@ -25,6 +25,7 @@ import { isOpen, rate } from "./score.js";
 import { checkSites } from "./sites.js";
 import { findSources, onceShared, onlyHere, type Source } from "./sources.js";
 import { adopt, startingPoint } from "./startup.js";
+import { byList, leftOf, notePlaces } from "./leftout.js";
 import { isHidden, loadBaseline, loadConfig, loadDecisions, saveBaseline, saveScan, type Config, type Scan } from "./state.js";
 import { changedSince, checkMcp, checkPlugins, checkSkills, snapshot, type Snapshot } from "./tooling.js";
 import type { BaselineEntry, Finding, Outcome } from "./types.js";
@@ -125,20 +126,23 @@ export async function scan(cfg: Config = loadConfig(), save = true, find = findS
   if (!repos.length) notes.push("No projects are being watched, so packages, AI models and code were not checked.");
   notes.push(`Looked at ${inv.plugins.length} plugins, ${inv.skills.length} skills, ${inv.mcp.length} MCP servers and ${repos.length} project${repos.length === 1 ? "" : "s"}.`);
 
-  const decisions = loadDecisions(), seen = new Set<string>(), unique = findings.filter((f) => !seen.has(f.id) && seen.add(f.id));
-  const shown = unique.filter((f) => f.outcome !== "ignore" && !isHidden(f, decisions));
+  const decisions = loadDecisions(), seen = new Set<string>(), once = findings.filter((f) => !seen.has(f.id) && seen.add(f.id));
+  const listed = byList(once, repos), unique = listed.findings;
+  notePlaces(unique, [...repos, ...mine]);
+  notes.push(...listed.notes);
+  const shown = unique.filter((f) => f.outcome !== "ignore" && !f.left && !isHidden(f, decisions));
   const open = new Map<string, boolean>();
   await Promise.all(repos.filter((r) => shown.some((f) => f.outcome === "security" && f.id.startsWith(`secret:${r.path}:`))).map(async (r) => { const x = await isOpen(originOf(r.path)); if (x !== undefined) open.set(r.path, x); }));
   for (const f of shown) f.rating = rate(f, { sites: cfg.sites.map(hostOf), open });
   if (cfg.log && loadHistory()?.sent?.ok === false) notes.push(`${quote(loadHistory()!.sent!.say, 300)} (${loadHistory()!.sent!.at.slice(0, 10)})`);
-  const hidden = unique.filter((f) => f.outcome !== "ignore" && !shown.includes(f));
+  const hidden = unique.filter((f) => f.outcome !== "ignore" && !shown.includes(f)), said = hidden.filter((f) => !f.left && decisions[f.id]?.action === "ignore");
   const at = new Date().toISOString();
   try {
-    record({ at, began, findings: [...shown, ...hidden.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open }) }))], hidden: new Set(hidden.map((f) => f.id)), cfg, repos, sources: sources.map((x) => { let had: Set<string> | undefined; return { path: x.path, id: x.id, commits: x.commits, ...(x.stuck ? { stuck: true } : {}), shared: () => (had ??= onceShared(x)) }; }) });
+    record({ at, began, findings: [...shown, ...hidden.map((f) => ({ ...f, rating: rate(f, { sites: cfg.sites.map(hostOf), open }) }))], hidden: new Set(said.map((f) => f.id)), cfg, repos, sources: sources.map((x) => { let had: Set<string> | undefined; return { path: x.path, id: x.id, commits: x.commits, ...(x.stuck ? { stuck: true } : {}), shared: () => (had ??= onceShared(x)) }; }) });
     if (models) await settleUnclear(sources.filter((x) => x.uses.length && !x.stuck).map((x) => x.path), (path, see) => lookBack(sources.find((x) => x.path === path)!, models!, see));
   }
   catch (e) { notes.push(`The history of findings could not be saved: ${quote((e as Error).message, 120)}.`); }
-  const result: Scan = { at, findings: sortFindings(shown), notes, sources: sources.map((x) => ({ project: basename(x.path), say: x.say })), firstRun, ignored: unique.length - shown.length };
+  const result: Scan = { at, findings: sortFindings(shown), notes, sources: sources.map((x) => ({ project: basename(x.path), say: x.say })), firstRun, ignored: unique.filter((f) => !f.left && !shown.includes(f) && !said.includes(f)).length, ...(said.length || unique.some((f) => f.left) ? { left: [...unique.filter((f) => f.left), ...said].map(leftOf) } : {}) };
   dropCopies(sources.flatMap((x) => x.uses));
   if (save) { saveScan(result); savePage(result); }
   return result;

@@ -132,7 +132,7 @@ test("the server asks through a form, and lets Claude pass the outcome on", asyn
   const said = JSON.parse((await get()).result.content[0].text);
   assert.ok(!("decision" in said) && !("continue" in said), "Claude Code shows every stop as a warning");
   assert.equal(said.hookSpecificOutput.hookEventName, "UserPromptExpansion");
-  assert.match(said.hookSpecificOutput.additionalContext, /<maxwatch-answer>\n[\s\S]*Ignored: plugin a[\s\S]*\n<\/maxwatch-answer>$/);
+  assert.match(said.hookSpecificOutput.additionalContext, /<maxwatch-answer>\n[\s\S]*Not a problem: plugin a[\s\S]*\n<\/maxwatch-answer>$/);
   const gone = new Promise((r) => cli.on("exit", r)); cli.stdin.end(); assert.equal(await gone, 0);
 });
 

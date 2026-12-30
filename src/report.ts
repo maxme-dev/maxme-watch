@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { firstResult } from "./first.js";
 import { autoNow, pagePath, summary } from "./page.js";
 import { bandOf } from "./score.js";
+import { sayLeft } from "./leftout.js";
 import type { Scan } from "./state.js";
 import type { Does, Finding, Outcome, Power } from "./types.js";
 import { quote } from "./util.js";
@@ -58,8 +59,9 @@ export function digest(s: Scan): string {
   if (autos.length) out.push("## Automatic pull requests", "", ...autos.map(([p, a]) => `- ${quote(p, 80)}, ${a.at.slice(0, 10)}: ${quote(a.say, 400)}${a.pr && /^https:\/\/github\.com\/[\w./-]+$/.test(a.pr) ? ` ${a.pr}` : ""}`), "");
   let last: Outcome | undefined;
   s.findings.forEach((f, i) => { if (f.outcome !== last) { out.push(`## ${TITLES[f.outcome]}`, ""); last = f.outcome; } out.push(describe(f, i + 1), ""); });
+  if (s.left?.length) out.push("## Left out, because a person said it is no problem", "", "These aren't in any number. Each comes back if something about it changes.", "", ...s.left.map((l) => `- ${sayLeft(l)}`), "");
   if (s.sources?.length) out.push("## Where your projects were read", "", ...s.sources.map((x) => `- ${quote(x.project, 80)}: ${quote(x.say, 600)}`), "");
   out.push("## Notes", "", ...s.notes.map((n) => `- ${n}`));
-  if (s.ignored) out.push(`- ${s.ignored} hidden: ignored, snoozed, found only in tests, or models retiring more than a year from now.`);
+  if (s.ignored) out.push(`- ${s.ignored} hidden: for some days by you, found only in tests, or models retiring more than a year from now.`);
   return out.join("\n") + "\n";
 }
