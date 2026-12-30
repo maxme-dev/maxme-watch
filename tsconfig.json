@@ -5,5 +5,5 @@
     "esModuleInterop": true, "skipLibCheck": true, "forceConsistentCasingInFileNames": true,
     "isolatedModules": true, "noEmit": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "evals/**/*.mts"]
 }

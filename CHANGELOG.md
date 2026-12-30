@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0
+
+- Watch now reads the database rules in your projects, without a sign-in: Supabase tables without row level security, policies that let everyone change rows or read private details, and Firebase rules that let anyone in
+- It finds secret keys in settings that a build puts into the pages, such as `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY`, and `.env` files with keys that git shares or would take along with the next commit
+- It finds code that lets any website read answers with a visitor's sign-in
+- As notes to read: text put into a page as code with no sign that it is cleaned, and records opened by ID with no sign of an owner check
+- These checks come with an evaluation, in `evals`: planted problems that have to be found, and harmless look-alikes that have to stay quiet
+- The admin key that comes with every local copy of Supabase is no longer reported as a key in code
+
 ## 0.14.1
 
 - The private log counted problems with the same description in one project as one. It now counts each of them

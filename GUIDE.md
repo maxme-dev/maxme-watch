@@ -71,6 +71,9 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 | Secret key on a website | You make a new key and switch the old one off. Claude helps you move the call to the server |
 | Public file on a website | You take it offline and replace the keys in it. A fix only stops it from being published again |
 | API address with no check | You say who may call it. Then the same as login code |
+| Database rules | You say who may see and change each table. Then a plan and a draft with a new migration or rule. Claude never runs it against the live database |
+| Secret in a setting that visitors get, or a `.env` file in git | You make a new key and switch the old one off. Then the same as login code |
+| Access from other websites, text shown as code, records opened by ID | You say who should have access. Then the same as login code |
 | GitHub Actions workflow | Plan first, then a draft. If a stranger could use it, the same as login code |
 | Waiting time for packages | Nothing. It is one line in your own settings, and the finding names it |
 | Cloud account setting | Nothing. Change it in your account, or in a database migration |
@@ -174,7 +177,7 @@ A vulnerable package starts from its published severity: critical 70, high 50, m
 | It is on the US government's [list of problems attackers already use](https://github.com/cisagov/kev-data) | At least 90 |
 | The package itself is malicious | 100 |
 
-Other findings start from a fixed value. For example, a secret key on a website is 95, a key in the code of a public project 90, of a private one 60, a login that is easy to fake 70, and an AI model that is already shut down 60. These numbers are our own choice, not a standard.
+Other findings start from a fixed value. For example, a secret key on a website is 95, a key in the code of a public project 90, of a private one 60, a login that is easy to fake 70, an AI model that is already shut down 60, a table that strangers may be able to change 75, a secret in a setting that visitors get 80, and a place that puts text into a page as code 40. These numbers are our own choice, not a standard.
 
 What could not be checked gets no score, and neither do new or changed parts of your Claude setup. Those wait for your approval.
 
@@ -187,8 +190,8 @@ Each finding has a label with its level and score: red for Critical, amber for H
 | Type | What it covers |
 | --- | --- |
 | Vulnerable package | Packages with a known vulnerability, or reported as malicious |
-| Exposed key or file | Keys in code, on a website or left on your computer, and files that should not be public |
-| Risky code | Logins that are easy to fake, open API addresses, unsafe GitHub Actions |
+| Exposed key or file | Keys in code, in a `.env` file that git shares, on a website or left on your computer, and files that should not be public |
+| Risky code | Logins that are easy to fake, open API addresses, open database rules, access for any website, text shown as code, records opened by ID, unsafe GitHub Actions |
 | Website or cloud | Missing protections, unknown code on a website, Supabase and Vercel settings |
 | Old or changing | Retiring AI models, API changes, deprecated packages and tools, major versions behind |
 | Claude and tools | Plugins, skills, MCP servers, hooks and command-line tools |
@@ -272,8 +275,10 @@ This stops accidents and an over-eager agent. It is not a sandbox: a program alr
 - Follow every file an AI tool reads. It looks in the main folder of a project, not in folders below it. It doesn't report changes to `CLAUDE.md` or `AGENTS.md`, or a reworded skill in a project, because those change all the time
 - Decide whether a fix is right. It shows what your tests say. Read the pull request before you merge
 - Prove that an API change is safe for you. It looks for the names an entry mentions, so it misses changes described only in words, and calls built from variables
-- Replace a security review. The key, login, API address and GitHub Actions checks look for known patterns, so they can miss a problem or report one that isn't there. A finding marked "Less certain" needs a look at the code
+- Replace a security review. The checks of your own code look for known patterns, so they can miss a problem or report one that isn't there. A finding marked "Less certain" needs a look at the code
 - Find every key on your computer. It reads the places that the [README](https://github.com/maxme-dev/maxme-watch#what-it-checks) names, not the whole disk, and leaves out login files such as `.npmrc` and saved sign-ins, which hold keys on purpose. In history and chats it only knows keys with a shape of their own, and leaves out test keys and Google API keys. It can't tell whether a key still works or was made up, and it deletes nothing
+- See your live database. It plays the Supabase migrations and Firebase rules in the project from first to last. What someone changed in the dashboard isn't in them. It covers tables, not storage buckets, database functions or views, and it can't tell whether a table is open on purpose
+- Follow a value through your code. Text shown as code and records opened by ID are therefore notes to read, not alarms. A cleaner used anywhere in the file is taken as a good sign
 - Search git history for old keys, or tell whether a key still works
 - Test a website for holes. It reads up to 20 pages and asks for a fixed list of file names, so it misses other pages and other names
 - Find every key on a website. It reads the scripts that the pages name, on the site's own address, and knows the common kinds of key. It misses scripts that load later, and never tries a key to see if it works

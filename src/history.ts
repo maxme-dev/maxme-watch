@@ -23,7 +23,7 @@ export function loadHistory(): History | undefined {
 }
 export const saveHistory = (h: History) => writeJson(file(), h);
 
-const SITE = /^(?:keys|keys-test|files|scripts|site):(.+)$/, CODE = /^(?:secret|login|route|workflow):([^:]+):/;
+const SITE = /^(?:keys|keys-test|files|scripts|site):(.+)$/, CODE = /^(?:secret|login|route|workflow|database|front|env|cross|html|record):([^:]+):/;
 /** The problems in one finding, one for each project. Updates, changes to your setup and things only worth knowing are left out. */
 export function problemsOf(f: Finding): [string, Omit<Problem, "first">][] {
   if (!f.rating || !["security", "deadline", "broken", "notice", "affects"].includes(f.outcome) || !["package", "code", "site", "cloud", "computer", "api"].includes(f.check) || /^(?:major|samples|modellist|vendor|scripts-start|keys-open|waiting):/.test(f.id) || (f.check === "api" && f.outcome === "notice")) return [];
