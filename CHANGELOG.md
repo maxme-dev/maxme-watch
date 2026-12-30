@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.16.0
+
+- `/maxme-watch:fix` now makes two more changes by itself. For outside GitHub Actions without a fixed version, it writes in the commit that the version stands for, with the version as a comment. For projects that install brand-new package versions, it adds a waiting time of one day to the project's own settings
+- Small updates of vulnerable packages now also work with Yarn 2 and later, Bun and Poetry
+- It leaves alone what needs your decision, such as an action that follows a branch or a shorter waiting time that somebody set, and says why
+- An update that would take a package to its next major version is no longer made by itself
+- `results` shows how Watch's pull requests did, for each kind of fix: merged, closed, and whether the problem stayed away. It stays on your computer
+- Actions kept in a project's own `.github` folder are now read there too when their folder is named `build`, `dist` or the like
+- New for developers: `npm run evals:fixes` tries every fix on small made-up projects with real package managers. See `evals/README.md`
+
 ## 0.15.0
 
 - Watch now reads the database rules in your projects, without a sign-in: Supabase tables without row level security, policies that let everyone change rows or read private details, and Firebase rules that let anyone in

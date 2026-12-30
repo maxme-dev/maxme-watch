@@ -8,11 +8,11 @@ import type { Finding } from "./types.js";
 import { quote, readJson, redact, today } from "./util.js";
 import { compare } from "./versions.js";
 
-type Tool = "npm" | "pnpm" | "yarn" | "bun" | "uv" | "poetry";
+export type Tool = "npm" | "pnpm" | "yarn" | "bun" | "uv" | "poetry";
 const LOCK: Record<string, Tool> = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "uv.lock": "uv", "poetry.lock": "poetry" };
 /** The version of an installed tool, asked from the home folder, so a project can't answer for it. */
 export type Version = (tool: Tool) => Promise<string | undefined>;
-const installed: Version = (tool) => new Promise((done) => execFile(tool, ["--version"], { cwd: homedir(), timeout: 15000, encoding: "utf8", windowsHide: true, env: { ...process.env, NO_UPDATE_NOTIFIER: "1", CI: "1" } }, (e, out) => done(e ? undefined : out.match(/\d+\.\d+\.\d+/)?.[0])));
+export const installed: Version = (tool) => new Promise((done) => execFile(tool, ["--version"], { cwd: homedir(), timeout: 15000, encoding: "utf8", windowsHide: true, env: { ...process.env, NO_UPDATE_NOTIFIER: "1", CI: "1" } }, (e, out) => done(e ? undefined : out.match(/\d+\.\d+\.\d+/)?.[0])));
 
 const atLeast = (v: string | undefined, min: string) => v !== undefined && (compare(v, min) ?? -1) >= 0;
 const LOOSE = "pnpm waits a day by itself, but still installs a newer version when no older one fits";
@@ -120,7 +120,7 @@ function uv(texts: string[]): State {
 }
 
 /** Whether something waits here, and what is let through. */
-async function look(tool: Tool, dir: string, version: Version): Promise<State> {
+export async function waiting(tool: Tool, dir: string, version: Version): Promise<State> {
   const home = homedir(), conf = process.env.XDG_CONFIG_HOME || join(home, ".config"), support = join(home, "Library/Application Support"), here = (f: string) => text(join(dir, f)), none = "no waiting time is set", off = "waiting is switched off";
   let named: string | undefined;
   try { const p = readJson(join(dir, "package.json"))?.packageManager; named = typeof p === "string" && p.startsWith(`${tool}@`) ? p.match(/\d+\.\d+\.\d+/)?.[0] : undefined; } catch { /* reported by the package check */ }
@@ -185,12 +185,15 @@ const HOW: Record<Tool, string> = {
   uv: "uv: exclude-newer = \"7 days\" in ~/.config/uv/uv.toml", poetry: "Poetry: poetry config solver.min-release-age 7",
 };
 
+/** The lock files that count, with the tool that reads each. */
+export const projectLocks = (r: Repo) => r.files.filter((x) => LOCKS.has(basename(x)) && !isSample(x)).map((lock) => ({ lock, tool: LOCK[basename(lock)] }));
+
 export async function checkCooldown(repos: Repo[], ask: Version = installed): Promise<Finding[]> {
   const known = new Map<Tool, Promise<string | undefined>>(), version: Version = (t) => { if (!known.has(t)) known.set(t, ask(t)); return known.get(t)!; };
   const entries: string[] = [], notes: string[] = [], tools = new Set<Tool>();
   let theirs = false, loose = false, away = false;
-  for (const r of repos) for (const f of r.files.filter((x) => LOCKS.has(basename(x)) && !isSample(x))) {
-    const tool = LOCK[basename(f)], at = dirname(f), state = await look(tool, join(r.path, at), version), where = `${r.name}${at === "." ? "" : `/${at}`} (${tool})`;
+  for (const r of repos) for (const { tool, lock: f } of projectLocks(r)) {
+    const at = dirname(f), state = await waiting(tool, join(r.path, at), version), where = `${r.name}${at === "." ? "" : `/${at}`} (${tool})`;
     if (state.gap) { entries.push(`${where}: ${state.gap}`); tools.add(tool); theirs ||= /less than a day|is exempt|switched off/.test(state.gap); }
     for (const n of state.notes ?? []) { notes.push(`${where}: ${n}`); loose ||= n === LOOSE; away ||= n.startsWith("not waiting: "); }
   }

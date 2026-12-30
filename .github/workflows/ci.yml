@@ -26,3 +26,15 @@ jobs:
       - run: npm run build
       - name: The built plugin matches the source
         run: git diff --exit-code
+  evals:
+    name: evaluations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci && npm ci --prefix evals/tools
+      - run: pipx install uv==0.11.32 && pipx install poetry==2.4.3
+      - run: npm run evals:fixes -- --live

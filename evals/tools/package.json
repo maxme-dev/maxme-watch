@@ -1,0 +1,12 @@
+{
+  "name": "watch-evals-tools",
+  "private": true,
+  "description": "The package managers that the evaluations run. uv and Poetry come from your own computer.",
+  "dependencies": {
+    "@yarnpkg/cli-dist": "4.19.0",
+    "bun": "1.4.5",
+    "npm": "11.21.3",
+    "pnpm": "10.28.0",
+    "yarn-older": "npm:@yarnpkg/cli-dist@4.12.0"
+  }
+}

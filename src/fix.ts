@@ -6,6 +6,8 @@ import { basename, dirname, join } from "node:path";
 import { checkLogins, checkSecrets, secretsIn } from "./code.js";
 import { checkRoutes } from "./routes.js";
 import { checkWorkflows } from "./workflows.js";
+import { addWaiting, pinActions, type Changed } from "./changes.js";
+import { checkCooldown } from "./cooldown.js";
 import { notePull } from "./history.js";
 import { advisories, npmInfo, pypiInfo, type Locked } from "./net.js";
 import { pickFix, privateScopes } from "./packages.js";
@@ -36,7 +38,7 @@ const lastLines = (r: Ran, n = 12) => all(r).trim().split("\n").slice(-n).map((l
 
 // ---- What a finding needs
 
-export interface Route { kind: "package" | "hand" | "no"; why: string; name?: string; from?: string; to?: string; ecosystem?: "npm" | "PyPI" }
+export interface Route { kind: "package" | "change" | "hand" | "no"; why: string; /** For a change that isn't a package update. */ change?: "pin" | "wait"; name?: string; from?: string; to?: string; ecosystem?: "npm" | "PyPI" }
 const NAME = /^(?:@[\w-][\w.-]*\/)?\w[\w.-]*$/;
 
 export function route(f: Finding): Route {
@@ -44,7 +46,7 @@ export function route(f: Finding): Route {
   if (f.id.startsWith("samples:")) return { kind: "no", why: "Nothing to fix: these packages are only in sample files, which the project doesn't install." };
   if (f.id.startsWith("left:")) return { kind: "no", why: "This is not in a project. The user makes a new key, switches the old one off, and clears the place the finding names." };
   if (f.id === "waiting:exceptions") return { kind: "no", why: "These are choices in your settings, not a problem to fix. The finding says what to look at." };
-  if (f.id === "waiting:packages") return { kind: "no", why: "This is one line in your own settings, not a change in a project. The finding names it." };
+  if (f.id === "waiting:packages") return { kind: "change", change: "wait", why: "Watch can add a waiting time of one day to the project's own settings, so that it counts for everyone who works on it. For all your projects at once, use the line in your own settings that the finding names." };
   if (f.outcome === "wait") return { kind: "no", why: "Too new. Wait until Watch lists it as an update." };
   if (f.check === "tooling") return { kind: "no", why: "This is part of your Claude setup or a command-line tool, not a project. Plugin updates and changed items go through approve, in your own terminal." };
   const m = f.id.match(/^security:(npm|PyPI):(.+)@([^@]+)$/);
@@ -65,7 +67,8 @@ export function route(f: Finding): Route {
   if (f.id.startsWith("cross:")) return { kind: "hand", why: "Ask which websites need access. Leaving one out breaks it." };
   if (f.id.startsWith("html:")) return { kind: "hand", why: "Pick one place and find out who can write that text. Cleaning it can remove formatting that is wanted." };
   if (f.id.startsWith("record:")) return { kind: "hand", why: "Pick one address. Who may see the record is the user's decision, and a wrong check can lock people out." };
-  if (f.id.startsWith("workflow:")) return { kind: "hand", why: f.id.endsWith(":unpinned") ? "Look up the commit that each version stands for in the action's own repository, and check that it belongs to that version. Never guess one." : "A workflow can hold keys and publish things. Agree first who should be able to start it." };
+  if (/^workflow:.*:unpinned$/.test(f.id)) return { kind: "change", change: "pin", why: "Watch looks up the commit that each version stands for now and writes it in, with the version as a comment. The same code keeps running." };
+  if (f.id.startsWith("workflow:")) return { kind: "hand", why: "A workflow can hold keys and publish things. Agree first who should be able to start it." };
   if (f.check === "cloud") return { kind: "no", why: "This is a setting in your cloud account, not a file in a project. Change it there, or in a database migration, and check again." };
   if (/^scripts(?:-start)?:/.test(f.id)) return { kind: "hand", why: "First ask the user whether they added this code. If they did, they can accept it with approve. If not, the site was probably broken into, and taking the code out is only the first step: find out how it got in." };
   if (f.id.startsWith("files:")) return { kind: "hand", why: "The user takes the file off the live site and replaces the keys in it. In the project, only stop it from being published again." };
@@ -82,6 +85,7 @@ export function projects(f: Finding, repos: string[], only?: string): string[] {
   if (only) return repos.filter((r) => r === only);
   const at = f.id.match(/^(?:secret|login|route|workflow|database|front|env|cross|html|record):(.+)$/)?.[1];
   if (at) return repos.filter((r) => at.startsWith(`${r}:`));
+  if (f.id === "waiting:packages") return repos.filter((r) => f.entries?.some((e) => e.startsWith(`${basename(r)} (`) || e.startsWith(`${basename(r)}/`)));
   const names = new Set([...(f.scopes ?? []), ...(f.matches ?? []).map((m) => m.repo), ...(f.id.startsWith("major:") ? [f.item] : [])]);
   return repos.filter((r) => names.has(basename(r)));
 }
@@ -138,8 +142,8 @@ export function findChecks(root: string, files: string[], near: string[]): { ins
       checks.push({ dir: folderOf(m), label, cmd: [pm, "run", s] });
     }
   }
-  const python = [...locks].find((l) => MANAGER[basename(l)] === "uv");
-  if (python && real.some((f) => /(^|\/)(?:test_[^/]+|[^/]+_test)\.py$/.test(f))) checks.push({ dir: folderOf(python), label: "pytest", cmd: ["uv", "run", "--frozen", "pytest"] });
+  const python = [...locks].find((l) => ["uv", "poetry"].includes(MANAGER[basename(l)]));
+  if (python && real.some((f) => /(^|\/)(?:test_[^/]+|[^/]+_test)\.py$/.test(f))) checks.push({ dir: folderOf(python), label: "pytest", cmd: MANAGER[basename(python)] === "uv" ? ["uv", "run", "--frozen", "pytest"] : ["poetry", "run", "pytest"] });
   return { installs: [...locks].map((l) => ({ dir: folderOf(l), label: `install (${l})`, cmd: install(root, l) })), checks, skipped };
 }
 
@@ -161,6 +165,13 @@ export function setVersion(body: string, name: string, to: (range: string) => st
 const PLAIN = /^([~^=v]?)(\d+\.\d+\.\d+[\w.+-]*)$/;
 export const has = (root: string, lock: string, r: Route, version = r.from!) => parseLock(lock, readFileSync(join(root, lock), "utf8")).all.some((p) => p.name.toLowerCase() === r.name!.toLowerCase() && p.version === version);
 
+const versionsIn = (root: string, lock: string, r: Route) => parseLock(lock, readFileSync(join(root, lock), "utf8")).all.filter((p) => p.name.toLowerCase() === r.name!.toLowerCase()).map((p) => p.version);
+/** Writes the lock file again without installing anything. */
+const RELOCK = {
+  npm: ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], pnpm: ["install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"],
+  yarn: ["install", "--mode=update-lockfile", "--no-immutable"], bun: ["install", "--lockfile-only", "--ignore-scripts"],
+};
+
 /** Which packages ask for this one, from an npm lock file. */
 function wantedBy(root: string, lock: string, name: string): string[] {
   const packages = readJson(join(root, lock))?.packages;
@@ -180,11 +191,17 @@ export function applyPackage(root: string, files: string[], r: Route, go: Run): 
     write(f, now); done++;
   }
   for (const lock of locks) {
-    const pm = MANAGER[basename(lock)], cwd = join(root, folderOf(lock));
+    const pm = MANAGER[basename(lock)], cwd = join(root, folderOf(lock)), was = new Set(versionsIn(root, lock, r));
     const tool = (args: string[]): string | null => { const x = go(pm, args, cwd); return x.missing ? `${pm} is not installed here` : x.code === 0 ? null : `${pm} ${args[0]} stopped with an error:\n${lastLines(x)}`; };
     if (pm === "uv") { const e = tool(["lock", "--upgrade-package", `${r.name}==${r.to}`]); if (e) return e; }
-    else if (pm === "npm" || pm === "pnpm") {
-      const relock = () => tool(pm === "npm" ? ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] : ["install", "--lockfile-only", "--ignore-scripts", "--no-frozen-lockfile"]);
+    else if (pm === "poetry") { const e = tool(["update", r.name!, "--lock"]); if (e) return e; }
+    else {
+      if (pm === "yarn") {
+        if (!/^__metadata:/m.test(read(lock))) return `${lock} is from Yarn 1, which can't change a lock file without installing the packages first`;
+        // Yarn keeps these in step only when it installs.
+        if (files.some((f) => /(^|\/)(?:\.pnp\.c?js$|\.yarn\/cache\/)/.test(f))) return "the project keeps Yarn's installed packages in git, so they have to be changed with it";
+      }
+      const relock = () => tool(RELOCK[pm]);
       const manifests = real.filter((f) => basename(f) === "package.json" && nearest(real, folderOf(f), (b) => LOCKS.has(b)) === lock), before = new Map<string, string>();
       for (const f of manifests) {
         const ranges: string[] = [], old = read(f);
@@ -202,9 +219,13 @@ export function applyPackage(root: string, files: string[], r: Route, go: Run): 
         for (const [f, old] of before) write(f, setVersion(old, r.name!, (x) => (older(x) ? `${x.match(PLAIN)![1]}${r.to}` : null)));
         e = relock(); if (e) return e;
       }
-      if (has(root, lock, r) && pm === "npm") { const e = tool(["update", r.name!, "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"]); if (e) return e; }
-    } else return `Watch can't update ${lock} by itself`;
-    if (has(root, lock, r)) { const by = pm === "npm" ? wantedBy(root, lock, r.name!) : []; return `other packages still hold ${r.name} at ${r.from}${by.length ? `: ${by.slice(0, 6).map((x) => quote(x, 120)).join("; ")}` : ""}`; }
+      const deep = pm === "npm" ? ["update", r.name!, "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] : pm === "yarn" ? ["up", "-R", r.name!, "--mode=update-lockfile"] : pm === "bun" ? ["update", r.name!, "--lockfile-only", "--ignore-scripts"] : null;
+      if (deep && has(root, lock, r)) { const e = tool(deep); if (e) return e; }
+    }
+    // A loose range, such as ">=1", lets a package jump to the next major version.
+    const jump = versionsIn(root, lock, r).find((v) => !was.has(v) && isMajor(r.from!, v));
+    if (jump) return `${r.name} would go to ${jump}, a major version`;
+    if (has(root, lock, r)) { const by = pm === "npm" ? wantedBy(root, lock, r.name!) : []; return `${pm === "poetry" ? "the project or " : ""}other packages still hold ${r.name} at ${r.from}${by.length ? `: ${by.slice(0, 6).map((x) => quote(x, 120)).join("; ")}` : ""}`; }
     done++;
   }
   return done ? null : "it isn't pinned in a file Watch can change";
@@ -220,6 +241,8 @@ export interface Fix {
   pr?: string;
   /** The other findings this fix covers, when Watch started it by itself. */
   also?: Finding[];
+  /** What Watch wrote and what it left for a person, when it wasn't a package update. */
+  changed?: Changed;
   /** Set when nobody typed a command for it. */
   alone?: boolean;
 }
@@ -317,10 +340,11 @@ async function plan(n: string, only: string | undefined, get: typeof fetch, say:
   if (r.kind === "no") { say(r.why); return; }
   say(`Project: ${tilde(target(f, only))}`);
   if (r.kind === "package") say(`Change: ${r.name} ${r.from} to ${r.to}`);
+  if (r.kind === "change") for (const e of f.entries ?? []) say(`  ${quote(e, 200)}`);
   if (why) say(why);
   say(r.why);
   if (f.source_url) say(`Source: ${f.source_url}`);
-  say(r.kind === "package" ? "Go ahead: fix start" : "Ask first: agree the change with the user before fix start.");
+  say(r.kind === "package" || r.kind === "change" ? "Go ahead: fix start" : "Ask first: agree the change with the user before fix start.");
 }
 
 /** Where a fix starts: the newest shared version of the project, on a branch of its own. Changes nothing yet, except that git fetches. */
@@ -368,7 +392,7 @@ async function start(n: string, only: string | undefined, extra: string[], go: R
     const repo = readRepo(root), end = f.id.match(/^(?:secret|login|route|workflow|database|front|env|cross|html|record):/) ? f.id.slice(f.id.indexOf(`${project}:`) + project.length) : "";
     const there = r.name ? real(repo.locked).includes(`${r.ecosystem}:${r.name}@${r.from}`) : end ? [...checkSecrets([repo]), ...checkLogins([repo]), ...checkRoutes([repo]), ...checkWorkflows([repo])].some((x) => x.id.endsWith(`${root}${end}`)) : true;
     if (!there) stop(repo.problems.length ? `Could not tell whether ${baseBranch} still has this: ${repo.problems.join(", ")}.` : `The newest ${baseBranch} doesn't have this problem. Your folder may be behind it, or the change isn't shared yet.`);
-    const near = r.name ? repo.files.filter((x) => (LOCKS.has(basename(x)) && !isSample(x) && has(root, x, r)) || (r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x))) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename(project)).map((m) => m.file))];
+    const near = r.name ? repo.files.filter((x) => (LOCKS.has(basename(x)) && !isSample(x) && has(root, x, r)) || (r.ecosystem === "PyPI" && /(^|\/)requirements[\w.-]*\.txt$/.test(x))) : r.change === "wait" ? repo.files.filter((x) => LOCKS.has(basename(x)) && !isSample(x)) : [...new Set((f.matches ?? []).filter((m) => m.repo === basename(project)).map((m) => m.file))];
     const found = findChecks(root, repo.files, near);
     const fix: Fix = { name, finding: f, project, dir, prefix, branch, base, baseBranch, github, auto: false, installs: found.installs, checks: [...found.checks, ...extra.map((c) => ({ dir: "", label: c, cmd: [c], shell: true }))], skipped: found.skipped, before: {}, locked: real(repo.locked), scripts: installScripts(root, repo.files), started: new Date().toISOString() };
     say(`Working in ${tilde(root)}, on ${branch}, from ${baseBranch} at ${base.slice(0, 7)}.\nThe project's checks before the fix:`);
@@ -381,6 +405,13 @@ async function start(n: string, only: string | undefined, extra: string[], go: R
       const why = applyPackage(root, repo.files, r, go);
       if (why) { gitIn(go, dir).must("reset", "-q", "--hard", base); say(`Not changed by itself: ${why}.\nMake the change by hand in that folder, after agreeing it with the user. Then: fix test ${name}`); }
       else { fix.auto = true; fix.now = nowAt(root, r); say(`Updated ${r.name} to ${fix.now}. Next: fix test ${name}`); }
+    } else if (r.kind === "change") {
+      const x = r.change === "pin" ? pinActions(repo, go) : await addWaiting(repo, go);
+      for (const l of x.left) say(`Left as it is: ${quote(l, 240)}`);
+      if (!x.done.length) stop("Watch changed nothing, because each of these needs your decision.");
+      fix.auto = true; fix.changed = x;
+      for (const d of x.done) say(`Changed: ${quote(d, 240)}`);
+      say(`Next: fix test ${name}`);
     } else say(`${r.why}\nMake the change in that folder. Then: fix test ${name}`);
     save(fix);
   } catch (e) { undo(); throw e; }
@@ -428,6 +459,12 @@ export async function check(fix: Fix, go: Run, f: typeof fetch, say: (s: string)
   const left = real(repo.locked);
   for (const r of [fix.finding, ...(fix.also ?? [])].map(route)) if (r.name && left.includes(`${r.ecosystem}:${r.name}@${r.from}`)) stop(`${r.name} ${r.from} is still there.`);
 
+  if (fix.changed) {
+    // The same check that found it looks again.
+    const again = route(fix.finding).change === "pin" ? checkWorkflows([repo]).find((x) => x.id.endsWith(":unpinned")) : (await checkCooldown([repo])).find((x) => x.id === "waiting:packages"), open = again?.entries?.length ?? 0;
+    if (open > fix.changed.left.length) stop("Watch's own check still finds what this was meant to fix.");
+  }
+
   say("The project's checks after the fix:");
   const after = runChecks(fix, "after", go, say), bad = worse(fix.before, after);
   tidy(fix, go);
@@ -439,12 +476,21 @@ export async function check(fix: Fix, go: Run, f: typeof fetch, say: (s: string)
   return 0;
 }
 
+const WHY = {
+  pin: "Each action now names the exact commit that its version stood for when this was prepared, so the same code keeps running and nobody can swap it. Updates no longer arrive by themselves: Dependabot and Renovate can propose them, and read the version in the comment. If an action had already been tampered with, this keeps that code, so look at the release if you have a doubt.",
+  wait: "New package versions now wait a day before anyone who works on this project installs them, because most stolen packages are found within hours. An urgent fix waits too. Everyone, and the build server, needs a version of the package manager that knows the setting: npm 11.10, pnpm 10.16, Yarn 4.10, Bun 1.3, uv 0.9.17 or Poetry 2.4. An older uv or Yarn stops with an error, and the others may ignore it.",
+};
+
 export function prBody(fix: Fix, note: string | undefined, files: string[], added: string[], removed: string[]): string {
   const f = fix.finding, t = fix.tested!, repo = basename(fix.project), every = [f, ...(fix.also ?? [])], out = ["## What this fixes", ""];
   if (every.length === 1) out.push(`${quote(f.item, 140)}: ${quote(f.change, 400)}`, ...(f.source_url ? ["", `Source: ${f.source_url}`] : []));
   else out.push("| Package | Fixed in | Problem |", "| --- | --- | --- |", ...every.map((x) => `| ${quote(x.item, 140)} | ${quote(x.available, 60)} | ${quote(x.change, 200)}${x.source_url ? ` ([source](${x.source_url}))` : ""} |`));
   const where = (f.matches ?? []).filter((m) => m.repo === repo).slice(0, 10);
   if (where.length) out.push("", `Found in: ${where.map((m) => `${quote(m.file, 160)}:${m.line}`).join(", ")}`);
+  if (fix.changed) {
+    out.push("", "## What changed", "", ...fix.changed.done.map((x) => `- ${quote(x, 240)}`), "", WHY[route(f).change!]);
+    if (fix.changed.left.length) out.push("", "Left as they are:", "", ...fix.changed.left.map((x) => `- ${quote(x, 240)}`));
+  }
   if (note) out.push("", note.trim());
   if (added.length || removed.length) {
     const some = (xs: string[]) => xs.slice(0, 30).map((x) => quote(x.replace(/^\w+:/, ""), 100)).join(", ") + (xs.length > 30 ? `, and ${xs.length - 30} more` : "");
@@ -467,7 +513,7 @@ const tested = (fix: Fix) => fix.checks.some((c) => /(^|: )test$|^pytest$/.test(
 export function pullRequest(fix: Fix, title: string | undefined, note: string | undefined, go: Run, say: (s: string) => void): void {
   if (fix.pr) stop(`It has a pull request already: ${fix.pr}`);
   const g = own(fix, go), r = route(fix.finding), t = fix.tested ?? stop(`Test it first: fix test ${fix.name}`);
-  const head = title ?? (fix.auto && fix.also?.length ? `Update ${fix.also.length + 1} packages with known vulnerabilities` : fix.auto ? `Update ${r.name} from ${r.from} to ${fix.now ?? r.to}` : stop('Give it a title: --title "..."'));
+  const head = title ?? (fix.auto && fix.also?.length ? `Update ${fix.also.length + 1} packages with known vulnerabilities` : fix.changed ? (r.change === "pin" ? "Fix the versions of outside GitHub Actions" : "Wait a day before installing new package versions") : fix.auto ? `Update ${r.name} from ${r.from} to ${fix.now ?? r.to}` : stop('Give it a title: --title "..."'));
   if (worse(fix.before, t.after).length) stop(`Worked before the fix and doesn't now: ${worse(fix.before, t.after).join(", ")}. Nothing was pushed.`);
   if (g.must("symbolic-ref", "--short", "HEAD") !== fix.branch) stop(`The folder is no longer on ${fix.branch}.`);
   if (g.maybe("diff", "--quiet") === null || g.must("ls-files", "--others", "--exclude-standard") || g.must("write-tree") !== t.tree) stop(`Something changed after the test. Run it again: fix test ${fix.name}`);
@@ -500,7 +546,7 @@ export function pullRequest(fix: Fix, title: string | undefined, note: string | 
   const link = made.out.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0];
   if (made.code !== 0 || !link) return stop(`The branch ${fix.branch} was pushed, but the pull request could not be opened:\n${lastLines(made)}`);
   fix.pr = link; save(fix);
-  notePull(link, fix.project, [fix.finding, ...(fix.also ?? [])], fix.alone);
+  notePull(link, fix.project, [fix.finding, ...(fix.also ?? [])], fix.alone, fix.changed ? r.change : fix.auto ? "package" : "hand", g.must("rev-parse", "HEAD"));
   say(`${draft ? "Draft pull request" : "Pull request"}: ${link}\nMerging is up to the user. Afterwards: fix drop ${fix.name}`);
 }
 

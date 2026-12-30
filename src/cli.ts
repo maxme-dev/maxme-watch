@@ -8,7 +8,7 @@ import { approve, hide, refusal } from "./approve.js";
 import { CLIS, TOOL_SOURCE } from "./clis.js";
 import { cloudName, CLOUDS, findCloud } from "./cloud.js";
 import { fix, run, Stop } from "./fix.js";
-import { loadHistory, saveHistory, settle } from "./history.js";
+import { loadHistory, results, saveHistory, settle } from "./history.js";
 import { logName, putTotals, sendLog, totals, unsafe } from "./log.js";
 import { getText } from "./net.js";
 import { savePage } from "./page.js";
@@ -58,6 +58,7 @@ const HELP = `MAXME Watch: what changed under your Claude setup and projects.
                            brought up to date after each check. Off to begin with
   log now                  bring it up to date now
   totals [--into <file>]   what was found and fixed, as numbers only
+  results                  how the pull requests did, for each kind of fix
   fix list, fix drop [<name>]
                            list the copies, or remove one
 
@@ -176,6 +177,7 @@ async function main([cmd, ...args]: string[]): Promise<number> {
       const sent = loadHistory()?.sent;
       console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}, as ${cfg.log.name}.${sent ? `\n${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxme-watch:approve log <owner/name>"); return 0;
     }
+    case "results": { const h = loadHistory(); if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; } const now = settle(h, run); saveHistory(now); process.stdout.write(results(now)); return 0; }
     case "totals": {
       let h = loadHistory();
       if (!h) { console.error("Nothing has been checked yet. Run a check first."); return 1; }

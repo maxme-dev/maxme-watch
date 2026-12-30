@@ -1,0 +1,543 @@
+{
+ "watch": "0.16.0",
+ "date": "2026-12-30",
+ "tools": {
+  "bun": "1.4.5",
+  "uv": "0.11.32",
+  "pnpm": "10.28.0",
+  "npm": "11.21.3",
+  "yarn": "4.19.0",
+  "poetry": "2.4.3"
+ },
+ "rows": [
+  {
+   "feature": "GitHub Actions",
+   "fixed": 19,
+   "toFix": 19,
+   "left": 13,
+   "toLeave": 13,
+   "wrong": 0,
+   "skipped": 0,
+   "pass": true
+  },
+  {
+   "feature": "Waiting time",
+   "fixed": 9,
+   "toFix": 9,
+   "left": 6,
+   "toLeave": 6,
+   "wrong": 0,
+   "skipped": 0,
+   "pass": true
+  },
+  {
+   "feature": "Package updates",
+   "fixed": 12,
+   "toFix": 12,
+   "left": 12,
+   "toLeave": 12,
+   "wrong": 0,
+   "skipped": 0,
+   "pass": true
+  }
+ ],
+ "cases": [
+  {
+   "feature": "GitHub Actions",
+   "name": "a version and a branch with one name",
+   "want": "leave",
+   "got": "right",
+   "say": "acme/tool@both: it is the name of a version and of a branch, and they differ"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "already fixed",
+   "want": "leave",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "container image",
+   "want": "leave",
+   "got": "right",
+   "say": "docker://alpine:3.20: it isn't a version in a GitHub repository"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "exact version",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "folder inside a repository",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "follows a branch",
+   "want": "leave",
+   "got": "right",
+   "say": "acme/tool@main: it follows a branch, so which version to stay on is your choice"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "GitHub's own",
+   "want": "leave",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "in a comment",
+   "want": "leave",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "in a test example",
+   "want": "leave",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "in quotes",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "in the project itself",
+   "want": "leave",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "keeps a comment",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: astral-sh/setup-uv@v6",
+   "want": "fix",
+   "got": "right",
+   "say": "# v6.8.0"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: aws-actions/configure-aws-credentials@v4",
+   "want": "fix",
+   "got": "right",
+   "say": "# v4.3.1"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: codecov/codecov-action@v5",
+   "want": "fix",
+   "got": "right",
+   "say": "# v5.5.5"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: docker/build-push-action@v6",
+   "want": "fix",
+   "got": "right",
+   "say": "# v6.19.2"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: docker/login-action@v3",
+   "want": "fix",
+   "got": "right",
+   "say": "# v3.7.0"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: oven-sh/setup-bun@v2",
+   "want": "fix",
+   "got": "right",
+   "say": "# v2.2.0"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: peter-evans/create-pull-request@v7",
+   "want": "fix",
+   "got": "right",
+   "say": "# v7.0.11"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: pnpm/action-setup@v4",
+   "want": "fix",
+   "got": "right",
+   "say": "# v4.3.0"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: ruby/setup-ruby@v1",
+   "want": "leave",
+   "got": "right",
+   "say": "ruby/setup-ruby@v1: it follows a branch, so which version to stay on is your choice"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "live: softprops/action-gh-release@v2",
+   "want": "fix",
+   "got": "right",
+   "say": "# v2.6.2"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "major version",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "needs its version name",
+   "want": "leave",
+   "got": "right",
+   "say": "slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v4: it only works with its version name, by its own design"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "replaces an old version comment",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "repository that is gone",
+   "want": "leave",
+   "got": "right",
+   "say": "gone/tool@v4: its repository could not be read"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "shared workflow",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "short commit",
+   "want": "leave",
+   "got": "right",
+   "say": "acme/tool@aaaaaaa: its repository has no version with that name"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "the newest exact name wins",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "the project's own action file",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "version that doesn't exist",
+   "want": "leave",
+   "got": "right",
+   "say": "acme/tool@v9: its repository has no version with that name"
+  },
+  {
+   "feature": "GitHub Actions",
+   "name": "version without numbers",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "bun: a loose range would jump a major version",
+   "want": "leave",
+   "got": "right",
+   "say": "left would go to 2.0.0, a major version"
+  },
+  {
+   "feature": "Package updates",
+   "name": "bun: another package brings it in",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "bun: another package holds the old one",
+   "want": "leave",
+   "got": "right",
+   "say": "other packages still hold left at 1.2.0"
+  },
+  {
+   "feature": "Package updates",
+   "name": "bun: the project lists it",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "npm: a loose range would jump a major version",
+   "want": "leave",
+   "got": "right",
+   "say": "left would go to 2.0.0, a major version"
+  },
+  {
+   "feature": "Package updates",
+   "name": "npm: another package brings it in",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "npm: another package holds the old one",
+   "want": "leave",
+   "got": "right",
+   "say": "other packages still hold left at 1.2.0: holder 1.0.0 wants 1.2.0"
+  },
+  {
+   "feature": "Package updates",
+   "name": "npm: the project lists it",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "pnpm: another package holds the old one",
+   "want": "leave",
+   "got": "right",
+   "say": "other packages still hold left at 1.2.0"
+  },
+  {
+   "feature": "Package updates",
+   "name": "pnpm: the project lists it",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "poetry: a loose range would jump a major version",
+   "want": "leave",
+   "got": "right",
+   "say": "left would go to 2.0.0, a major version"
+  },
+  {
+   "feature": "Package updates",
+   "name": "poetry: another package brings it in",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "poetry: another package holds the old one",
+   "want": "leave",
+   "got": "right",
+   "say": "the project or other packages still hold left at 1.2.0"
+  },
+  {
+   "feature": "Package updates",
+   "name": "poetry: the project lists it",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "uv: a loose range, held to the exact fix",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "uv: another package brings it in",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "uv: another package holds the old one",
+   "want": "leave",
+   "got": "right",
+   "say": "uv lock stopped with an error:\n     warning: The UV_NATIVE_TLS environment variable is deprecated and will be removed in a future release. Use UV_SYSTEM_CERTS instead.\n     Using CPython 3.13.18 interpreter at: /usr/local/bin/python3\n     × No solution found when resolving dependencies:\n     ╰─▶ Because all versions of holder depend on left==1.2.0 and left==1.2.3, we\n     can conclude that all ver"
+  },
+  {
+   "feature": "Package updates",
+   "name": "uv: the project lists it",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "yarn 1: can't change only the lock file",
+   "want": "leave",
+   "got": "right",
+   "say": "yarn.lock is from Yarn 1, which can't change a lock file without installing the packages first"
+  },
+  {
+   "feature": "Package updates",
+   "name": "yarn: a loose range would jump a major version",
+   "want": "leave",
+   "got": "right",
+   "say": "left would go to 2.0.0, a major version"
+  },
+  {
+   "feature": "Package updates",
+   "name": "yarn: another package brings it in",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Package updates",
+   "name": "yarn: another package holds the old one",
+   "want": "leave",
+   "got": "right",
+   "say": "other packages still hold left at 1.2.0"
+  },
+  {
+   "feature": "Package updates",
+   "name": "yarn: installed packages kept in git",
+   "want": "leave",
+   "got": "right",
+   "say": "the project keeps Yarn's installed packages in git, so they have to be changed with it"
+  },
+  {
+   "feature": "Package updates",
+   "name": "yarn: the project lists it",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "bun: table is there",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "npm: a shorter wait, set on purpose",
+   "want": "leave",
+   "got": "right",
+   "say": "package-lock.json: it waits only 12 hours, less than a day"
+  },
+  {
+   "feature": "Waiting time",
+   "name": "npm: already waits",
+   "want": "leave",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "npm: no setting",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "npm: settings file that git leaves out",
+   "want": "leave",
+   "got": "right",
+   "say": ".npmrc: git leaves this file out, so the setting would reach nobody else"
+  },
+  {
+   "feature": "Waiting time",
+   "name": "npm: settings file without a last line break",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "pnpm: no workspace file",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "pnpm: switched off",
+   "want": "leave",
+   "got": "right",
+   "say": "pnpm-lock.yaml: waiting is switched off"
+  },
+  {
+   "feature": "Waiting time",
+   "name": "pnpm: workspace file with other settings",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "poetry: no settings file",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "uv: no table",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "uv: table with other settings",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "uv: would move a package that is already there",
+   "want": "leave",
+   "got": "right",
+   "say": "uv.lock: it would also change package versions"
+  },
+  {
+   "feature": "Waiting time",
+   "name": "yarn: no setting",
+   "want": "fix",
+   "got": "right",
+   "say": ""
+  },
+  {
+   "feature": "Waiting time",
+   "name": "yarn: version of Yarn unknown",
+   "want": "leave",
+   "got": "right",
+   "say": "yarn.lock: the version of yarn is unknown, and only 4.10.0 or later knows this setting"
+  }
+ ]
+}

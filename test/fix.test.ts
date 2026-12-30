@@ -34,7 +34,7 @@ const registry = (versions: Record<string, { deprecated?: string }>, unsafe: str
 }) as unknown as typeof fetch;
 
 /** A project with an origin that looks like GitHub, a pretend npm, and a pretend gh. Git is real. */
-function world(o: { files?: Record<string, string>; script?: (name: string, cwd: string) => Ran; visibility?: string; me?: string; npm?: (args: string[], cwd: string) => Ran | undefined } = {}) {
+function world(o: { files?: Record<string, string>; script?: (name: string, cwd: string) => Ran; visibility?: string; me?: string; /** What an action's repository answers. */ refs?: string; npm?: (args: string[], cwd: string) => Ran | undefined } = {}) {
   const project = folder({ "package.json": manifest("^1.2.0"), "package-lock.json": lock("1.2.0"), "app.js": "1\n", ...o.files }), origin = folder({});
   git(origin, "init", "-q", "--bare", "-b", "main");
   git(project, "init", "-q", "-b", "main"); git(project, "config", "user.name", "T"); git(project, "config", "user.email", "t@example.com");
@@ -42,6 +42,7 @@ function world(o: { files?: Record<string, string>; script?: (name: string, cwd:
   const calls: { cmd: string; args: string[]; input?: string }[] = [], said: string[] = [];
   const run: Run = (cmd, args, cwd, input, shell) => {
     calls.push({ cmd, args, input });
+    if (cmd === "git" && args[0] === "ls-remote" && args.at(-1)!.startsWith("https://")) return ok(o.refs);
     if (cmd === "git") {
       const r = spawnSync("git", args, { cwd, encoding: "utf8", input: "" });
       return { ...ok(args[0] === "remote" ? "https://github.com/acme/app.git" : r.stdout + r.stderr), code: r.status };
@@ -240,4 +241,29 @@ test("fix: a public project never gets an email address it didn't have", async (
     if (email) { assert.equal(r.code, 0); assert.equal(git(w.project, "log", "-1", "--format=%ae %ce", "watch/left-1.2.3"), `${email} ${email}`); }
     else { assert.match(r.error, /no-reply address/); assert.equal(git(w.project, "rev-parse", "watch/left-1.2.3"), git(w.project, "rev-parse", "main")); assert.ok(!lastPr(w)); }
   }
+});
+
+test("fix: outside GitHub Actions get their commit, through to the pull request", async () => {
+  const sha = "a".repeat(40), at = ".github/workflows/ci.yml", flow = "on: push\njobs:\n  a:\n    steps:\n      - uses: acme/tool@v4\n      - uses: acme/tool@main\n";
+  const w = world({ files: { [at]: flow }, refs: `${sha}\trefs/tags/v4\n${"b".repeat(40)}\trefs/heads/main\n`, visibility: "PUBLIC" });
+  w.found(finding({ id: `workflow:${w.project}:unpinned`, check: "code", item: "GitHub Actions in app", outcome: "notice", action: "review", entries: ["acme/tool@main", "acme/tool@v4"], matches: [{ repo: w.name, file: at, line: 5, kind: "config" }] }));
+  await w.go(["plan", "1"]); assert.match(w.said.at(-1)!, /Go ahead/);
+  assert.equal((await w.go(["start", "1"])).code, 0); assert.match(w.said.join("\n"), /Left as it is: acme\/tool@main: it follows a branch/);
+  assert.equal((await w.go(["test"])).code, 0); assert.equal((await w.go(["pr"])).code, 0);
+  const pr = lastPr(w)!, title = pr.args[pr.args.indexOf("--title") + 1];
+  assert.equal(title, "Fix the versions of outside GitHub Actions"); assert.ok(!pr.args.includes("--draft"));
+  assert.match(pr.input!, /acme\/tool@v4: v4, commit aaaaaaaaaaaa/); assert.match(pr.input!, /Left as they are:\n\n- acme\/tool@main/);
+  assert.equal(readFileSync(join(w.project, at), "utf8"), flow, "the person's own folder stays as it was");
+});
+
+test("fix: when every action needs a decision, nothing is left behind", async () => {
+  const w = world({ files: { ".github/workflows/ci.yml": "on: push\njobs:\n  a:\n    steps:\n      - uses: acme/tool@main\n" }, refs: `${"b".repeat(40)}\trefs/heads/main\n` });
+  w.found(finding({ id: `workflow:${w.project}:unpinned`, check: "code", item: "GitHub Actions in app", outcome: "notice", action: "review" }));
+  assert.match((await w.go(["start", "1"])).error, /changed nothing/);
+  assert.equal(git(w.project, "branch", "--list", "watch/*"), "");
+});
+
+test("fix: a waiting time belongs to the projects that the finding names", () => {
+  const f = finding({ id: "waiting:packages", outcome: "notice", entries: ["a (npm): no waiting time is set", "b/web (pnpm): x"] });
+  assert.deepEqual(projects(f, ["/x/a", "/x/ab", "/y/b"]), ["/x/a", "/y/b"]);
 });
