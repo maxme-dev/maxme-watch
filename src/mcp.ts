@@ -3,7 +3,7 @@ import { sha, isObject } from "./util.js";
 import type { Fetch } from "./net.js";
 
 /** The version of Watch. */
-export const VERSION = "0.19.0";
+export const VERSION = "0.20.0";
 const MODERN = "2026-07-28", LEGACY = "2025-06-18", CLIENT = { name: "maxwatch", version: VERSION }, LIMIT = 8 * 1024 * 1024;
 export type ToolList = { ok: true; tools: Record<string, string>; hash: string } | { ok: false; why: "signin" | "failed"; error: string };
 type Reply = { status: number; body?: Record<string, unknown>; session?: string };

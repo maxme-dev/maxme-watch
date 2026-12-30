@@ -19,7 +19,15 @@ Installed as `maxme-watch@maxme-watch`? Keep that marketplace, and use its name,
 
 That covers every project. To use it in one project only, run the second line in that project's folder with `--scope local`. It needs Claude Code, Node 20 or later, and git. The automatic tests run on Linux and macOS. Windows is untested.
 
-Then restart Claude Code and run `/maxwatch:check`. The first check records what you have now as the starting point.
+Then restart Claude Code. In its first reply, Claude offers to run the first check. It does so in at most three sessions. You can also type `/maxwatch:check` yourself.
+
+### The first check
+
+1. **Your projects.** Claude suggests up to four projects you used Claude Code in, the current one first. The list comes from Claude Code's own settings; Watch doesn't search your computer. You choose, or name another folder. Nothing is added without your answer.
+2. **The check.** It changes nothing and records what you have now as the starting point.
+3. **The first result.** At most three problems, one of each kind in a project. Everything else is in the full report. If something could not be checked, it says so.
+4. **A first fix, if Watch can make one.** You type `/maxwatch:fix` and its number. That needs GitHub's command-line tool, `gh`, signed in as you, and Watch says so before it starts. That sign-in reaches all your repositories. Watch only touches the projects you add. Without it, the fix stays on your computer.
+5. **The daily check,** if you want it.
 
 It runs in Claude Code on your computer. In claude.ai chat it can't see your setup.
 
@@ -256,7 +264,9 @@ Watch has no server, so it sends no email or push message. There are four ways t
 
 - a plugin, skill, MCP server, hook or file that runs by itself changed since you last accepted it, with a count of those that gained new powers
 - the last check found a remote MCP server with changed tools, or a security finding, that is still open
-- the last full check was over a week ago, or there hasn't been one
+- the last full check was over a week ago
+
+Before your first check, the line says so instead, and Claude also offers to run it. After three sessions it stops.
 
 When there is nothing to say, it stays silent. This line comes from files on your computer; showing it sends nothing.
 
