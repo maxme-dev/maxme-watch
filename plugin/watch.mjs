@@ -216,18 +216,18 @@ async function advisories(packages, pickFix2, f = fetch) {
       if (x?.next_page_token) incomplete = "osv.dev has more advisories than were read";
     });
   }
-  const ids = [...new Set(hits.map((h) => h.id))], details = /* @__PURE__ */ new Map();
+  const ids = [...new Set(hits.map((h) => h.id))], details2 = /* @__PURE__ */ new Map();
   let next = 0;
   await Promise.all(Array.from({ length: 8 }, async () => {
     while (next < ids.length) {
       const id = ids[next++];
       const r = await getJson(`https://api.osv.dev/v1/vulns/${encodeURIComponent(id)}`, {}, f);
-      if (r.ok) details.set(id, r.value);
+      if (r.ok) details2.set(id, r.value);
       else incomplete = "details of some advisories could not be read";
     }
   }));
   for (const { p, id } of hits) {
-    const d = details.get(id);
+    const d = details2.get(id);
     if (d?.withdrawn) continue;
     const fixes = (d?.affected ?? []).filter((a) => a.package?.name?.toLowerCase() === p.name.toLowerCase()).flatMap((a) => a.ranges ?? []).filter((r) => r.type !== "GIT").flatMap((r) => r.events ?? []).map((e) => e.fixed).filter((x) => Boolean(x));
     const key3 = `${p.ecosystem}:${p.name}@${p.version}`, all2 = found.get(key3) ?? [];
@@ -601,7 +601,7 @@ var LABEL = /^(?:Feature|Update|Fix|Announcement|Deprecat\w+)(?:\s*·.*)?\s*$/;
 var MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 function parseMarkdown(md, page2) {
   if (/^\s*<(!doctype|html)/i.test(md)) return null;
-  const out = [], link2 = /^https:\/\/(developers\.openai|platform\.claude)\.com\//.test(page2) ? page2.replace(/\.md$/, "") : page2;
+  const out = [], link = /^https:\/\/(developers\.openai|platform\.claude)\.com\//.test(page2) ? page2.replace(/\.md$/, "") : page2;
   let year, date, block = [], code = false;
   const flush = () => {
     if (date) {
@@ -619,7 +619,7 @@ ${l}`;
       }
       for (const raw of items) {
         const lines = raw.trim().split("\n"), body = strip(raw), text5 = strip((LABEL.test(lines[0]) ? lines.slice(1) : lines).join("\n"));
-        if (body) out.push({ title: (text5 || body).match(/^.{20,}?[.!?](?=\s|$)/)?.[0] ?? (text5 || body), link: link2, date, body, names: apiNames(raw), short: true });
+        if (body) out.push({ title: (text5 || body).match(/^.{20,}?[.!?](?=\s|$)/)?.[0] ?? (text5 || body), link, date, body, names: apiNames(raw), short: true });
       }
     }
     block = [];
@@ -987,8 +987,8 @@ function guards(code, path) {
     open3.push(paths);
     return "";
   });
-  const named = /pathname\s*\??\.\s*(?:startsWith|match|includes)\(\s*["'`/]|pathname\s*[!=]==?\s*["'`]/.test(rest);
-  return open3.length && !named ? !open3.some(hits) : hits(rest);
+  const named2 = /pathname\s*\??\.\s*(?:startsWith|match|includes)\(\s*["'`/]|pathname\s*[!=]==?\s*["'`]/.test(rest);
+  return open3.length && !named2 ? !open3.some(hits) : hits(rest);
 }
 function covers(body, path) {
   const code = uncomment2(body);
@@ -1383,10 +1383,10 @@ function uv(texts) {
 }
 async function waiting(tool, dir, version) {
   const home2 = homedir3(), conf = process.env.XDG_CONFIG_HOME || join4(home2, ".config"), support = join4(home2, "Library/Application Support"), here = (f) => text2(join4(dir, f)), none = "no waiting time is set", off = "waiting is switched off";
-  let named;
+  let named2;
   try {
     const p = readJson(join4(dir, "package.json"))?.packageManager;
-    named = typeof p === "string" && p.startsWith(`${tool}@`) ? p.match(/\d+\.\d+\.\d+/)?.[0] : void 0;
+    named2 = typeof p === "string" && p.startsWith(`${tool}@`) ? p.match(/\d+\.\d+\.\d+/)?.[0] : void 0;
   } catch {
   }
   const rows = (texts, key3) => {
@@ -1413,7 +1413,7 @@ async function waiting(tool, dir, version) {
       return v && !atLeast(v, "11.10.0") ? { gap: `a waiting time is set, but npm ${v} is too old to know it (11.10 or later does)` } : both(state, exempt(tool, rows(files, "min-release-age-exclude")));
     }
     case "pnpm": {
-      const v = named ?? await version("pnpm"), eleven = atLeast(v, "11.0.0"), space = here("pnpm-workspace.yaml");
+      const v = named2 ?? await version("pnpm"), eleven = atLeast(v, "11.0.0"), space = here("pnpm-workspace.yaml");
       const yaml = [space, ...eleven || !v ? [text2(join4(conf, "pnpm/config.yaml")), text2(join4(home2, "Library/Preferences/pnpm/config.yaml"))] : []];
       const rc = eleven ? [] : [here(".npmrc"), text2(join4(home2, ".npmrc")), text2(join4(conf, "pnpm/rc")), text2(join4(home2, "Library/Preferences/pnpm/rc"))];
       const set = setting(yaml, /^minimumReleaseAge[ \t]*:[ \t]*([^#\n]*)/m) ?? rows(rc, "minimum-release-age")[0], strict = setting(yaml, /^minimumReleaseAgeStrict[ \t]*:[ \t]*([^#\n]*)/m);
@@ -1427,7 +1427,7 @@ async function waiting(tool, dir, version) {
     }
     case "yarn": {
       if (!/^__metadata:/m.test(here("yarn.lock"))) return { gap: "Yarn 1 can't wait" };
-      const files = [here(".yarnrc.yml"), text2(join4(home2, ".yarnrc.yml"))], set = setting(files, /^npmMinimalAgeGate[ \t]*:[ \t]*([^#\n]*)/m), v = named ?? files[0].match(/^yarnPath:.*yarn-(\d+\.\d+\.\d+)/m)?.[1];
+      const files = [here(".yarnrc.yml"), text2(join4(home2, ".yarnrc.yml"))], set = setting(files, /^npmMinimalAgeGate[ \t]*:[ \t]*([^#\n]*)/m), v = named2 ?? files[0].match(/^yarnPath:.*yarn-(\d+\.\d+\.\d+)/m)?.[1];
       const state = set === void 0 ? atLeast(v, "4.15.0") ? {} : { gap: none } : judge(length(set, MINUTE), off);
       if (state.gap === off || state.gap === none) return state;
       if (v && !atLeast(v, "4.10.0")) return { gap: `a waiting time is set, but Yarn ${v} is too old to know it (4.10 or later does)` };
@@ -1658,7 +1658,7 @@ ${before}` : addLine(before, set.line, "table" in set ? set.table : void 0));
 import { basename as basename3, join as join7 } from "node:path";
 
 // src/mcp.ts
-var VERSION = "0.17.0";
+var VERSION = "0.18.0";
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
 var CLIENT = { name: "maxme-watch", version: VERSION };
@@ -1908,9 +1908,9 @@ function summary(s, path) {
   const rated = s.findings.map((f, i) => ({ f, n: i + 1 })).filter((x) => x.f.rating && x.f.outcome !== "ignore");
   const gap = missed(s);
   if (!rated.length) return gap ? [gap, ""] : [];
-  const count = BANDS.map((b) => `${b.title}: ${rated.filter((x) => bandOf(x.f.rating.score) === b).length}`);
+  const count2 = BANDS.map((b) => `${b.title}: ${rated.filter((x) => bandOf(x.f.rating.score) === b).length}`);
   const top = [...rated].sort((a, b) => b.f.rating.score - a.f.rating.score || a.n - b.n).slice(0, 5);
-  return [...gap ? [gap, ""] : [], `Scores: ${count.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating.score}: ${quote(f.item, 100)} (finding ${n})`), ...path ? ["", `The whole report as a page: ${path}`] : [], ""];
+  return [...gap ? [gap, ""] : [], `Scores: ${count2.join(", ")}. A score says how soon to look, not that something can be attacked.`, "", "First to look at:", ...top.map(({ f, n }) => `- ${f.rating.score}: ${quote(f.item, 100)} (finding ${n})`), ...path ? ["", `The whole report as a page: ${path}`] : [], ""];
 }
 var CSS = `:root{color-scheme:light dark;--bg:#fff;--ink:#000;--muted:#5c5c5c;--line:#d6d6d6;--fill:#f2f2f2;--brand:#e4002b;--accent:#e4002b;--now:#b81d28;--now-bg:#fdeced;--week:#855900;--week-bg:#fdf3dc}
 @media(prefers-color-scheme:dark){:root{--bg:#0e0e0e;--ink:#f4f4f4;--muted:#a9a9a9;--line:#3a3a3a;--fill:#1b1b1b;--accent:#ff4d63;--now:#ff8b84;--now-bg:#3a1517;--week:#e3b341;--week-bg:#33260a}}
@@ -1961,8 +1961,8 @@ function item(f, n) {
   if (f.next) rows.push([f.outcome === "unknown" ? "Next" : "Fix", esc(f.next, 600)]);
   if (f.outcome !== "unknown") rows.push(["Who", esc(WHO[who(f)](n))]);
   if (f.confidence) rows.push(["How sure", f.confidence === "low" ? "Less certain. Check it before acting" : f.advisory ? "The version matches. Whether your project uses the affected part isn't checked" : "The pattern matches"]);
-  const link2 = safeLink(f.source_url);
-  if (link2) rows.push(["Source", `<a href="${link2.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(link2, 200)}</a>`]);
+  const link = safeLink(f.source_url);
+  if (link) rows.push(["Source", `<a href="${link.replace(/&/g, "&amp;")}" rel="noreferrer">${esc(link, 200)}</a>`]);
   return `<details><summary>${mark(f) || "<span></span>"}<span class="name">${esc(f.item, 140)} <span class="dim">(${n})</span><span class="fix">${esc(short(f), 200)}</span></span>${tag(f)}</summary><div><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></div></details>`;
 }
 function page(s, autos = []) {
@@ -2150,11 +2150,11 @@ function results(h) {
       continue;
     }
     const about2 = merged.flatMap((p) => p.keys).flatMap((k) => h.problems[k] ? [h.problems[k]] : []), back = about2.filter((p) => p.back).length, gone = about2.filter((p) => p.how === "fixed" && !p.back).length;
-    const days = merged.flatMap((p) => p.opened && p.ended ? [(Date.parse(p.ended) - Date.parse(p.opened)) / 864e5] : []).sort((a, b) => a - b), share = ended ? (merged.length - edited) / ended : 0;
+    const days = merged.flatMap((p) => p.opened && p.ended ? [(Date.parse(p.ended) - Date.parse(p.opened)) / 864e5] : []).sort((a, b) => a - b), share2 = ended ? (merged.length - edited) / ended : 0;
     out.push(`${NAMES[by]}: ${all2.length} opened, ${merged.length} merged${edited ? ` (${edited} after more commits)` : ""}, ${closed} closed without merging, ${all2.length - ended} open`);
     if (about2.length) out.push(`  After merging: ${gone} of ${about2.length} problems confirmed gone, ${back} came back`);
     if (days.length) out.push(`  Half were merged within ${Math.max(1, Math.ceil(days[Math.floor((days.length - 1) / 2)]))} days`);
-    if (by !== "hand") out.push(`  ${ended < GOAL.ended ? `Too early to judge: ${ended} of the ${GOAL.ended} finished pull requests it takes` : share >= GOAL.merged && !back ? "Meets the goal" : `Misses the goal: ${Math.round(share * 100)}% merged as Watch wrote them, ${back} came back. Goal: ${GOAL.merged * 100}% and none`}`);
+    if (by !== "hand") out.push(`  ${ended < GOAL.ended ? `Too early to judge: ${ended} of the ${GOAL.ended} finished pull requests it takes` : share2 >= GOAL.merged && !back ? "Meets the goal" : `Misses the goal: ${Math.round(share2 * 100)}% merged as Watch wrote them, ${back} came back. Goal: ${GOAL.merged * 100}% and none`}`);
   }
   const old = h.pulls.filter((p) => !p.by).length;
   if (old) out.push("", `${old} from before Watch 0.16.0 are left out, because it didn't note their kind.`);
@@ -2901,10 +2901,10 @@ function launched(def) {
     registry = "PyPI";
     rest = rest.slice(1);
   } else return null;
-  const named = rest.findIndex((a) => ["-p", "--package", "--from", "--spec"].includes(a.split("=")[0]));
+  const named2 = rest.findIndex((a) => ["-p", "--package", "--from", "--spec"].includes(a.split("=")[0]));
   const withValue = /* @__PURE__ */ new Set(["--python", "--with", "--index-url", "--index", "--registry", "-c", "--call"]);
   let spec;
-  if (named > -1) spec = rest[named].includes("=") ? rest[named].slice(rest[named].indexOf("=") + 1) : rest[named + 1];
+  if (named2 > -1) spec = rest[named2].includes("=") ? rest[named2].slice(rest[named2].indexOf("=") + 1) : rest[named2 + 1];
   else for (let i = 0; i < rest.length; i++) {
     if (withValue.has(rest[i])) i++;
     else if (!rest[i].startsWith("-")) {
@@ -3610,13 +3610,13 @@ ${lastLines(seen)}`}`);
   const draft = !fix2.auto || !t.clean || !tested(fix2) || Object.values(t.after).some((x) => x !== "passed");
   g.must("push", "origin", `refs/heads/${fix2.branch}:refs/heads/${fix2.branch}`);
   const made = go("gh", ["pr", "create", "--repo", fix2.github, "--base", fix2.baseBranch, "--head", fix2.branch, "--title", head2, "--body-file", "-", ...draft ? ["--draft"] : []], fix2.dir, body);
-  const link2 = made.out.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0];
-  if (made.code !== 0 || !link2) return stop(`The branch ${fix2.branch} was pushed, but the pull request could not be opened:
+  const link = made.out.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0];
+  if (made.code !== 0 || !link) return stop(`The branch ${fix2.branch} was pushed, but the pull request could not be opened:
 ${lastLines(made)}`);
-  fix2.pr = link2;
+  fix2.pr = link;
   save(fix2);
-  notePull(link2, fix2.project, [fix2.finding, ...fix2.also ?? []], fix2.alone, fix2.changed ? r.change : fix2.auto ? "package" : "hand", g.must("rev-parse", "HEAD"));
-  say2(`${draft ? "Draft pull request" : "Pull request"}: ${link2}
+  notePull(link, fix2.project, [fix2.finding, ...fix2.also ?? []], fix2.alone, fix2.changed ? r.change : fix2.auto ? "package" : "hand", g.must("rev-parse", "HEAD"));
+  say2(`${draft ? "Draft pull request" : "Pull request"}: ${link}
 Merging is up to the user. Afterwards: fix drop ${fix2.name}`);
 }
 function drop(fix2, go, say2) {
@@ -4718,9 +4718,9 @@ function places(home2 = homedir8(), env = process.env) {
 var HOLDERS = /* @__PURE__ */ new Set(["env", "headers", "http_headers"]);
 function keysInSettings(json) {
   const out = [];
-  const see = (as, value, named) => {
+  const see = (as, value, named2) => {
     const bare = value.replace(/^(?:Bearer|Basic|token)\s+/i, ""), name = /^authorization$/i.test(as) ? "auth_token" : as.replace(/\W/g, "_");
-    for (const s of secretsIn(named ? `${name}: "${bare}"` : value)) if (s.sure || named) out.push({ kind: s.name, as, value: bare });
+    for (const s of secretsIn(named2 ? `${name}: "${bare}"` : value)) if (s.sure || named2) out.push({ kind: s.name, as, value: bare });
   };
   const walk = (x, as, holder) => {
     if (typeof x === "string") return see(as, x, holder);
@@ -5899,21 +5899,30 @@ function hide(action, args) {
 }
 
 // src/log.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
 import { existsSync as existsSync14, readFileSync as readFileSync10, writeFileSync as writeFileSync7 } from "node:fs";
 import { hostname } from "node:os";
 var MARK2 = "<!-- Written by MAXME Watch. Changes made by hand are lost. -->";
 var REPO = /^[\w][\w.-]*\/[\w.-]+$/;
 var title = (b) => BANDS.find((x) => x.band === b).title;
-var kindTitle = (k) => KINDS2.find(([x]) => x === k)[1];
 var day = (at2) => at2.slice(0, 10);
 var many2 = (n, one3) => `${n} ${one3}${n === 1 ? "" : "s"}`;
-function partOf2(h, computer) {
-  const problems = Object.entries(h.problems).filter(([, p]) => p.how !== "unwatched").map(([key3, p]) => {
-    const pull = fixedBy(h, key3);
-    const own2 = p.project === "This computer";
-    return { key: sha(own2 ? `${key3}\0${computer}` : key3).slice(0, 16), project: own2 ? computer : p.project, kind: p.kind, level: p.level, score: p.score, what: [p.what, ...p.versions ? [p.versions.join(", ")] : []].join(" "), first: p.first, ...p.gone ? { gone: p.gone, how: p.how } : {}, ...p.hidden && !p.gone ? { hidden: true } : {}, ...pull ? { pr: pull.url, ...pull.alone ? { alone: true } : {} } : {} };
-  });
-  return { computer, since: h.since, problems: problems.sort((a, b) => b.score - a.score || a.project.localeCompare(b.project) || a.what.localeCompare(b.what)) };
+var table2 = (head2, rows, right = 1) => [`| ${head2.join(" | ")} |`, `| ${head2.map((_, i) => i >= right ? "---:" : "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)];
+var sorted = (h) => {
+  const all2 = Object.entries(h.problems).filter(([, p]) => p.how !== "unwatched");
+  return { all: all2, open: all2.filter(([, p]) => !p.gone && !p.hidden), hidden: all2.filter(([, p]) => !p.gone && p.hidden), fixed: all2.filter(([, p]) => p.how === "fixed"), unclear: all2.filter(([, p]) => p.how === "unclear") };
+};
+var count = (of) => Object.fromEntries(KINDS2.flatMap(([k]) => {
+  const mine = of.filter(([, p]) => p.kind === k);
+  return mine.length ? [[k, Object.fromEntries(BANDS.flatMap((b) => {
+    const n = mine.filter(([, p]) => p.level === b.band).length;
+    return n ? [[b.band, n]] : [];
+  }))]] : [];
+}));
+function partOf2(h) {
+  const s = sorted(h), later = s.all.filter(([, p]) => p.first !== h.since), at2 = (of, m) => of.filter((x) => x.startsWith(m)).length, found = s.all.map(([, p]) => p.first), fixed = s.fixed.map(([, p]) => p.gone);
+  const months = [...new Set([...found, ...fixed].map((x) => x.slice(0, 7)))].sort();
+  return { format: 2, since: day(h.since), open: count(s.open), fixed: count(s.fixed), hidden: count(s.hidden), unclear: count(s.unclear), pulls: s.fixed.filter(([k]) => fixedBy(h, k)).length, start: s.all.length - later.length, months: Object.fromEntries(months.map((m) => [m, { found: at2(found, m), fixed: at2(fixed, m) }])) };
 }
 function readPart(text5) {
   let j;
@@ -5922,54 +5931,62 @@ function readPart(text5) {
   } catch {
     return void 0;
   }
-  const date = (x) => typeof x === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(x);
-  if (!isObject(j) || typeof j.computer !== "string" || !date(j.since) || !Array.isArray(j.problems)) return void 0;
-  const rows = j.problems.filter(isObject).filter((r) => typeof r.project === "string" && typeof r.what === "string" && typeof r.score === "number" && date(r.first) && (r.key === void 0 || typeof r.key === "string") && (r.gone === void 0 || date(r.gone)) && KINDS2.some(([k]) => k === r.kind) && BANDS.some((b) => b.band === r.level));
-  return { computer: j.computer, since: j.since, problems: rows };
+  if (!isObject(j) || j.format !== 2 || typeof j.since !== "string" || !/^\d{4}-\d\d-\d\d$/.test(j.since)) return void 0;
+  const n = (x) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0, o = (x) => isObject(x) ? x : {};
+  const counts = (x) => Object.fromEntries(KINDS2.map(([k]) => [k, Object.fromEntries(BANDS.map((b) => [b.band, n(o(o(x)[k])[b.band])]))]));
+  return { format: 2, since: j.since, open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
 }
-function together(parts3) {
-  const out = /* @__PURE__ */ new Map();
-  for (const [i, p] of parts3.entries()) for (const [n, r] of p.problems.entries()) {
-    const key3 = r.key ?? `${i} ${n}`, had = out.get(key3);
-    if (!had) {
-      out.set(key3, r);
-      continue;
-    }
-    const first = had.first < r.first ? had.first : r.first, keep = Boolean(had.gone) === Boolean(r.gone) ? r.gone && r.gone > had.gone ? r : had : had.gone ? r : had;
-    out.set(key3, { ...keep, first });
-  }
-  return [...out.values()].sort((a, b) => b.score - a.score || a.project.localeCompare(b.project) || a.what.localeCompare(b.what));
-}
-var table2 = (head2, rows, right = 1) => [`| ${head2.join(" | ")} |`, `| ${head2.map((_, i) => i >= right ? "---:" : "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)];
-var link = (url) => {
-  const n = url?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)$/)?.[1];
-  return n ? `[pull request ${n}](${url})` : "";
+var share = (fixed, found) => !found ? 0 : fixed === found ? 100 : Math.min(99, Math.max(fixed ? 1 : 0, Math.round(100 * fixed / found)));
+var bar = (percent) => {
+  const n = percent === 100 ? 10 : Math.min(9, Math.max(percent ? 1 : 0, Math.round(percent / 10)));
+  return `\`${"\u2588".repeat(n)}${"\u2591".repeat(10 - n)}\`&nbsp;${percent}%`;
+};
+var headline = (found, fixed, open3, hidden2, unclear) => `${found} found, ${fixed} fixed (${share(fixed, found)}%), ${open3} open${hidden2 ? `, ${hidden2} hidden` : ""}${unclear ? `, ${unclear} unclear` : ""}`;
+var MEANS = {
+  package: "Code from others, in a version with a known security problem",
+  key: "Passwords and keys in code, chats or settings, and files that anyone could open",
+  code: "Places in our own code that a stranger might misuse",
+  web: "Missing protections on websites, and open settings in cloud accounts",
+  old: "Packages, AI models and services that are no longer supported, or stop soon",
+  setup: "Plugins, skills and tools that Claude uses"
 };
 function logPage(parts3) {
-  const all2 = together(parts3), open3 = all2.filter((r) => !r.gone && !r.hidden), fixed = all2.filter((r) => r.how === "fixed").sort((a, b) => b.gone.localeCompare(a.gone)), hidden2 = all2.filter((r) => !r.gone && r.hidden).length, unclear = all2.filter((r) => r.how === "unclear").length;
-  const start2 = new Set(parts3.map((p) => p.since)), projects2 = [...new Set(open3.map((r) => r.project))].map((p) => ({ p, rows: open3.filter((r) => r.project === p) })).sort((a, b) => b.rows[0].score - a.rows[0].score || b.rows.length - a.rows.length);
-  const counts = (rows) => BANDS.map((b) => rows.filter((r) => r.level === b.band).length || ""), levels = BANDS.map((b) => b.title);
-  const out = [MARK2, "# MAXME Watch log", "", `**${open3.length} open, ${fixed.length} fixed** since ${day([...start2].sort()[0] ?? "")}. Written by ${parts3.map((p) => quote(p.computer, 60)).sort().join(" and ")}, after a check that found something different.`, "", "Keep this repository private: it lists problems that aren't fixed yet. It never holds a key, or the file where one was found.", "", "## Open"];
-  if (!open3.length) out.push("", "Nothing is open.");
-  else {
-    out.push("", ...table2(["Project", ...levels, "All"], [...projects2.map(({ p, rows }) => [quote(p, 80), ...counts(rows), rows.length]), ...projects2.length > 1 ? [["**All**", ...counts(open3), open3.length]] : []]));
-    const top = open3.filter((r) => r.level === "now" || r.level === "week");
-    if (top.length) out.push("", "### Critical and High", "", ...table2(["Level", "Project", "Problem", "Type", "Open since"], top.slice(0, 100).map((r) => [`${title(r.level)} ${Math.round(r.score)}`, quote(r.project, 80), quote(r.what, 140), kindTitle(r.kind), day(r.first)]), 9), ...top.length > 100 ? ["", `And ${top.length - 100} more.`] : []);
-  }
-  if (hidden2) out.push("", `${many2(hidden2, "more problem")} you hid in Watch.`);
-  out.push("", "## Fixed", "");
-  if (!fixed.length) out.push("Nothing yet.");
-  else out.push(...table2(["Fixed", "Level", "Project", "Problem", "By"], fixed.slice(0, 50).map((r) => [day(r.gone), title(r.level), quote(r.project, 80), quote(r.what, 140), r.pr ? `${link(r.pr)}${r.alone ? ", automatic" : ""}` : ""]), 9), ...fixed.length > 50 ? ["", `And ${fixed.length - 50} earlier ones.`] : []);
-  if (unclear) out.push("", `${many2(unclear, "problem")} went away without a clear fix, for example because a warning was taken back or Watch itself changed. ${unclear === 1 ? "It isn't" : "They aren't"} counted as fixed.`);
-  const months = [...new Set([...all2.filter((r) => !start2.has(r.first)).map((r) => r.first), ...fixed.map((r) => r.gone)].map((x) => x.slice(0, 7)))].sort().reverse(), first = all2.filter((r) => start2.has(r.first)).length;
-  out.push("", "## By month", "", ...table2(["Month", "Found", "Fixed"], [...months.map((m) => [m, all2.filter((r) => !start2.has(r.first) && r.first.startsWith(m)).length, fixed.filter((r) => r.gone.startsWith(m)).length]), ["At the start", first, ""]]));
-  out.push("", "A level says how soon to look. It isn't proof that something can be attacked, and an empty list doesn't mean safe. The versions of one package in a project count as one problem here, so the numbers can be lower than in Watch's report.");
+  const STATES = ["open", "fixed", "hidden", "unclear"], sum = (of) => parts3.reduce((n, p) => n + (of(p) ?? 0), 0);
+  const tally2 = (kinds, bands) => {
+    const [open3, fixed, hidden2, unclear] = STATES.map((s) => sum((p) => kinds.reduce((n, k) => n + bands.reduce((m, b) => m + (p[s][k]?.[b] ?? 0), 0), 0)));
+    return { open: open3, fixed, hidden: hidden2, unclear, found: open3 + fixed + hidden2 + unclear };
+  };
+  const every = KINDS2.map(([k]) => k), levels = BANDS.map((b) => b.band), all2 = tally2(every, levels), pulls = sum((p) => p.pulls), first = sum((p) => p.start), other = all2.hidden + all2.unclear > 0;
+  const line2 = (name, t) => [name, t.found, t.fixed, t.open, ...other ? [t.hidden + t.unclear] : [], bar(share(t.fixed, t.found))], shares = (name, rows) => {
+    const some = rows.filter((r) => r.t.found), head2 = [name, "Found", "Fixed", "Open", ...other ? ["Other"] : [], "Share fixed"];
+    return [`| ${head2.join(" | ")} |`, `| --- | ${head2.slice(1, -1).map(() => "---:").join(" | ")} | :--- |`, ...[...some.map((r) => line2(r.name, r.t)), ...some.length > 1 ? [line2("**All**", all2)] : []].map((r) => `| ${r.join(" | ")} |`)];
+  };
+  const out = [MARK2, "# MAXME Watch log", "", `**${headline(all2.found, all2.fixed, all2.open, all2.hidden, all2.unclear)}** since ${parts3.map((p) => p.since).sort()[0] ?? ""}.`];
+  if (pulls) out.push("", `${pulls} of ${all2.fixed} fixes came from pull requests that Watch prepared.`);
+  if (parts3.length > 1) out.push("", `The numbers of ${parts3.length} computers together. A project that is on more than one of them counts each time.`);
+  if (!all2.found) return [...out, "", "Nothing was found yet."].join("\n") + "\n";
+  out.push("", "## By category", "", ...shares("Category", KINDS2.map(([k, t]) => ({ name: `**${t}**<br>${MEANS[k]}`, t: tally2([k], levels) })).sort((a, b) => b.t.found - a.t.found)));
+  if (other) out.push("", `Other: ${[...all2.hidden ? [`${all2.hidden} hidden in Watch`] : [], ...all2.unclear ? [`${all2.unclear} that went away without a clear fix, for example because a warning was taken back`] : []].join(", and ")}. ${all2.hidden + all2.unclear === 1 ? "It isn't" : "They aren't"} counted as fixed.`);
+  out.push("", "## By level", "", "How soon to look at a problem.", "", ...shares("Level", BANDS.map((b) => ({ name: b.title, t: tally2(every, [b.band]) }))));
+  const months = [...new Set(parts3.flatMap((p) => Object.keys(p.months)))].sort().reverse();
+  out.push("", "## By month", "", ...table2(["Month", "Found", "Fixed"], [...months.map((m) => [m, sum((p) => p.months[m]?.found), sum((p) => p.months[m]?.fixed)])]));
+  const notes = [...first ? [`The first check found ${first} of them.`] : [], ...months.some((m) => sum((p) => p.months[m]?.fixed) > sum((p) => p.months[m]?.found)) ? ["A month can have more fixed than found, because problems found earlier were fixed in it."] : []];
+  if (notes.length) out.push("", notes.join(" "));
+  out.push("", "---", "", "This page holds overall numbers only. Where a problem is stays on the computer that found it.", "", "A level isn't proof that something can be attacked, and a short list doesn't mean safe. Several old versions of one package in a project count as one problem, so the numbers can be lower than in Watch's report.");
   return out.join("\n") + "\n";
+}
+function details(h) {
+  const s = sorted(h), what = (p) => `${quote(p.project, 80)}: ${quote([p.what, ...p.versions ? [p.versions.join(", ")] : []].join(" "), 140)}`;
+  const open3 = [...s.open].sort(([, a], [, b]) => b.score - a.score || a.project.localeCompare(b.project) || a.what.localeCompare(b.what)), fixed = [...s.fixed].sort(([, a], [, b]) => b.gone.localeCompare(a.gone) || b.score - a.score || a.project.localeCompare(b.project));
+  return [`${headline(s.all.length, fixed.length, open3.length, s.hidden.length, s.unclear.length)} since ${day(h.since)}. This list stays on your computer.`, "", "Open", ...open3.length ? open3.map(([, p]) => `  ${title(p.level)} ${Math.round(p.score)}  ${what(p)}, since ${day(p.first)}`) : ["  Nothing"], "", "Fixed", ...fixed.length ? fixed.map(([k, p]) => {
+    const pull = fixedBy(h, k);
+    return `  ${day(p.gone)}  ${title(p.level)}  ${what(p)}${pull ? `, by ${pull.url}${pull.alone ? " (automatic)" : ""}` : ""}`;
+  }) : ["  Nothing yet"], ...s.hidden.length ? ["", `${many2(s.hidden.length, "more problem")} you hid in Watch.`] : []].join("\n") + "\n";
 }
 function totals(h) {
   const fixed = Object.entries(h.problems).filter(([, p]) => p.how === "fixed"), pulls = fixed.filter(([k]) => fixedBy(h, k)).length, last = fixed.map(([, p]) => p.gone).sort().at(-1);
   if (!fixed.length) return "Nothing that Watch found has been fixed yet.\n";
-  const rows = KINDS2.map(([k, t]) => ({ t, of: fixed.filter(([, p]) => p.kind === k) })).filter((x) => x.of.length), counts = (of) => BANDS.map((b) => of.filter(([, p]) => p.level === b.band).length || "");
+  const rows = KINDS2.map(([k, t]) => ({ t, of: fixed.filter(([, p]) => p.kind === k) })).filter((x) => x.of.length), counts = (of) => BANDS.map((b) => of.filter(([, p]) => p.level === b.band).length);
   return [...table2(["Found and fixed", ...BANDS.map((b) => b.title), "All"], [...rows.map(({ t, of }) => [t, ...counts(of), of.length]), ...rows.length > 1 ? [["**All**", ...counts(fixed), fixed.length]] : []]), "", `From ${day(h.since)} to ${day(last)}.${pulls ? ` ${pulls} of ${fixed.length} came from pull requests that Watch prepared.` : ""}`].join("\n") + "\n";
 }
 var FROM3 = "<!-- watch totals start -->";
@@ -6010,39 +6027,53 @@ function unsafe(go, repo) {
   if (!REPO.test(repo)) return "Give the repository as owner/name.";
   const out = api(go, [`repos/${repo}`, "--jq", ".private"]);
   if (out === null) return `There is no ${repo} on GitHub, or you can't see it. Create it first, private and empty.`;
-  if (out.trim().split("\n").pop() !== "true") return `${repo} is not private. The log lists problems that aren't fixed yet, so Watch doesn't write it there.`;
+  if (out.trim().split("\n").pop() !== "true") return `${repo} is not private. The log says how many problems aren't fixed yet, so Watch doesn't write it there.`;
   const front = get2(go, repo, "README.md");
   return front && !front.text.startsWith(MARK2) ? `${repo} already has a README that isn't Watch's. Use an empty repository, so that nothing of yours is replaced.` : null;
 }
 function sendLog(go) {
   const cfg = loadConfig(), had = loadHistory();
   if (!cfg.log || !had) return void 0;
-  const { repo, name } = cfg.log, h = settle(had, go), done = (ok, say2) => {
+  const { repo, name } = cfg.log, h = { ...settle(had, go), code: had.code ?? randomBytes2(4).toString("hex") }, done = (ok, say2) => {
     saveHistory({ ...h, sent: { at: (/* @__PURE__ */ new Date()).toISOString(), ok, say: say2 } });
     return say2;
   };
   try {
     const no = unsafe(go, repo);
     if (no) return done(false, `The private log was not updated. ${no}`);
-    const own2 = `computers/${name}.json`, mine = partOf2(h, name), text5 = JSON.stringify(mine, null, 1) + "\n", list5 = api(go, [`repos/${repo}/contents/computers`, "--jq", ".[].name"]), parts3 = [mine];
-    for (const x of (list5 ?? "").split("\n").filter((n) => /^[\w.-]+\.json$/.test(n) && n !== `${name}.json`)) {
-      const p = readPart(get2(go, repo, `computers/${x}`)?.text ?? "");
-      if (!p) stop(`computers/${x} in ${repo} can't be read.`);
-      else parts3.push(p);
+    const own2 = `${h.code}.json`, mine = partOf2(h), list5 = (api(go, [`repos/${repo}/contents/computers`, "--jq", ".[].name"]) ?? "").split("\n").filter((n) => /^[\w.-]+\.json$/.test(n) && n !== own2), parts3 = [mine], left = [], old = [];
+    for (const x of list5) {
+      const path = `computers/${x}`, there = get2(go, repo, path), p = readPart(there?.text ?? "");
+      if (p) parts3.push(p);
+      else if (there && x === `${name}.json` && named(there.text)) old.push({ path, sha: there.sha });
+      else left.push(x);
     }
     let wrote = false;
-    for (const [path, now] of [[own2, text5], ["README.md", logPage(parts3)]]) {
-      const old = get2(go, repo, path);
-      if (old?.text === now) continue;
-      api(go, ["--method", "PUT", `repos/${repo}/contents/${path}`, "--input", "-", "--silent"], JSON.stringify({ message: "Update the Watch log", content: Buffer.from(now).toString("base64"), ...old ? { sha: old.sha } : {} })) ?? stop(`Watch may not write to ${repo}.`);
+    for (const [path, now] of [[`computers/${own2}`, JSON.stringify(mine, null, 1) + "\n"], ["README.md", logPage(parts3)]]) {
+      const was = get2(go, repo, path);
+      if (was?.text === now) continue;
+      api(go, ["--method", "PUT", `repos/${repo}/contents/${path}`, "--input", "-", "--silent"], JSON.stringify({ message: MESSAGE, content: Buffer.from(now).toString("base64"), ...was ? { sha: was.sha } : {} })) ?? stop(`Watch may not write to ${repo}.`);
       wrote = true;
     }
-    return done(true, `${wrote ? "Updated the private log" : "The private log is up to date"}: https://github.com/${repo}`);
+    for (const { path, sha: sha2 } of old) {
+      api(go, ["--method", "DELETE", `repos/${repo}/contents/${path}`, "--input", "-", "--silent"], JSON.stringify({ message: MESSAGE, sha: sha2 })) ?? stop(`Watch may not delete ${path} in ${repo}.`);
+      wrote = true;
+    }
+    return done(true, [`${wrote ? "Updated the private log" : "The private log is up to date"}: https://github.com/${repo}`, ...old.length ? ["It holds overall numbers only from now on. Names from before are still in the repository's git history."] : [], ...left.length ? [`Not counted, and maybe with names in it: ${left.map((x) => `computers/${x}`).join(", ")}. Update Watch on that computer, or delete the file.`] : []].join(" "));
   } catch (e) {
     if (!(e instanceof Stop)) throw e;
     return done(false, `The private log was not updated. ${e.message}`);
   }
 }
+var MESSAGE = "Update the Watch log";
+var named = (text5) => {
+  try {
+    const j = JSON.parse(text5);
+    return isObject(j) && typeof j.computer === "string" && Array.isArray(j.problems);
+  } catch {
+    return false;
+  }
+};
 var logName = () => slug(hostname().replace(/\.(?:local|lan|home)$/, "")) || "computer";
 
 // src/serve.ts
@@ -6257,7 +6288,7 @@ async function logInForm(repo, ask3, tools = {}) {
   if (!repo) return "Which repository? Create an empty private one on GitHub, then type: /maxme-watch:approve log <owner/name>";
   const no = (tools.check ?? ((r) => unsafe(run, r)))(repo);
   if (no) return no;
-  const yes = `Yes, to ${repo}`, a = await ask3(`May Watch write its log to ${repo} after each check? It lists open and fixed problems by project, never a key or file. Everyone with access to it can read it.`, { what: choice("Private log", [NOTHING, yes]) });
+  const yes = `Yes, to ${repo}`, a = await ask3(`May Watch write its log to ${repo} after each check? It holds overall numbers only: how many problems are open and fixed, by type and level. No names of projects, packages or anything else. Everyone with access to it can read it.`, { what: choice("Private log", [NOTHING, yes]) });
   if (a?.what !== yes) return a ? "Nothing was changed." : `Nothing was changed. If you didn't see a form, this does the same in a terminal:
 ${line(`log on ${repo}`)}`;
   const c = loadConfig();
@@ -6513,11 +6544,12 @@ var HELP = `MAXME Watch: what changed under your Claude setup and projects.
   fix auto on <folder>, fix auto off <folder>
                            small package fixes only, after a check. Off to begin with
   fix auto run             do that now, for the last check
-  log                      where the history of findings and fixes goes
+  log                      where the numbers of findings and fixes go
   log on <owner/name>, log off
-                           keep it as a page in a private GitHub repository of yours,
+                           keep them as a page in a private GitHub repository of yours,
                            brought up to date after each check. Off to begin with
   log now                  bring it up to date now
+  log show                 what is open and fixed in each project. Only shown here
   totals [--into <file>]   what was found and fixed, as numbers only
   results                  how the pull requests did, for each kind of fix
   fix list, fix drop [<name>]
@@ -6806,12 +6838,21 @@ ${sent}
         console.log(say2 ?? "The private log is off, or nothing has been checked yet.");
         return say2 ? loadHistory()?.sent?.ok ? 0 : 1 : 1;
       }
+      if (what === "show") {
+        const h = loadHistory();
+        if (!h) {
+          console.error("Nothing has been checked yet. Run a check first.");
+          return 1;
+        }
+        process.stdout.write(details(h));
+        return 0;
+      }
       if (what) {
-        console.error("Use: log on <owner/name>, log off or log now");
+        console.error("Use: log on <owner/name>, log off, log now or log show");
         return 2;
       }
       const sent = loadHistory()?.sent;
-      console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}, as ${cfg.log.name}.${sent ? `
+      console.log(cfg.log ? `The private log goes to https://github.com/${cfg.log.repo}. It holds overall numbers only.${sent ? `
 ${sent.at.slice(0, 10)}: ${sent.say}` : ""}` : "The private log is off. To turn it on: /maxme-watch:approve log <owner/name>");
       return 0;
     }

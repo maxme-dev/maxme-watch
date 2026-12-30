@@ -166,12 +166,12 @@ export async function autoInForm(ask: Ask, why: (project: string) => string | nu
   return `Automatic pull requests are on for ${tilde(p)}. ${c.daily ? "The next daily check starts with it." : "The daily check is off, so they are only made when you ask Claude to run them after a check."} To turn them off: /maxme-watch:stop${others}`;
 }
 
-/** Turns on the private log. Only a person can, because it sends the list of open problems to GitHub. */
+/** Turns on the private log. Only a person can, because it sends to GitHub how many problems are open. */
 export async function logInForm(repo: string | undefined, ask: Ask, tools: { check?: (repo: string) => string | null; send?: () => string | undefined } = {}): Promise<string> {
   if (!repo) return "Which repository? Create an empty private one on GitHub, then type: /maxme-watch:approve log <owner/name>";
   const no = (tools.check ?? ((r) => unsafe(run, r)))(repo);
   if (no) return no;
-  const yes = `Yes, to ${repo}`, a = await ask(`May Watch write its log to ${repo} after each check? It lists open and fixed problems by project, never a key or file. Everyone with access to it can read it.`, { what: choice("Private log", [NOTHING, yes]) });
+  const yes = `Yes, to ${repo}`, a = await ask(`May Watch write its log to ${repo} after each check? It holds overall numbers only: how many problems are open and fixed, by type and level. No names of projects, packages or anything else. Everyone with access to it can read it.`, { what: choice("Private log", [NOTHING, yes]) });
   if (a?.what !== yes) return a ? "Nothing was changed." : `Nothing was changed. If you didn't see a form, this does the same in a terminal:\n${line(`log on ${repo}`)}`;
   const c = loadConfig();
   saveConfig({ ...c, log: { repo, name: c.log?.name ?? logName() } });

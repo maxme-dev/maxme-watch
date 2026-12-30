@@ -15,7 +15,7 @@ export interface Problem { /** One finding it came from. Holds paths, so it neve
 /** A pull request that Watch opened, and the problems it is about. */
 export interface Pull { url: string; project: string; keys: string[]; alone?: boolean; state?: "MERGED" | "CLOSED"; /** What made the change: a kind of fix, or "hand" when Claude wrote it. */ by?: By; opened?: string; ended?: string; /** The commit it was opened with, and whether another was merged. */ head?: string; edited?: boolean }
 export type By = "package" | "pin" | "wait" | "hand";
-export interface History { since: string; /** The version of Watch that looked last. */ watch: string; problems: Record<string, Problem>; pulls: Pull[]; /** Where each project was read from last time. */ sources?: Record<string, string>; /** The last try to update the private log. */ sent?: { at: string; ok: boolean; say: string } }
+export interface History { since: string; /** The version of Watch that looked last. */ watch: string; problems: Record<string, Problem>; pulls: Pull[]; /** Where each project was read from last time. */ sources?: Record<string, string>; /** What this computer is called in the private log. Made at random. */ code?: string; /** The last try to update the private log. */ sent?: { at: string; ok: boolean; say: string } }
 
 const file = () => join(stateDir(), "history.json");
 export function loadHistory(): History | undefined {

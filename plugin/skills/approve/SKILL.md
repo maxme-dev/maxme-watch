@@ -15,6 +15,6 @@ node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" approve <the numbers>
 
 If the arguments are `auto`, the line is `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" fix auto on <folder>` instead: it lets Watch open pull requests by itself in that project.
 
-If they start with `log`, the line is `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" log on <owner/name>`: it lets Watch write its history of findings and fixes to that private repository.
+If they start with `log`, the line is `node "${CLAUDE_PLUGIN_ROOT}/watch.mjs" log on <owner/name>`: it lets Watch write overall numbers of findings and fixes, without names, to that private repository.
 
 To hide one instead, use `ignore <number>` or `snooze <number> <days>` in place of `approve`.

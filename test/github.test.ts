@@ -172,5 +172,5 @@ test("when GitHub can't be read, the history of that project waits", () => {
 test("where a project was read is in the report on this computer, never in the log", () => {
   const s = { at: day(1), findings: [], notes: [], firstRun: false, ignored: 0, sources: [{ project: "app", say: "GitHub main at abc1234" }] };
   assert.match(digest(s), /## Where your projects were read\n\n- app: GitHub main at abc1234/); assert.match(page(s, []), /<b>app<\/b>: GitHub main at abc1234/);
-  const log = partOf(add(none(), seen(1, HUB, [next("15.0.0")], ["15.0.0"])), "mac"); assert.doesNotMatch(JSON.stringify(log) + logPage([log]), /acme|github:|abc1234/);
+  const log = partOf(add(none(), seen(1, HUB, [next("15.0.0")], ["15.0.0"]))); assert.doesNotMatch(JSON.stringify(log) + logPage([log]), /acme|github:|abc1234/);
 });
