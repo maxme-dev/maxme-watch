@@ -39,7 +39,7 @@ export function readPart(text: string): Part | undefined {
   if (!isObject(j) || j.format !== 2 || typeof j.since !== "string" || !/^\d{4}-\d\d-\d\d$/.test(j.since)) return undefined;
   const n = (x: unknown) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0), o = (x: unknown): Record<string, unknown> => (isObject(x) ? x : {});
   const counts = (x: unknown): Count => Object.fromEntries(KINDS.map(([k]) => [k, Object.fromEntries(BANDS.map((b) => [b.band, n(o(o(x)[k])[b.band])]))]));
-  return { format: 2, since: j.since, ...(typeof j.checked === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(j.checked) ? { checked: j.checked } : {}), open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
+  return { format: 2, since: j.since, ...(typeof j.checked === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(j.checked) && !Number.isNaN(Date.parse(`${j.checked}Z`)) ? { checked: j.checked } : {}), open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
 }
 
 /** Never 100% while something is left, and never 0% once something is fixed. */
@@ -55,8 +55,15 @@ const MEANS: Record<Kind, string> = {
   old: "Packages, AI models and services that are no longer supported, or stop soon",
   setup: "Plugins, skills and tools that Claude uses",
 };
-/** The front page of the repository: overall numbers, and nothing that says where a problem is. */
-export function logPage(parts: Part[]): string {
+/** "30 December 2026, 2:24 PM PST". Put together from its parts, because a date in English has them in another order in each country. */
+export function when(at: string, timeZone?: string): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short" }).formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${p.dayPeriod} ${p.timeZoneName}`;
+}
+/** The page without the line that shows the time. The same check reads differently in another time zone, and that is no reason to write it again. */
+const timeless = (page: string) => page.replace(/^Last updated: .*$/m, "");
+/** The front page of the repository: overall numbers, and nothing that says where a problem is. Times are in this computer's time zone, unless another is given. */
+export function logPage(parts: Part[], timeZone?: string): string {
   const STATES = ["open", "fixed", "hidden", "unclear"] as const, sum = (of: (p: Part) => number | undefined) => parts.reduce((n, p) => n + (of(p) ?? 0), 0);
   const tally = (kinds: Kind[], bands: Band[]) => { const [open, fixed, hidden, unclear] = STATES.map((s) => sum((p) => kinds.reduce((n, k) => n + bands.reduce((m, b) => m + (p[s][k]?.[b] ?? 0), 0), 0))); return { open, fixed, hidden, unclear, found: open + fixed + hidden + unclear }; };
   const every = KINDS.map(([k]) => k), levels = BANDS.map((b) => b.band), all = tally(every, levels), pulls = sum((p) => p.pulls), first = sum((p) => p.start), other = all.hidden + all.unclear > 0;
@@ -65,15 +72,18 @@ export function logPage(parts: Part[]): string {
     const some = rows.filter((r) => r.t.found), head = [name, "Found", "Fixed", "Open", ...(other ? ["Other"] : []), "Share fixed"];
     return [`| ${head.join(" | ")} |`, `| --- | ${head.slice(1, -1).map(() => "---:").join(" | ")} | :--- |`, ...[...some.map((r) => line(r.name, r.t)), ...(some.length > 1 ? [line("**All**", all)] : [])].map((r) => `| ${r.join(" | ")} |`)];
   };
-  const out = [MARK, "# MaxWatch log", "", `**${headline(all.found, all.fixed, all.open, all.hidden, all.unclear)}** since ${parts.map((p) => p.since).sort()[0] ?? ""}.`];
-  const last = parts.flatMap((p) => (p.checked ? [`${p.checked.replace("T", " ")} UTC`] : [])).sort().reverse();
-  if (last.length) out.push("", `Last check${last.length > 1 ? "s" : ""}: ${last.join(", ")}.`);
-  if (pulls) out.push("", `${pulls} of ${all.fixed} fixes came from pull requests that Watch prepared.`);
-  if (parts.length > 1) out.push("", `The numbers of ${parts.length} computers together. A project that is on more than one of them counts each time.`);
-  if (!all.found) return [...out, "", "Nothing was found yet."].join("\n") + "\n";
+  const checks = parts.flatMap((p) => (p.checked ? [`${p.checked}Z`] : [])).sort().reverse(), times = checks.map((c) => when(c, timeZone)), since = parts.map((p) => p.since).sort()[0];
+  const more = [...(all.hidden ? [`${all.hidden} more ${all.hidden === 1 ? "is" : "are"} hidden and not counted as fixed or open.`] : []), ...(all.unclear ? [`${all.unclear} more went away without a clear fix and ${all.unclear === 1 ? "isn't" : "aren't"} counted as fixed.`] : [])];
+  // The exact times of the checks are in a comment. So a new check always changes the page, and a move to another time zone doesn't.
+  const out = [MARK, ...(checks.length ? [`<!-- Checked: ${checks.join(" ")} -->`] : []), "# MaxWatch log", "", "## Total numbers", "", ...table(["Found", "Fixed", "Open"], [[all.found, all.found ? `${all.fixed} (${share(all.fixed, all.found)}%)` : 0, all.open]], 0)];
+  out.push("", [...more, ...(since ? [`Counted since ${when(`${since}T00:00Z`, "UTC").split(",")[0]}.`] : [])].join(" "));
+  if (times.length) out.push("", `Last updated: ${times[0]}${times.length > 1 ? `. Last checks of the other computers: ${times.slice(1).join("; ")}` : ""}`);
+  const about = [...(pulls ? ["", `${pulls} of ${all.fixed} fixes came from pull requests that Watch prepared.`] : []), ...(parts.length > 1 ? ["", `The numbers of ${parts.length} computers together. A project that is on more than one of them counts each time.`] : [])];
+  if (!all.found) return [...out, ...about, "", "Nothing was found yet."].join("\n") + "\n";
   out.push("", "## By category", "", ...shares("Category", KINDS.map(([k, t]) => ({ name: `**${t}**<br>${MEANS[k]}`, t: tally([k], levels) })).sort((a, b) => b.t.found - a.t.found)));
-  if (other) out.push("", `Other: ${[...(all.hidden ? [`${all.hidden} hidden in Watch`] : []), ...(all.unclear ? [`${all.unclear} that went away without a clear fix, for example because a warning was taken back`] : [])].join(", and ")}. ${all.hidden + all.unclear === 1 ? "It isn't" : "They aren't"} counted as fixed.`);
+  if (other) out.push("", "Other: hidden, or gone without a clear fix.");
   out.push("", "## By level", "", "How soon to look at a problem.", "", ...shares("Level", BANDS.map((b) => ({ name: b.title, t: tally(every, [b.band]) }))));
+  out.push(...about);
   const months = [...new Set(parts.flatMap((p) => Object.keys(p.months)))].sort().reverse();
   out.push("", "## By month", "", ...table(["Month", "Found", "Fixed"], [...months.map((m) => [m, sum((p) => p.months[m]?.found), sum((p) => p.months[m]?.fixed)])]));
   const notes = [...(first ? [`The first check found ${first} of them.`] : []), ...(months.some((m) => sum((p) => p.months[m]?.fixed) > sum((p) => p.months[m]?.found)) ? ["A month can have more fixed than found, because problems found earlier were fixed in it."] : [])];
@@ -164,7 +174,7 @@ export function sendLog(go: Run): string | undefined {
     let wrote = false;
     for (const [path, now] of [[`computers/${own}`, JSON.stringify(mine, null, 1) + "\n"], ["README.md", logPage(parts)]]) {
       const was = get(go, repo, path);
-      if (was?.text === now) continue;
+      if (was && timeless(was.text) === timeless(now)) continue;
       api(go, ["--method", "PUT", `repos/${repo}/contents/${path}`, "--input", "-", "--silent"], JSON.stringify({ message: MESSAGE, content: Buffer.from(now).toString("base64"), ...(was ? { sha: was.sha } : {}) })) ?? stop(`Watch may not write to ${repo}.`);
       wrote = true;
     }

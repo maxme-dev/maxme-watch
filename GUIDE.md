@@ -239,10 +239,10 @@ Watch remembers what each check found, and what is gone since. This stays on you
 1. Create an empty private repository on GitHub, without a README.
 2. Type `/maxwatch:approve log <owner/name>`. A form asks you to confirm. Claude can't turn it on for you.
 
-After each check, also the daily one, Watch brings the page up to date. The page says when the last check was. If writing it fails, the next report says so, and a later session tries again. It uses GitHub's `gh` tool with your sign-in. `/maxwatch:stop` turns it off, and what is on GitHub stays there.
+After each check, also the daily one, Watch brings the page up to date. It starts with the total numbers of found, fixed and open problems. Below them is when it was last updated: the time of the last check, in the time zone of the computer that wrote the page. Then come the tables by category, by level and by month. Without a new check or a new number, nothing is written. If writing it fails, the next report says so, and a later session tries again. It uses GitHub's `gh` tool with your sign-in. `/maxwatch:stop` turns it off, and what is on GitHub stays there.
 
 - It asks GitHub before every update whether the repository is private, and writes nothing if it isn't. The numbers include problems that aren't fixed yet
-- It holds numbers, months and the day the history started. No names of projects, packages, files, websites, accounts or computers, no versions, no links, and no words from a finding. The page and the file behind it are the same in this
+- It holds numbers, months, the day the history started, and the time of the last check with its time zone. No names of projects, packages, files, websites, accounts or computers, no versions, no links, and no words from a finding. The page and the file behind it are the same in this
 - "Found" is everything Watch saw in the projects it still watches, the first check included. Each problem is now open, fixed, hidden or unclear. One that came back counts once
 - To see what is behind the numbers, run `node <path>/watch.mjs log show` on your computer. It lists what is open and fixed in each project, with the pull requests
 - To put more than one computer in one log, turn it on for each of them with the same repository. A project that is on both counts twice, because nothing in the log says that it is the same one

@@ -592,8 +592,8 @@ function parseFeed(xml) {
       }
       return "";
     };
-    const when = Date.parse(tag2("pubDate", "published", "updated")), raw = tag2("content:encoded", "content", "description", "summary"), title2 = strip(tag2("title"));
-    return { title: title2, link: x.match(/<link[^>]*\shref="([^"]+)"/)?.[1] ?? strip(tag2("link")), date: Number.isNaN(when) ? void 0 : new Date(when).toISOString(), body: strip(raw), names: apiNames(`${tag2("title")}
+    const when2 = Date.parse(tag2("pubDate", "published", "updated")), raw = tag2("content:encoded", "content", "description", "summary"), title2 = strip(tag2("title"));
+    return { title: title2, link: x.match(/<link[^>]*\shref="([^"]+)"/)?.[1] ?? strip(tag2("link")), date: Number.isNaN(when2) ? void 0 : new Date(when2).toISOString(), body: strip(raw), names: apiNames(`${tag2("title")}
 ${raw}`), short: false };
   });
 }
@@ -3498,7 +3498,7 @@ function gitIn(go, cwd) {
 ${lastLines(r)}`);
   } };
 }
-function runChecks(fix2, when, go, say2) {
+function runChecks(fix2, when2, go, say2) {
   const out = {}, logs = join13(stateDir(), "fixes", `${fix2.name}-logs`);
   mkdirSync6(logs, { recursive: true, mode: 448 });
   let ready = true;
@@ -3510,7 +3510,7 @@ function runChecks(fix2, when, go, say2) {
     }
     const r = c.shell ? go(c.cmd[0], [], at2, void 0, true) : go(c.cmd[0], c.cmd.slice(1), at2);
     out[c.label] = r.missing ? "not run" : r.timedOut ? "timed out" : r.code === 0 ? "passed" : "failed";
-    const log = join13(logs, `${when}-${slug(c.label)}.log`);
+    const log = join13(logs, `${when2}-${slug(c.label)}.log`);
     writeFileSync5(log, all(r), { mode: 384 });
     say2(`  ${c.label}: ${r.missing ? `not run, ${c.cmd[0]} is not installed here` : out[c.label]}${["failed", "timed out"].includes(out[c.label]) ? `. Log: ${tilde(log)}` : ""}`);
     if (setup && out[c.label] !== "passed") ready = false;
@@ -4540,18 +4540,18 @@ function suggest(cwd, most = 4) {
   } catch {
     blind2 = true;
   }
-  const when = /* @__PURE__ */ new Map(), crowds = /* @__PURE__ */ new Set();
+  const when2 = /* @__PURE__ */ new Map(), crowds = /* @__PURE__ */ new Set();
   for (const k of known2) {
     const at2 = isAbsolute2(k) ? real2(k) : void 0;
     if (!at2 || temp.some((d) => under(at2, d))) continue;
     const own2 = projectOf(at2), all2 = (own2 ? [own2] : inside2(at2)).filter(fits);
     if (all2.length > FEW) crowds.add(at2);
-    else for (const p of all2) when.set(p, Math.max(when.get(p) ?? 0, lastChat(k)));
+    else for (const p of all2) when2.set(p, Math.max(when2.get(p) ?? 0, lastChat(k)));
   }
   const now = real2(cwd), mine = now && projectOf(now), held = now && !mine && !temp.some((d) => under(now, d)) ? inside2(now).filter(fits) : [];
   const here = mine && fits(mine) ? mine : held.length === 1 ? held[0] : void 0, first = here ? [here] : held.length <= FEW ? held : [];
-  for (const p of first) when.delete(p);
-  return { folders: [...first, ...[...when].sort((a, b) => b[1] - a[1]).map(([p]) => p)].slice(0, most), here, blind: blind2, crowded: crowds.size };
+  for (const p of first) when2.delete(p);
+  return { folders: [...first, ...[...when2].sort((a, b) => b[1] - a[1]).map(([p]) => p)].slice(0, most), here, blind: blind2, crowded: crowds.size };
 }
 function suggestText(s) {
   const more = s.crowded ? [`Claude Code was also used in ${s.crowded} folder${s.crowded > 1 ? "s that each hold" : " that holds"} many projects, so the list may be incomplete. Tell the user they can type another folder.`] : [];
@@ -5352,9 +5352,9 @@ function openRules(body, now = Date.now()) {
       stack.pop();
       continue;
     }
-    const when = (m[3] ?? m[4] ?? "true").replace(/\s+/g, " ").replace(/^\((.*)\)$/, "$1").trim(), date = when.match(/^request\.time < timestamp\.date\( ?(\d{4}), ?(\d{1,2}), ?(\d{1,2}) ?\)$/);
+    const when2 = (m[3] ?? m[4] ?? "true").replace(/\s+/g, " ").replace(/^\((.*)\)$/, "$1").trim(), date = when2.match(/^request\.time < timestamp\.date\( ?(\d{4}), ?(\d{1,2}), ?(\d{1,2}) ?\)$/);
     const until = date ? `${date[1]}-${date[2].padStart(2, "0")}-${date[3].padStart(2, "0")}` : void 0;
-    const who2 = when === "true" || until && Date.parse(until) > now ? "anyone" : /^request\.auth(?:\.uid)? ?!= ?null$/.test(when) ? "anyone who signs up" : void 0;
+    const who2 = when2 === "true" || until && Date.parse(until) > now ? "anyone" : /^request\.auth(?:\.uid)? ?!= ?null$/.test(when2) ? "anyone who signs up" : void 0;
     if (!who2) continue;
     const path = stack.filter((p) => Boolean(p)).join("").replace(/^\/databases\/\{\w+\}\/documents|^\/b\/\{\w+\}\/o/, "") || "/", methods = m[2].split(",").map((x) => x.trim()), whole = /\{\w+=\*\*\}/.test(path);
     const last = path.split("/").filter((p) => p && !p.startsWith("{")).pop() ?? "", line2 = code.slice(0, m.index).split("\n").length, base = { path, who: who2, line: line2, ...until ? { until } : {} };
@@ -6194,7 +6194,7 @@ function readPart(text5) {
   if (!isObject(j) || j.format !== 2 || typeof j.since !== "string" || !/^\d{4}-\d\d-\d\d$/.test(j.since)) return void 0;
   const n = (x) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0, o = (x) => isObject(x) ? x : {};
   const counts = (x) => Object.fromEntries(KINDS2.map(([k]) => [k, Object.fromEntries(BANDS.map((b) => [b.band, n(o(o(x)[k])[b.band])]))]));
-  return { format: 2, since: j.since, ...typeof j.checked === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(j.checked) ? { checked: j.checked } : {}, open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
+  return { format: 2, since: j.since, ...typeof j.checked === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(j.checked) && !Number.isNaN(Date.parse(`${j.checked}Z`)) ? { checked: j.checked } : {}, open: counts(j.open), fixed: counts(j.fixed), hidden: counts(j.hidden), unclear: counts(j.unclear), pulls: n(j.pulls), start: n(j.start), months: Object.fromEntries(Object.entries(o(j.months)).filter(([m]) => /^\d{4}-\d\d$/.test(m)).map(([m, x]) => [m, { found: n(o(x).found), fixed: n(o(x).fixed) }])) };
 }
 var share = (fixed, found) => !found ? 0 : fixed === found ? 100 : Math.min(99, Math.max(fixed ? 1 : 0, Math.round(100 * fixed / found)));
 var bar = (percent) => {
@@ -6210,7 +6210,12 @@ var MEANS = {
   old: "Packages, AI models and services that are no longer supported, or stop soon",
   setup: "Plugins, skills and tools that Claude uses"
 };
-function logPage(parts3) {
+function when(at2, timeZone) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short" }).formatToParts(new Date(at2)).map((x) => [x.type, x.value]));
+  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${p.dayPeriod} ${p.timeZoneName}`;
+}
+var timeless = (page2) => page2.replace(/^Last updated: .*$/m, "");
+function logPage(parts3, timeZone) {
   const STATES2 = ["open", "fixed", "hidden", "unclear"], sum = (of) => parts3.reduce((n, p) => n + (of(p) ?? 0), 0);
   const tally2 = (kinds, bands) => {
     const [open3, fixed, hidden2, unclear] = STATES2.map((s) => sum((p) => kinds.reduce((n, k) => n + bands.reduce((m, b) => m + (p[s][k]?.[b] ?? 0), 0), 0)));
@@ -6221,15 +6226,17 @@ function logPage(parts3) {
     const some = rows.filter((r) => r.t.found), head2 = [name, "Found", "Fixed", "Open", ...other ? ["Other"] : [], "Share fixed"];
     return [`| ${head2.join(" | ")} |`, `| --- | ${head2.slice(1, -1).map(() => "---:").join(" | ")} | :--- |`, ...[...some.map((r) => line2(r.name, r.t)), ...some.length > 1 ? [line2("**All**", all2)] : []].map((r) => `| ${r.join(" | ")} |`)];
   };
-  const out = [MARK2, "# MaxWatch log", "", `**${headline(all2.found, all2.fixed, all2.open, all2.hidden, all2.unclear)}** since ${parts3.map((p) => p.since).sort()[0] ?? ""}.`];
-  const last = parts3.flatMap((p) => p.checked ? [`${p.checked.replace("T", " ")} UTC`] : []).sort().reverse();
-  if (last.length) out.push("", `Last check${last.length > 1 ? "s" : ""}: ${last.join(", ")}.`);
-  if (pulls) out.push("", `${pulls} of ${all2.fixed} fixes came from pull requests that Watch prepared.`);
-  if (parts3.length > 1) out.push("", `The numbers of ${parts3.length} computers together. A project that is on more than one of them counts each time.`);
-  if (!all2.found) return [...out, "", "Nothing was found yet."].join("\n") + "\n";
+  const checks = parts3.flatMap((p) => p.checked ? [`${p.checked}Z`] : []).sort().reverse(), times = checks.map((c) => when(c, timeZone)), since = parts3.map((p) => p.since).sort()[0];
+  const more = [...all2.hidden ? [`${all2.hidden} more ${all2.hidden === 1 ? "is" : "are"} hidden and not counted as fixed or open.`] : [], ...all2.unclear ? [`${all2.unclear} more went away without a clear fix and ${all2.unclear === 1 ? "isn't" : "aren't"} counted as fixed.`] : []];
+  const out = [MARK2, ...checks.length ? [`<!-- Checked: ${checks.join(" ")} -->`] : [], "# MaxWatch log", "", "## Total numbers", "", ...table2(["Found", "Fixed", "Open"], [[all2.found, all2.found ? `${all2.fixed} (${share(all2.fixed, all2.found)}%)` : 0, all2.open]], 0)];
+  out.push("", [...more, ...since ? [`Counted since ${when(`${since}T00:00Z`, "UTC").split(",")[0]}.`] : []].join(" "));
+  if (times.length) out.push("", `Last updated: ${times[0]}${times.length > 1 ? `. Last checks of the other computers: ${times.slice(1).join("; ")}` : ""}`);
+  const about2 = [...pulls ? ["", `${pulls} of ${all2.fixed} fixes came from pull requests that Watch prepared.`] : [], ...parts3.length > 1 ? ["", `The numbers of ${parts3.length} computers together. A project that is on more than one of them counts each time.`] : []];
+  if (!all2.found) return [...out, ...about2, "", "Nothing was found yet."].join("\n") + "\n";
   out.push("", "## By category", "", ...shares("Category", KINDS2.map(([k, t]) => ({ name: `**${t}**<br>${MEANS[k]}`, t: tally2([k], levels) })).sort((a, b) => b.t.found - a.t.found)));
-  if (other) out.push("", `Other: ${[...all2.hidden ? [`${all2.hidden} hidden in Watch`] : [], ...all2.unclear ? [`${all2.unclear} that went away without a clear fix, for example because a warning was taken back`] : []].join(", and ")}. ${all2.hidden + all2.unclear === 1 ? "It isn't" : "They aren't"} counted as fixed.`);
+  if (other) out.push("", "Other: hidden, or gone without a clear fix.");
   out.push("", "## By level", "", "How soon to look at a problem.", "", ...shares("Level", BANDS.map((b) => ({ name: b.title, t: tally2(every, [b.band]) }))));
+  out.push(...about2);
   const months = [...new Set(parts3.flatMap((p) => Object.keys(p.months)))].sort().reverse();
   out.push("", "## By month", "", ...table2(["Month", "Found", "Fixed"], [...months.map((m) => [m, sum((p) => p.months[m]?.found), sum((p) => p.months[m]?.fixed)])]));
   const notes = [...first ? [`The first check found ${first} of them.`] : [], ...months.some((m) => sum((p) => p.months[m]?.fixed) > sum((p) => p.months[m]?.found)) ? ["A month can have more fixed than found, because problems found earlier were fixed in it."] : []];
@@ -6318,7 +6325,7 @@ function sendLog(go) {
     let wrote = false;
     for (const [path, now] of [[`computers/${own2}`, JSON.stringify(mine, null, 1) + "\n"], ["README.md", logPage(parts3)]]) {
       const was = get2(go, repo, path);
-      if (was?.text === now) continue;
+      if (was && timeless(was.text) === timeless(now)) continue;
       api(go, ["--method", "PUT", `repos/${repo}/contents/${path}`, "--input", "-", "--silent"], JSON.stringify({ message: MESSAGE, content: Buffer.from(now).toString("base64"), ...was ? { sha: was.sha } : {} })) ?? stop(`Watch may not write to ${repo}.`);
       wrote = true;
     }
