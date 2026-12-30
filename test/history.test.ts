@@ -79,6 +79,13 @@ test("nothing private leaves: no path or file in the log, no name or open proble
   assert.match(totals(none()), /Nothing that Watch found has been fixed yet/);
 });
 
+test("problems with the same words are counted one by one", () => {
+  const cloud = (id: string, change: string) => find(`cloud:supabase:abc:${id}`, { check: "cloud", item: "Supabase shop", outcome: "notice", change, rating: { score: 30, why: ["a setting your cloud provider points out"] } }), cfg = { repos: ["/w/app"], sites: [], clouds: [{ kind: "supabase" as const, id: "abc", name: "shop" }] };
+  const h = add(none(), seen(1, [cloud("a", "Same title (2). Supabase calls this a warning"), cloud("b", "Same title (2). Supabase calls this a note"), find("secret:/w/app:a.ts:npm token"), find("secret:/w/app:a.ts:other token")], [], { cfg })), a = partOf(h, "a");
+  assert.match(logPage([a]), /4 open/); assert.match(logPage([a, partOf(h, "b")]), /4 open/, "and once for two computers"); assert.equal(a.problems.filter((r) => r.what === "Same title (2)").length, 2);
+  const old = { ...a, problems: a.problems.map(({ key: _, ...r }) => r) }; assert.match(logPage([old]), /4 open/);
+});
+
 test("two computers share one page, and names can't break it", () => {
   const a = partOf(add(none(), seen(1, [pack("next", "15.0.0")])), "a"), b = partOf(add(add(none(), seen(1, [pack("next", "15.0.0")])), seen(2, [])), "b");
   assert.match(logPage([a, b]), /1 open, 0 fixed/); assert.match(logPage([b, b]), /0 open, 1 fixed/);

@@ -6,10 +6,10 @@ import { fixedBy, loadHistory, saveHistory, settle, type History, type How } fro
 import { KINDS, type Kind } from "./page.js";
 import { BANDS, type Band } from "./score.js";
 import { loadConfig, stateDir } from "./state.js";
-import { isObject, quote } from "./util.js";
+import { isObject, quote, sha } from "./util.js";
 
 /** One problem as it goes to the log. No file, line, address of a key or key. */
-interface Row { project: string; kind: Kind; level: Band; score: number; what: string; first: string; gone?: string; how?: How; hidden?: true; pr?: string; alone?: true }
+interface Row { /** A code that is the same on every computer, and says nothing by itself. */ key?: string; project: string; kind: Kind; level: Band; score: number; what: string; first: string; gone?: string; how?: How; hidden?: true; pr?: string; alone?: true }
 /** What one computer writes. */
 export interface Part { computer: string; since: string; problems: Row[] }
 
@@ -19,7 +19,8 @@ const title = (b: Band) => BANDS.find((x) => x.band === b)!.title, kindTitle = (
 export function partOf(h: History, computer: string): Part {
   const problems = Object.entries(h.problems).filter(([, p]) => p.how !== "unwatched").map(([key, p]): Row => {
     const pull = fixedBy(h, key);
-    return { project: p.project === "This computer" ? computer : p.project, kind: p.kind, level: p.level, score: p.score, what: [p.what, ...(p.versions ? [p.versions.join(", ")] : [])].join(" "), first: p.first, ...(p.gone ? { gone: p.gone, how: p.how } : {}), ...(p.hidden && !p.gone ? { hidden: true as const } : {}), ...(pull ? { pr: pull.url, ...(pull.alone ? { alone: true as const } : {}) } : {}) };
+    const own = p.project === "This computer";
+    return { key: sha(own ? `${key}\0${computer}` : key).slice(0, 16), project: own ? computer : p.project, kind: p.kind, level: p.level, score: p.score, what: [p.what, ...(p.versions ? [p.versions.join(", ")] : [])].join(" "), first: p.first, ...(p.gone ? { gone: p.gone, how: p.how } : {}), ...(p.hidden && !p.gone ? { hidden: true as const } : {}), ...(pull ? { pr: pull.url, ...(pull.alone ? { alone: true as const } : {}) } : {}) };
   });
   return { computer, since: h.since, problems: problems.sort((a, b) => b.score - a.score || a.project.localeCompare(b.project) || a.what.localeCompare(b.what)) };
 }
@@ -30,16 +31,16 @@ export function readPart(text: string): Part | undefined {
   try { j = JSON.parse(text); } catch { return undefined; }
   const date = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(x);
   if (!isObject(j) || typeof j.computer !== "string" || !date(j.since) || !Array.isArray(j.problems)) return undefined;
-  const rows = j.problems.filter(isObject).filter((r) => typeof r.project === "string" && typeof r.what === "string" && typeof r.score === "number" && date(r.first) && (r.gone === undefined || date(r.gone)) && KINDS.some(([k]) => k === r.kind) && BANDS.some((b) => b.band === r.level));
+  const rows = j.problems.filter(isObject).filter((r) => typeof r.project === "string" && typeof r.what === "string" && typeof r.score === "number" && date(r.first) && (r.key === undefined || typeof r.key === "string") && (r.gone === undefined || date(r.gone)) && KINDS.some(([k]) => k === r.kind) && BANDS.some((b) => b.band === r.level));
   return { computer: j.computer, since: j.since, problems: rows as unknown as Row[] };
 }
 
-/** The same project on two computers counts once. It is open as long as one of them still has the problem. */
+/** The same problem on two computers counts once. It is open as long as one of them still has it. */
 function together(parts: Part[]): Row[] {
   const out = new Map<string, Row>();
-  for (const r of parts.flatMap((p) => p.problems)) {
-    // Versions can differ between two copies, and are the last part of the text.
-    const key = [r.project, r.kind, r.kind === "package" ? r.what.split(" ")[0] : r.what].join("\0"), had = out.get(key);
+  for (const [i, p] of parts.entries()) for (const [n, r] of p.problems.entries()) {
+    // Two problems can have the same words, so only the code says that they are one. Files from 0.14.0 have none.
+    const key = r.key ?? `${i} ${n}`, had = out.get(key);
     if (!had) { out.set(key, r); continue; }
     const first = had.first < r.first ? had.first : r.first, keep = Boolean(had.gone) === Boolean(r.gone) ? (r.gone && r.gone > had.gone! ? r : had) : had.gone ? r : had;
     out.set(key, { ...keep, first });

@@ -1169,7 +1169,7 @@ function checkWorkflows(repos) {
 import { basename as basename2, join as join5 } from "node:path";
 
 // src/mcp.ts
-var VERSION = "0.14.0";
+var VERSION = "0.14.1";
 var MODERN = "2026-07-28";
 var LEGACY = "2025-06-18";
 var CLIENT = { name: "maxme-watch", version: VERSION };
@@ -1547,7 +1547,7 @@ function problemsOf(f) {
     return [one3(basename2(code), name, words2)];
   }
   if (site) return [one3(site, f.id.slice(0, f.id.indexOf(":")), words2)];
-  if (f.check === "cloud") return [one3(quote(f.item, 80), f.id, words2)];
+  if (f.check === "cloud") return [one3(quote(f.item, 80), f.id, quote(f.change.replace(/\. Supabase calls this .*$/, ""), 140))];
   if (f.check === "computer") return [one3("This computer", f.id, words2)];
   if (f.check === "api") return [...new Set((f.matches ?? []).map((m) => m.repo))].map((p) => one3(p, f.id, quote(f.item, 80)));
   return [];
@@ -5040,7 +5040,8 @@ var many2 = (n, one3) => `${n} ${one3}${n === 1 ? "" : "s"}`;
 function partOf(h, computer) {
   const problems = Object.entries(h.problems).filter(([, p]) => p.how !== "unwatched").map(([key3, p]) => {
     const pull = fixedBy(h, key3);
-    return { project: p.project === "This computer" ? computer : p.project, kind: p.kind, level: p.level, score: p.score, what: [p.what, ...p.versions ? [p.versions.join(", ")] : []].join(" "), first: p.first, ...p.gone ? { gone: p.gone, how: p.how } : {}, ...p.hidden && !p.gone ? { hidden: true } : {}, ...pull ? { pr: pull.url, ...pull.alone ? { alone: true } : {} } : {} };
+    const own2 = p.project === "This computer";
+    return { key: sha(own2 ? `${key3}\0${computer}` : key3).slice(0, 16), project: own2 ? computer : p.project, kind: p.kind, level: p.level, score: p.score, what: [p.what, ...p.versions ? [p.versions.join(", ")] : []].join(" "), first: p.first, ...p.gone ? { gone: p.gone, how: p.how } : {}, ...p.hidden && !p.gone ? { hidden: true } : {}, ...pull ? { pr: pull.url, ...pull.alone ? { alone: true } : {} } : {} };
   });
   return { computer, since: h.since, problems: problems.sort((a, b) => b.score - a.score || a.project.localeCompare(b.project) || a.what.localeCompare(b.what)) };
 }
@@ -5053,13 +5054,13 @@ function readPart(text5) {
   }
   const date = (x) => typeof x === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(x);
   if (!isObject(j) || typeof j.computer !== "string" || !date(j.since) || !Array.isArray(j.problems)) return void 0;
-  const rows = j.problems.filter(isObject).filter((r) => typeof r.project === "string" && typeof r.what === "string" && typeof r.score === "number" && date(r.first) && (r.gone === void 0 || date(r.gone)) && KINDS2.some(([k]) => k === r.kind) && BANDS.some((b) => b.band === r.level));
+  const rows = j.problems.filter(isObject).filter((r) => typeof r.project === "string" && typeof r.what === "string" && typeof r.score === "number" && date(r.first) && (r.key === void 0 || typeof r.key === "string") && (r.gone === void 0 || date(r.gone)) && KINDS2.some(([k]) => k === r.kind) && BANDS.some((b) => b.band === r.level));
   return { computer: j.computer, since: j.since, problems: rows };
 }
 function together(parts3) {
   const out = /* @__PURE__ */ new Map();
-  for (const r of parts3.flatMap((p) => p.problems)) {
-    const key3 = [r.project, r.kind, r.kind === "package" ? r.what.split(" ")[0] : r.what].join("\0"), had = out.get(key3);
+  for (const [i, p] of parts3.entries()) for (const [n, r] of p.problems.entries()) {
+    const key3 = r.key ?? `${i} ${n}`, had = out.get(key3);
     if (!had) {
       out.set(key3, r);
       continue;
