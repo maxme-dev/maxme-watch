@@ -302,7 +302,7 @@ To quiet it: hide a finding with `/maxwatch:approve` and its number, or use `exc
 
 ## How approval works
 
-Type `/maxwatch:approve`. A form lists what waits, with one choice for each kind: accept all of them, choose one by one, or decide later. Scripts that need a look first are a kind of their own, and so are new hooks, scripts and permissions. The first kind, and very new versions, are never accepted together. "Choose one by one" shows everything about each finding, where you can also hide it. Nothing is chosen beforehand. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part.
+Type `/maxwatch:approve`. A form lists what waits, with one choice for each kind: accept all of them, choose one by one, or decide later. Scripts that need a look first are a kind of their own, and so are new hooks, scripts and permissions. The first kind, and very new versions, are never accepted together. "Choose one by one" shows everything about each finding, where you can also hide it. Nothing is chosen beforehand. The form comes from the plugin and your answer goes straight back to it, so Claude takes no part in the choice. Afterwards Claude gets the outcome, such as what was accepted or hidden, and passes it on to you. If the outcome is very long, Claude Code shows it to you directly.
 
 The terminal version of Claude Code cuts off long forms, so there you get a line to paste in a terminal instead. The terminal commands `approve`, `ignore` and `snooze` still work, and refuse to run inside Claude Code.
 

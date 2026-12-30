@@ -11,6 +11,7 @@
 - The report no longer offers to prepare a fix in a project whose folder isn't in git, where the fix would stop. It says why instead
 - Two checks that end at the same time no longer overwrite each other's entries, and an older one can't open a fixed problem again
 - A check by an older MaxWatch, still loaded in an open session, no longer stands in for the day's check of the new one
+- After a form, such as the one of `/maxwatch:approve`, the outcome now comes as a normal reply from Claude. Before, Claude Code showed it under "A hook blocked your prompt" with a warning sign, which looked like a failure. What you choose in the form still goes around Claude, which gets only the outcome. Passing it on uses a little of your Claude limit
 
 ## 0.20.0
 

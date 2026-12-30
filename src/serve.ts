@@ -6,6 +6,18 @@ import { isObject } from "./util.js";
 type Message = Record<string, unknown>;
 const TOOL = { name: "user_form", description: "Opens a form for the user. Only for the commands that the user types: /maxwatch:approve and /maxwatch:stop. It is blocked for agents.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["approve", "stop"] }, args: { type: "string" } }, required: ["action"] } };
 
+/**
+ * What the hook gives back after the form. Claude Code 2.1.358 shows every way to stop a typed command as a warning,
+ * "A hook blocked your prompt", which looks like a failure. So the command goes on, and Claude passes the outcome on.
+ * What the user chose was carried out before that. Longer text would go to a file, so that is shown the old way.
+ */
+export function answerForHook(outcome: string): Message {
+  // An outcome holds names from plugins and projects, which must not end the marked part.
+  const additionalContext = `MaxWatch has dealt with the command that the user typed. Nothing is left to do. This is the outcome to pass on:\n<maxwatch-answer>\n${outcome.replaceAll("</maxwatch-answer", "< /maxwatch-answer")}\n</maxwatch-answer>`;
+  if (additionalContext.length > 9_000) return { decision: "block", reason: `This is Watch's answer, not an error.\n${outcome}` };
+  return { hookSpecificOutput: { hookEventName: "UserPromptExpansion", additionalContext } };
+}
+
 export function server(send: (m: Message) => void, terminal = inTerminalVersion(), run = runForPerson) {
   const waiting = new Map<string, (r: Message | null) => void>();
   let forms = false, open = false, next = 0;
@@ -30,8 +42,7 @@ export function server(send: (m: Message) => void, terminal = inTerminalVersion(
       const a = isObject(params.arguments) ? params.arguments : {};
       let reason = "A form is open already. Answer or decline that one first.";
       if (!open) { open = true; try { reason = await run(String(a.action), String(a.args ?? ""), ask); } catch (e) { reason = (e as Error).message; } finally { open = false; } }
-      // Blocking the command keeps Claude out of it: the reason goes to the user only.
-      send({ id, result: { content: [{ type: "text", text: JSON.stringify({ decision: "block", reason }) }] } });
+      send({ id, result: { content: [{ type: "text", text: JSON.stringify(answerForHook(reason)) }] } });
     } else send({ id, error: { code: -32601, message: "Not supported" } });
   };
 }

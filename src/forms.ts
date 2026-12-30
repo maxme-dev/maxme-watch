@@ -178,12 +178,7 @@ export async function logInForm(repo: string | undefined, ask: Ask, tools: { che
   return `The private log is on. ${loadHistory() ? (tools.send ?? (() => sendLog(run)))() : "It starts with the next check."} To turn it off: /maxwatch:stop`;
 }
 
-/** Claude Code shows the answer under a heading that sounds like an error. */
 export async function runForPerson(action: string, args: string, ask: Ask): Promise<string> {
-  return `This is Watch's answer, not an error.\n${await answerFor(action, args, ask)}`;
-}
-
-async function answerFor(action: string, args: string, ask: Ask): Promise<string> {
   const numbers = args.split(/[\s,]+/).filter(Boolean);
   try { return action === "stop" ? await stopInForm(ask) : numbers[0] === "auto" ? await autoInForm(ask) : numbers[0] === "log" ? await logInForm(numbers[1], ask) : await approveInForms(numbers, ask); } catch (e) {
     if (!(e instanceof CutOff)) return (e as Error).message;

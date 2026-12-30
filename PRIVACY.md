@@ -50,7 +50,7 @@ These services see your IP address, as with any request, and have their own priv
 
 The notice at the start of a session sends nothing.
 
-When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files. For websites you add, the places their pages load code from, names of files that are public by mistake, and the kind and place of a key found there. For projects with Supabase or Firebase, names of tables and collections that look open. For cloud accounts you add, also names of database tables, Vercel projects and environment variables, never their values. For keys left on your computer, the kind of key, the file, line and date, and in a settings file the name the key was given.
+When you run a check in Claude Code, its report becomes part of that conversation, which Anthropic processes like the rest of it. It can include names of plugins, packages, projects and files. For websites you add, the places their pages load code from, names of files that are public by mistake, and the kind and place of a key found there. For projects with Supabase or Firebase, names of tables and collections that look open. For cloud accounts you add, also names of database tables, Vercel projects and environment variables, never their values. For keys left on your computer, the kind of key, the file, line and date, and in a settings file the name the key was given. The outcome of a form, such as the one of `/maxwatch:approve`, becomes part of the conversation too. It can include names of plugins, packages, projects and files, folders of projects, and the name of the log repository.
 
 ## What the private log sends
 

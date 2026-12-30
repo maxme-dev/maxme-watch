@@ -6570,10 +6570,6 @@ ${line(`log on ${repo}`)}`;
   return `The private log is on. ${loadHistory() ? (tools.send ?? (() => sendLog(run)))() : "It starts with the next check."} To turn it off: /maxwatch:stop`;
 }
 async function runForPerson(action, args, ask3) {
-  return `This is Watch's answer, not an error.
-${await answerFor(action, args, ask3)}`;
-}
-async function answerFor(action, args, ask3) {
   const numbers = args.split(/[\s,]+/).filter(Boolean);
   try {
     return action === "stop" ? await stopInForm(ask3) : numbers[0] === "auto" ? await autoInForm(ask3) : numbers[0] === "log" ? await logInForm(numbers[1], ask3) : await approveInForms(numbers, ask3);
@@ -6586,6 +6582,15 @@ ${line(`approve ${numbers.length ? numbers.join(" ") : (loadScan()?.findings ?? 
 
 // src/serve.ts
 var TOOL = { name: "user_form", description: "Opens a form for the user. Only for the commands that the user types: /maxwatch:approve and /maxwatch:stop. It is blocked for agents.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["approve", "stop"] }, args: { type: "string" } }, required: ["action"] } };
+function answerForHook(outcome) {
+  const additionalContext = `MaxWatch has dealt with the command that the user typed. Nothing is left to do. This is the outcome to pass on:
+<maxwatch-answer>
+${outcome.replaceAll("</maxwatch-answer", "< /maxwatch-answer")}
+</maxwatch-answer>`;
+  if (additionalContext.length > 9e3) return { decision: "block", reason: `This is Watch's answer, not an error.
+${outcome}` };
+  return { hookSpecificOutput: { hookEventName: "UserPromptExpansion", additionalContext } };
+}
 function server(send, terminal = inTerminalVersion(), run3 = runForPerson) {
   const waiting2 = /* @__PURE__ */ new Map();
   let forms = false, open3 = false, next = 0;
@@ -6627,7 +6632,7 @@ function server(send, terminal = inTerminalVersion(), run3 = runForPerson) {
           open3 = false;
         }
       }
-      send({ id, result: { content: [{ type: "text", text: JSON.stringify({ decision: "block", reason }) }] } });
+      send({ id, result: { content: [{ type: "text", text: JSON.stringify(answerForHook(reason)) }] } });
     } else send({ id, error: { code: -32601, message: "Not supported" } });
   };
 }
