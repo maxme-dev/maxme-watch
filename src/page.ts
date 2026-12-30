@@ -18,7 +18,7 @@ export function who(f: Finding): Who {
   // For these the first step is always yours, whatever Watch can do in the code afterwards.
   if (/^(?:secret|front|env|keys|keys-test|files|scripts|left):/.test(f.id)) return "you";
   const r = route(f);
-  return r.kind === "package" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
+  return r.kind === "package" || r.kind === "change" ? "watch" : r.kind === "hand" && f.check !== "tooling" ? "agree" : "you";
 }
 const WHO: Record<Who, (n: number) => string> = {
   watch: (n) => `Watch can prepare it: /maxme-watch:fix ${n}`,

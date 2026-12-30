@@ -58,14 +58,14 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 
 1. It starts from the newest version on your git server, on a new branch such as `watch/lodash-4.17.21`. If the problem is already solved there, it says so and stops.
 2. It runs the project's own tests, lint and build, to learn what works before the change.
-3. It makes the change. Small updates to vulnerable packages happen by themselves. For anything else, Claude shows you the plan first and waits for your yes.
+3. It makes the change. Small updates to vulnerable packages, fixed versions for GitHub Actions and a waiting time for packages happen by themselves. For anything else, Claude shows you the plan first and waits for your yes.
 4. It takes the first fixed version that is not withdrawn and has no known vulnerability of its own. It looks up every new package version before installing it, then runs the same checks again.
 5. It opens a pull request with the results. If something worked before and doesn't now, it opens none.
 
 | Finding | What happens |
 | --- | --- |
-| Vulnerable package, small update | Done by itself with npm, pnpm, uv, or versions pinned in `requirements.txt` |
-| Major update, another package manager, or a package that others hold back | Plan first, then a draft pull request |
+| Vulnerable package, small update | Done by itself with npm, pnpm, Yarn 2 or later, Bun, uv, Poetry, or versions pinned in `requirements.txt` |
+| Major update, Yarn 1, or a package that others hold back | Plan first, then a draft pull request |
 | AI model, API change, website protections | Plan first, then a draft pull request |
 | New code on a website | You say whether you added it. If not, it was probably a break-in, and Claude helps you find how |
 | Secret key on a website | You make a new key and switch the old one off. Claude helps you move the call to the server |
@@ -74,8 +74,9 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 | Database rules | You say who may see and change each table. Then a plan and a draft with a new migration or rule. Claude never runs it against the live database |
 | Secret in a setting that visitors get, or a `.env` file in git | You make a new key and switch the old one off. Then the same as login code |
 | Access from other websites, text shown as code, records opened by ID | You say who should have access. Then the same as login code |
-| GitHub Actions workflow | Plan first, then a draft. If a stranger could use it, the same as login code |
-| Waiting time for packages | Nothing. It is one line in your own settings, and the finding names it |
+| Outside GitHub Action without a fixed version | Done by itself. Watch asks the action's repository which commit the version stands for now, and writes that in. It leaves actions that follow a branch, because which version you want is your choice |
+| Other GitHub Actions problems | Plan first, then a draft. If a stranger could use it, the same as login code |
+| Waiting time for packages | Done by itself for one project: a wait of one day in its own settings, for everyone who works on it. For all your projects at once, use the line for your own settings that the finding names |
 | Cloud account setting | Nothing. Change it in your account, or in a database migration |
 | Login code | Plan first, then a draft. In a public project it stays on your computer, so nobody sees the problem before it is fixed |
 | Key left on your computer | Nothing, because it isn't in a project. You make a new key, switch the old one off and clear the place the finding names |
@@ -88,6 +89,12 @@ New releases wait 7 days before Watch suggests them. Security fixes skip the wai
 - The checks run your project's code and its packages on your computer, as they do when you run them yourself
 - It needs a project in git. Pull requests need GitHub and its `gh` tool, signed in. Without them, the fix stays on the branch
 - A fix starts only when you type the command, except in projects where you turn on automatic pull requests
+
+For GitHub Actions, your `gh` sign-in needs the right to change workflows, or GitHub refuses the branch. `gh auth refresh -s workflow` adds it.
+
+### How the fixes do
+
+`node <path>/watch.mjs results` counts the pull requests Watch opened, for each kind of fix: how many you merged or closed, how long that took, and whether the problem stayed away. A kind of fix meets its goal when at least 10 of its pull requests are finished, 8 in 10 were merged as Watch wrote them and no problem came back. The numbers stay on your computer. It asks GitHub how each pull request ended.
 
 ### Automatic pull requests
 

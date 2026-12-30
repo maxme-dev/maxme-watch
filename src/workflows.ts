@@ -34,7 +34,7 @@ export function triggers(body: string): string[] {
   return out;
 }
 
-interface Use { name: string; ref: string; note: string; line: number; with: string }
+export interface Use { name: string; ref: string; note: string; line: number; with: string }
 interface Parts { uses: Use[]; scripts: { line: number; text: string }[] }
 export function parts(body: string): Parts {
   const lines = body.split(/\r?\n/), uses: Use[] = [], scripts: Parts["scripts"] = [];
@@ -60,7 +60,7 @@ export function parts(body: string): Parts {
 }
 
 /** Whose code it is, when that isn't GitHub or the project itself, and nothing fixes the version. */
-function loose(u: Use, own: string): string | null {
+export function loose(u: Use, own: string): string | null {
   if (u.name.startsWith("./") || u.name.startsWith("../") || u.name.startsWith("$/")) return null;
   if (u.name.startsWith("docker://")) return u.ref.startsWith("sha256:") ? null : `${u.name}${u.ref ? `@${u.ref}` : ""}`;
   const owner = u.name.split("/")[0].toLowerCase();
@@ -85,13 +85,15 @@ export function risks(file: string, body: string): Risk[] {
   return out;
 }
 
-function owner(root: string): string {
+export function owner(root: string): string {
   try { return execFileSync("git", ["-C", root, "config", "--get", "remote.origin.url"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).match(/github\.com[:/]([\w.-]+)\//i)?.[1].toLowerCase() ?? ""; } catch { return ""; }
 }
 
+export const workflowFiles = (repo: Repo) => repo.files.filter((f) => FILES.test(f) && !isSample(f));
+
 export function checkWorkflows(repos: Repo[]): Finding[] {
   return repos.flatMap((repo): Finding[] => {
-    const files = repo.files.filter((f) => FILES.test(f) && !isSample(f));
+    const files = workflowFiles(repo);
     if (!files.length) return [];
     const own = owner(repo.path), open: Risk[] = [], unpinned = new Map<string, Match[]>(), out: Finding[] = [];
     for (const file of files) {

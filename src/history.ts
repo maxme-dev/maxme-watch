@@ -11,9 +11,10 @@ import { isObject, quote, readJson, writeJson } from "./util.js";
 
 /** Why a problem is no longer open. "fixed" only when Watch could check: the vulnerable version is gone, or the same check ran again and found nothing. */
 export type How = "fixed" | "unclear" | "unwatched";
-export interface Problem { /** One finding it came from. Holds paths, so it never leaves this computer. */ id: string; project: string; kind: Kind; level: Band; score: number; what: string; first: string; /** The vulnerable versions, for a package. */ versions?: string[]; hidden?: true; gone?: string; how?: How }
+export interface Problem { /** One finding it came from. Holds paths, so it never leaves this computer. */ id: string; project: string; kind: Kind; level: Band; score: number; what: string; first: string; /** The vulnerable versions, for a package. */ versions?: string[]; hidden?: true; gone?: string; how?: How; /** How often it was fixed and came back. */ back?: number }
 /** A pull request that Watch opened, and the problems it is about. */
-export interface Pull { url: string; project: string; keys: string[]; alone?: boolean; state?: "MERGED" | "CLOSED" }
+export interface Pull { url: string; project: string; keys: string[]; alone?: boolean; state?: "MERGED" | "CLOSED"; /** What made the change: a kind of fix, or "hand" when Claude wrote it. */ by?: By; opened?: string; ended?: string; /** The commit it was opened with, and whether another was merged. */ head?: string; edited?: boolean }
+export type By = "package" | "pin" | "wait" | "hand";
 export interface History { since: string; /** The version of Watch that looked last. */ watch: string; problems: Record<string, Problem>; pulls: Pull[]; /** The last try to update the private log. */ sent?: { at: string; ok: boolean; say: string } }
 
 const file = () => join(stateDir(), "history.json");
@@ -99,7 +100,8 @@ export function add(h: History, s: Seen): History {
   for (const [key, p] of now) {
     const had = problems[key];
     // One that came back was never really gone.
-    problems[key] = { ...p, first: had?.first ?? s.at };
+    const back = (had?.back ?? 0) + (had?.gone && had.how === "fixed" ? 1 : 0);
+    problems[key] = { ...p, first: had?.first ?? s.at, ...(back ? { back } : {}) };
   }
   for (const [key, p] of Object.entries(problems)) {
     if (now.has(key) || p.gone) continue;
@@ -120,17 +122,42 @@ export const record = (s: Seen) => saveHistory(add(loadHistory() ?? begin(s.at),
 
 const pullOf = (url: string, project: string, fs: Finding[], alone?: boolean): Pull => ({ url, project: basename(project), keys: [...new Set(fs.flatMap(problemsOf).filter(([, p]) => p.project === basename(project)).map(([k]) => k))], ...(alone ? { alone } : {}) });
 /** Called when Watch opened a pull request. */
-export function notePull(url: string, project: string, fs: Finding[], alone?: boolean): void {
-  const h = loadHistory() ?? begin(new Date().toISOString());
-  saveHistory({ ...h, pulls: [...h.pulls.filter((x) => x.url !== url), pullOf(url, project, fs, alone)] });
+export function notePull(url: string, project: string, fs: Finding[], alone?: boolean, by?: By, head?: string): void {
+  const now = new Date().toISOString(), h = loadHistory() ?? begin(now);
+  saveHistory({ ...h, pulls: [...h.pulls.filter((x) => x.url !== url), { ...pullOf(url, project, fs, alone), opened: now, ...(by ? { by } : {}), ...(head ? { head } : {}) }] });
 }
 /** Asks GitHub how the open pull requests ended. */
 export function settle(h: History, go: Run): History {
   return { ...h, pulls: h.pulls.map((p) => {
     if (p.state || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(p.url)) return p;
     const r = go("gh", ["pr", "view", p.url, "--json", "state", "--jq", ".state"], stateDir()), state = r.code === 0 ? (r.out.trim().split("\n").pop() ?? "").trim() : "";
-    return state === "MERGED" || state === "CLOSED" ? { ...p, state } : p;
+    if (state !== "MERGED" && state !== "CLOSED") return p;
+    const last = state === "MERGED" && p.head ? go("gh", ["pr", "view", p.url, "--json", "headRefOid", "--jq", ".headRefOid"], stateDir()).out.match(/\b[a-f\d]{40}\b/)?.[0] : undefined;
+    return { ...p, state, ended: new Date().toISOString(), ...(last ? { edited: last !== p.head } : {}) };
   }) };
 }
 /** The merged pull request that a fixed problem belongs to. */
 export const fixedBy = (h: History, key: string) => (h.problems[key]?.how === "fixed" ? h.pulls.find((p) => p.state === "MERGED" && p.keys.includes(key)) : undefined);
+
+// ---- How well the fixes do
+
+/** What has to be true before a kind of fix counts as proven. evals/README.md says why. */
+export const GOAL = { ended: 10, merged: 0.8 };
+const NAMES: Record<By, string> = { package: "Vulnerable package, small update", pin: "GitHub Actions without a fixed version", wait: "Waiting time for new packages", hand: "Fixes written by Claude" };
+/** Counts for each kind of fix: what became of its pull requests, and whether the problem stayed away. */
+export function results(h: History): string {
+  const out = ["How Watch's pull requests did. This stays on your computer.", ""];
+  for (const by of Object.keys(NAMES) as By[]) {
+    const all = h.pulls.filter((p) => p.by === by), merged = all.filter((p) => p.state === "MERGED"), edited = merged.filter((p) => p.edited).length, closed = all.filter((p) => p.state === "CLOSED").length, ended = merged.length + closed;
+    if (!all.length) { out.push(`${NAMES[by]}: none yet`); continue; }
+    const about = merged.flatMap((p) => p.keys).flatMap((k) => (h.problems[k] ? [h.problems[k]] : [])), back = about.filter((p) => p.back).length, gone = about.filter((p) => p.how === "fixed" && !p.back).length;
+    const days = merged.flatMap((p) => (p.opened && p.ended ? [(Date.parse(p.ended) - Date.parse(p.opened)) / 864e5] : [])).sort((a, b) => a - b), share = ended ? (merged.length - edited) / ended : 0;
+    out.push(`${NAMES[by]}: ${all.length} opened, ${merged.length} merged${edited ? ` (${edited} after more commits)` : ""}, ${closed} closed without merging, ${all.length - ended} open`);
+    if (about.length) out.push(`  After merging: ${gone} of ${about.length} problems confirmed gone, ${back} came back`);
+    if (days.length) out.push(`  Half were merged within ${Math.max(1, Math.ceil(days[Math.floor((days.length - 1) / 2)]))} days`);
+    if (by !== "hand") out.push(`  ${ended < GOAL.ended ? `Too early to judge: ${ended} of the ${GOAL.ended} finished pull requests it takes` : share >= GOAL.merged && !back ? "Meets the goal" : `Misses the goal: ${Math.round(share * 100)}% merged as Watch wrote them, ${back} came back. Goal: ${GOAL.merged * 100}% and none`}`);
+  }
+  const old = h.pulls.filter((p) => !p.by).length;
+  if (old) out.push("", `${old} from before Watch 0.16.0 are left out, because it didn't note their kind.`);
+  return `${out.join("\n")}\n`;
+}

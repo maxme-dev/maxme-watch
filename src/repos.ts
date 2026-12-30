@@ -23,7 +23,7 @@ export function projectFiles(root: string): { files: string[]; git: boolean } {
     const walk = (dir: string) => { for (const e of readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(join(dir, e.name)); } else if (e.isFile()) files!.push(relative(root, join(dir, e.name)).split(sep).join("/")); } };
     walk(root);
   }
-  return { git, files: files.filter((f) => !f.split("/").slice(0, -1).some((d) => SKIP.has(d))) };
+  return { git, files: files.filter((f) => /^\.github\//.test(f) || !f.split("/").slice(0, -1).some((d) => SKIP.has(d))) };
 }
 
 function text(root: string, file: string, max: number): string | undefined {

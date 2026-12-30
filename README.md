@@ -99,7 +99,7 @@ If a lookup fails, the report says so. It never counts as "no problems". The gui
 | `/maxme-watch:check` | Looks everything up and explains what needs you. Add a folder to start watching a project |
 | `/maxme-watch:approve 1 3` | Asks you in a form about findings 1 and 3. Without numbers, about everything that waits for approval |
 | `/maxme-watch:stop` | Turns off the daily check, or stops watching a project, website, cloud account, changelog or tool |
-| `/maxme-watch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Never merges |
+| `/maxme-watch:fix 2` | Prepares a fix for finding 2, tests it and opens a pull request. Small package updates, fixed versions for GitHub Actions and a waiting time for new packages need no plan from you. Never merges |
 | `/maxme-watch:approve auto` | Lets Watch open pull requests by itself for small package updates, in one project you pick. Off to begin with. Never merges |
 
 `/maxme-watch:check` runs only when you ask. To have it look once a day, ask Claude to "turn on Watch's daily check". The guide explains [how you get notified](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#how-you-get-notified) and [what a fix does](https://github.com/maxme-dev/maxme-watch/blob/main/GUIDE.md#fix-a-finding).

@@ -133,7 +133,7 @@ test("workflows: outside actions without a fixed version, and the fix that goes 
   const [f, ...rest] = checkWorkflows([readRepo(d)]);
   assert.equal(rest.length, 0);
   assert.deepEqual(f.entries, ["docker://alpine:3", "other/thing@v1"]);
-  assert.equal(f.outcome, "notice"); assert.equal(route(f).kind, "hand");
+  assert.equal(f.outcome, "notice"); assert.equal(route(f).change, "pin");
   assert.deepEqual(projects(f, [d, `${d}-2`]), [d]);
   assert.notEqual(fingerprint(f), fingerprint({ ...f, entries: ["x"] }));
 });
@@ -159,7 +159,7 @@ test("waiting time: each package manager, by its own rules", async () => {
   assert.equal(await at({ "uv.lock": "", "pyproject.toml": "[tool.uv]\nexclude-newer = \"7 days\"\n" }), null);
   assert.match((await at({ "poetry.lock": "" }))!, /no waiting time/);
   const [f] = await checkCooldown([readRepo(put(temp(), npm))], async () => "11.12.0");
-  assert.equal(route(f).kind, "no"); assert.match(f.next!, /min-release-age=7 in ~\/\.npmrc\. An urgent/);
+  assert.equal(route(f).change, "wait"); assert.match(f.next!, /min-release-age=7 in ~\/\.npmrc\. An urgent/);
   const [old] = await checkCooldown([readRepo(put(temp(), npm))], async () => "10.8.2");
   assert.match(old.next!, /after updating npm: yours is 10\.8\.2/);
 });
